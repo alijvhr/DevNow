@@ -33,6 +33,7 @@ trap rollback ERR
 install -d -m 0755 -- "$(dirname "$dropin")"
 cat >"$dropin" <<UNIT
 [Service]
+OOMPolicy=continue
 ExecStart=
 ExecStart=/usr/bin/node $entry start
 UNIT

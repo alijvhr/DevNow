@@ -20,6 +20,7 @@ try {
     const app = path.join(fixture, 'app');
     await mkdir(path.join(project, 'src'), { recursive: true });
     await writeFile(path.join(project, 'src', 'main.ts'), 'export const value = 1;\n');
+    await writeFile(path.join(project, 'src', 'test.php'), '<?php\necho "highlighted";\n');
     const claudeMode = path.join(home, '.claude', 'ponytail-modes', createHash('sha256').update(project).digest('hex'));
     const codexMode = path.join(home, '.codex', 'plugins', 'data', 'ponytail-ponytail', '.ponytail-active');
     for (const [file, mode] of [[claudeMode, 'full'], [codexMode, 'ultra']]) {
@@ -235,6 +236,9 @@ try {
     assert.equal(await page.getByRole('button', { name: 'main.ts', exact: true }).count(), 0);
     await folder.press('Enter');
     await page.getByRole('button', { name: 'main.ts', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'test.php', exact: true }).click();
+    await page.locator('.cm-line span[class]').filter({ hasText: /^echo$/ }).waitFor();
+    await page.keyboard.press('Escape');
     if (process.env.VITE_DEVNOW_CODE_SERVER_URL) {
         const editor = page.getByRole('link', { name: 'Open Code Editor' });
         const expected = new URL(process.env.VITE_DEVNOW_CODE_SERVER_URL, origin);

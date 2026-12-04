@@ -13,7 +13,8 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 - **Shell** runs the interactive native CLIs. CloudCLI's regular chat uses the Claude Agent SDK or Codex SDK. Use Shell when you need Codex's native approval prompts or interactive commands.
 - Claude approvals remain pending until answered or cancelled. To set an expiry in milliseconds, set `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` in the service environment.
 - Use **Quick Settings → Theme** to select Light, Dark, or System. Select a provider and open the project model defaults in Quick Settings to choose the model and reasoning for new chats. Clearing the project selection restores the global preference.
-- **Files** loads one directory at a time and fetches a folder's contents when you open it. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
+- **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
+- Set `DEVNOW_CODEX_STEERING=1` in the service environment to enable **Steer current response** for Codex. It uses the running turn's native App Server connection. Start a new turn after enabling the setting.
 
 ## Build and rollback
 
@@ -46,7 +47,6 @@ The panel above the message field contains Ponytail, quota bars for the selected
 Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667086e5599cab5713699a`. Run the following commands from a disposable upstream checkout because the build script patches its frontend sources. Set `DEVNOW_DIR` to the absolute path to your DevNow checkout.
 
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund --include=dev
 "$DEVNOW_DIR/build-chat-frontend.sh" "$PWD"
 node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"

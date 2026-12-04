@@ -28,11 +28,12 @@ import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@
 import type { SideQuestionOutcome, SideQuestionRequest, SideQuestionSink } from '@/shared/types.js';
 
 import { codexAppServer } from './codex-app-server.client.js';
+import { startSteerableCodexTurn } from './codex-steering.js';
 import { createCodexProcessEnv, resolveCodexCli } from './codex-cli.js';
 
 type ActiveCodexSession = {
-  thread: Thread;
-  codex: Codex;
+  steer?: ReturnType<typeof startSteerableCodexTurn>['steer'];
+  workingDirectory: string;
   status: 'running' | 'aborted' | 'completed';
   abortController: AbortController;
   startedAt: string;
@@ -295,8 +296,8 @@ async function queryCodex(
     ? effort as ModelReasoningEffort
     : undefined;
 
-  let codex: Codex;
-  let thread: Thread;
+  let thread: Thread | undefined;
+  let nativeTurn: ReturnType<typeof startSteerableCodexTurn> | undefined;
   // Provider-native thread id (starts as the resume id, or is captured from
   // the stream for brand-new sessions).
   let capturedSessionId = providerSessionId;
@@ -326,26 +327,18 @@ async function queryCodex(
   const sessionKey = () => sessionId || capturedSessionId || null;
 
   try {
-    // The SDK finds the bundled CLI by itself; the user's own Codex is handed
-    // over with the PATH helpers the SDK would otherwise add for the bundle.
-    const cli = resolveCodexCli();
-    codex = cli?.source === 'user'
-      ? new Codex({ codexPathOverride: cli.executablePath, env: createCodexProcessEnv(cli) })
-      : new Codex();
-
     const threadOptions: ThreadOptions = {
-      workingDirectory,
-      skipGitRepoCheck: true,
-      sandboxMode,
-      approvalPolicy,
-      model: resolvedModel,
-      modelReasoningEffort: resolvedEffort,
+      workingDirectory, skipGitRepoCheck: true, sandboxMode, approvalPolicy,
+      model: resolvedModel, modelReasoningEffort: resolvedEffort,
     };
-
-    if (providerSessionId) {
-      thread = codex.resumeThread(providerSessionId, threadOptions);
-    } else {
-      thread = codex.startThread(threadOptions);
+    if (process.env.DEVNOW_CODEX_STEERING !== '1') {
+      const cli = resolveCodexCli();
+      const codex = cli?.source === 'user'
+        ? new Codex({ codexPathOverride: cli.executablePath, env: createCodexProcessEnv(cli) })
+        : new Codex();
+      thread = providerSessionId
+        ? codex.resumeThread(providerSessionId, threadOptions)
+        : codex.startThread(threadOptions);
     }
 
     const registerSession = (id: string | null) => {
@@ -353,17 +346,13 @@ async function queryCodex(
         return;
       }
       activeCodexSessions.set(id, {
-        thread,
-        codex,
+        steer: nativeTurn?.steer,
+        workingDirectory,
         status: 'running',
         abortController,
         startedAt: new Date().toISOString()
       });
     };
-
-    if (sessionKey()) {
-      registerSession(sessionKey());
-    }
 
     // Execute with streaming. Turns with image attachments send structured
     // input items so Codex reads the images from their local asset paths.
@@ -375,9 +364,9 @@ async function queryCodex(
     const turnInput = normalizedImages.length > 0
       ? buildCodexInputItems(promptWithImageFallback, normalizedImages, workingDirectory)
       : promptWithFiles;
-    const streamedTurn = await thread.runStreamed(turnInput, {
-      signal: abortController.signal
-    });
+    if (!thread) nativeTurn = startSteerableCodexTurn(providerSessionId, threadOptions, turnInput, abortController.signal);
+    registerSession(sessionKey());
+    const streamedTurn = nativeTurn ?? await thread!.runStreamed(turnInput, { signal: abortController.signal });
 
     for await (const event of streamedTurn.events) {
       // Capture thread/session id lazily from the stream (Codex emits this asynchronously).
@@ -422,20 +411,24 @@ async function queryCodex(
         continue;
       }
 
-      const transformed = transformCodexEvent(event);
-      if (transformed.type === 'error' || transformed.itemType === 'error') {
-        errorSurfaced = true;
+      if (event.type === 'steer.echo') {
+        sendMessage(ws, createNormalizedMessage({ id: event.id, kind: 'text', role: 'user', content: event.text, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+        continue;
       }
-
+      const transformed = transformCodexEvent(event);
       // Normalize the transformed event into NormalizedMessage(s) via adapter
-      const normalizedMsgs = context.normalizeMessage(transformed, capturedSessionId || sessionId || null);
+      const normalizedMsgs = event.type === 'turn.completed' ? [] : context.normalizeMessage(transformed, capturedSessionId || sessionId || null);
       for (const msg of normalizedMsgs) {
         sendMessage(ws, msg);
       }
+      errorSurfaced ||= normalizedMsgs.some((message) => message.kind === 'error');
 
       if (event.type === 'turn.failed' && !terminalFailure) {
         terminalFailure = event.error || new Error('Turn failed');
-        errorSurfaced = true;
+        if (!errorSurfaced) {
+          sendMessage(ws, createNormalizedMessage({ kind: 'error', content: terminalFailure.message, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+          errorSurfaced = true;
+        }
         // Notifications are app-facing, so they carry the app session id.
         notifyRunFailed({
           userId: ws?.userId || null,
@@ -467,7 +460,7 @@ async function queryCodex(
       sendMessage(ws, createCompleteMessage({
         provider: 'codex',
         sessionId: capturedSessionId || sessionId || null,
-        actualSessionId: capturedSessionId || thread.id || sessionId || null,
+        actualSessionId: capturedSessionId || thread?.id || sessionId || null,
         exitCode: terminalFailure ? 1 : 0,
       }));
       if (!terminalFailure) {
@@ -486,10 +479,7 @@ async function queryCodex(
   } catch (error) {
     const session = activeCodexSessions.get(sessionKey() || '');
     const runError = error instanceof Error ? error : new Error(String(error));
-    const wasAborted =
-      session?.status === 'aborted' ||
-      runError.name === 'AbortError' ||
-      runError.message.toLowerCase().includes('aborted');
+    const wasAborted = session?.status === 'aborted' || abortController.signal.aborted;
 
     if (!wasAborted) {
       console.error('[Codex] Error:', error);
@@ -517,10 +507,7 @@ async function queryCodex(
           error
         });
       }
-    } else if (!terminalFailure && (session?.status === 'aborted' || abortController.signal.aborted)) {
-      // The SDK rethrows the spawn AbortError once the CLI is killed. Only a
-      // real user abort counts; an error that merely mentions "aborted" stays
-      // silent as before.
+    } else if (!terminalFailure) {
       notifyCodexRunAborted();
     }
 
@@ -593,10 +580,22 @@ async function askCodexSideQuestion(
   }
 }
 
+async function steerCodex(sessionId: string, command: string, options: AnyRecord = {}) {
+  const session = activeCodexSessions.get(sessionId);
+  if (!session?.steer || session.status !== 'running' || typeof options.messageId !== 'string') return false;
+  const filesPrompt = appendFilesInputTag(command, options.files);
+  const images = normalizeImageDescriptors(options.images);
+  const input = images.length
+    ? buildCodexInputItems(filesPrompt.trim() ? filesPrompt : CODEX_IMAGE_ONLY_PROMPT, images, session.workingDirectory)
+    : filesPrompt;
+  return session.steer(input, options.messageId);
+}
+
 /** Used by the providers module's CodexProvider to run and abort SDK turns. */
 export const codexRuntime = {
   run: queryCodex,
   abort: abortCodexSession,
+  steer: steerCodex,
   askSideQuestion: askCodexSideQuestion,
 };
 

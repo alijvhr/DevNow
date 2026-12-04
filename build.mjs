@@ -49,6 +49,7 @@ await Promise.all(['node_modules', 'dist'].map(async (entry) => {
 const providers = 'modules/providers';
 await Promise.all([
   compile('patches/codex-models.provider.ts', `${providers}/list/codex/codex-models.provider.js`),
+  compile('patches/codex-steering.ts', `${providers}/list/codex/codex-steering.js`),
   compile('patches/codex-runtime.provider.ts', `${providers}/list/codex/codex-runtime.provider.js`),
   compile('patches/claude-runtime.provider.ts', `${providers}/list/claude/claude-runtime.provider.js`),
   compile('patches/shell-websocket.service.ts', 'modules/websocket/services/shell-websocket.service.js'),
@@ -62,6 +63,8 @@ const sourceFiles = [
   'modules/file-tree/file-tree.routes.ts',
   'modules/file-tree/file-tree.service.ts',
   'modules/plugins/plugin-process.service.ts',
+  'modules/providers/list/codex/codex-app-server.client.ts',
+  'modules/providers/services/provider-capabilities.service.ts',
   'shared/types.ts',
   'shared/utils.ts',
 ];
@@ -78,6 +81,7 @@ try {
     path.join(root, 'patches', 'workspace-access.patch'),
     path.join(root, 'patches', 'lazy-file-tree.patch'),
     path.join(root, 'patches', 'ponytail-environment.patch'),
+    path.join(root, 'patches', 'codex-app-server-steering.patch'),
   ], { cwd: sourceDir, stdio: 'inherit' });
   await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>
     compile(path.join(sourceDir, 'server', source), source.replace(/\.ts$/, '.js'))));

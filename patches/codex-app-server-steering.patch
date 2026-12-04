@@ -1,0 +1,22 @@
+--- a/server/modules/providers/list/codex/codex-app-server.client.ts
++++ b/server/modules/providers/list/codex/codex-app-server.client.ts
+@@ -77,7 +77,7 @@
+  * a crash taking every pending fork with it — for no measurable gain next to
+  * the model turn that follows.
+  */
+-async function withAppServer<T>(
++export async function withAppServer<T>(
+   run: (helpers: {
+     call: (method: string, params: unknown) => Promise<unknown>;
+     /** Registers a handler for every notification (no `id`) the app-server sends. Returns a function that removes it. */
+--- a/server/modules/providers/services/provider-capabilities.service.ts
++++ b/server/modules/providers/services/provider-capabilities.service.ts
+@@ -127,7 +127,7 @@
+     supportsMessageEditing: true,
+     supportsSessionForking: true,
+     supportsSideQuestions: true,
+-    supportsSteering: false,
++    supportsSteering: process.env.DEVNOW_CODEX_STEERING === '1',
+     supportsContextClearing: false,
+   },
+   opencode: {

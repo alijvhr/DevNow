@@ -68,6 +68,12 @@ The Files view requests the project root with `directory=.` and fetches only dir
 
 The project code editor link passes the selected project's absolute path to the configured code-server instance as the `folder` parameter. The instance provides the extension host and language servers. Its own authentication and filesystem permissions govern workspace access.
 
+The built-in editor keeps its existing language support and loads additional CodeMirror parsers by filename when needed. The pinned language catalogue comes from `chat-panel/editor-dependencies.patch`.
+
+CloudCLI's systemd service uses `OOMPolicy=continue` so a child process killed under memory pressure does not cause systemd to terminate unrelated sessions. Run production frontend builds outside the live service's control group and use a disk-backed checkout.
+
+Codex reports a failed completion if the provider interrupts a turn or the event stream ends before the terminal event. Explicit user cancellation follows the existing abort path. With `DEVNOW_CODEX_STEERING=1`, the Codex runtime keeps an App Server connection open and sends `turn/steer` with the active turn ID. It uses the SDK transport when the setting is omitted.
+
 The composer reads Ponytail mode through the authenticated plugin proxy and highlights the reported value. It refreshes after chat state changes and every four seconds while visible. Ponytail 5.3.3 stores Claude mode per project and Codex mode per plugin installation, so the display follows that scope. New chats display the configured native default until a session exists.
 
 Chromium exercises project creation, native Ponytail status changes, the theme preference, project model and effort saves, keyboard folder expansion, and the code-editor link at phone width. Server tests cover project confinement and a directory with 10,001 direct entries. Frontend tests cover live Markdown and project model fallback.
