@@ -12,6 +12,7 @@ import type { UsageResult } from '@/modules/chat/composer/usage';
 
 type Props = {
     provider: string;
+    projectPath: string;
     sessionId: string | null;
     messages: readonly ChatMessage[];
     liveTasks?: readonly BackgroundTaskSummary[];
@@ -23,13 +24,14 @@ type Props = {
 };
 
 const MODES = ['off', 'lite', 'full', 'ultra'] as const;
+type PonytailMode = typeof MODES[number];
 const USAGE_REFRESH_MS = 60_000;
 const TASK_REFRESH_MS = 4_000;
 
-function dateTime(value: string | number | Date | null) {
+function dateTime(value: string | number | Date | null, options?: Intl.DateTimeFormatOptions) {
     if (value === null) return null;
     const date = new Date(value instanceof Date ? value.getTime() : value);
-    return Number.isFinite(date.getTime()) ? date.toLocaleString() : null;
+    return Number.isFinite(date.getTime()) ? date.toLocaleString(undefined, options) : null;
 }
 
 function UsageBars({ provider, active }: { provider: 'claude' | 'codex'; active: boolean }) {
@@ -65,7 +67,10 @@ function UsageBars({ provider, active }: { provider: 'claude' | 'codex'; active:
             {started && !usage && <span role="status" className="text-muted-foreground">Loading…</span>}
             {usage?.windows.map((limit) => {
                 const used = `${Math.round(limit.percent)}%`;
-                const reset = dateTime(limit.resetsAt);
+                const reset = dateTime(limit.resetsAt, {
+                    weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric',
+                    hour: 'numeric', minute: '2-digit', second: '2-digit',
+                });
                 return (
                     <div key={limit.label} className="grid min-w-24 flex-1 gap-0.5" title={reset ? `Resets ${reset}` : undefined}>
                         <div className="flex justify-between gap-2">
@@ -76,6 +81,7 @@ function UsageBars({ provider, active }: { provider: 'claude' | 'codex'; active:
                             className="h-1.5 overflow-hidden rounded-full bg-muted">
                             <div className={`h-full rounded-full ${limit.percent >= 90 ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${limit.percent}%` }} />
                         </div>
+                        {reset && <time dateTime={limit.resetsAt ?? undefined} className="text-muted-foreground">Resets {reset}</time>}
                     </div>
                 );
             })}
@@ -206,15 +212,71 @@ function AgentTasks({ provider, sessionId, messages, liveTasks, historyIncomplet
     );
 }
 
-/** Used by the chat composer to show provider quota, Ponytail actions, and current-session tasks. */
-export default function ChatControlPanel(props: Props) {
-    const { provider, active, sessionId, commandsDisabled, onCommand } = props;
-    const plugins = useOptionalPlugins();
-    const hasSubscription = provider === 'claude' || provider === 'codex';
-    const showPonytail = hasSubscription && plugins.some((plugin) => plugin.name === 'ponytail-controls' && plugin.enabled);
+function PonytailControls({ provider, projectPath, active, sessionId, commandsDisabled, onCommand }: Props) {
+    const [mode, setMode] = useState<PonytailMode | null>();
     const modeCommand = provider === 'claude' ? '/ponytail:ponytail' : '$ponytail:ponytail';
     const actionCommand = provider === 'claude' ? '/ponytail:ponytail-' : '$ponytail-';
     const controlsClass = 'h-6 px-2 text-xs capitalize';
+
+    useEffect(() => {
+        if (!active) return;
+        let current = true;
+        let pending = false;
+        const query = new URLSearchParams({ provider, project: projectPath, new: String(!sessionId) });
+        async function refresh() {
+            if (pending) return;
+            pending = true;
+            try {
+                const response = await api.plugins.rpc('ponytail-controls', 'GET', `live?${query}`);
+                if (!response.ok) throw new Error('Ponytail status unavailable');
+                const data = await response.json();
+                if (current) setMode(MODES.includes(data?.mode) ? data.mode : null);
+            } catch {
+                if (current) setMode(null);
+            } finally {
+                pending = false;
+            }
+        }
+        void refresh();
+        const timer = window.setInterval(() => void refresh(), TASK_REFRESH_MS);
+        return () => {
+            current = false;
+            window.clearInterval(timer);
+        };
+    }, [active, provider, projectPath, sessionId, commandsDisabled]);
+
+    return (
+        <details open className="group min-w-0">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                <Scissors aria-hidden="true" className="size-3.5" /> Ponytail
+                <span className="text-muted-foreground" role="status">
+                    {mode ? `${sessionId ? 'Active' : 'Default'}: ${mode}` : mode === null ? 'Status unavailable' : 'Loading…'}
+                </span>
+                <ChevronDown aria-hidden="true" className="size-3.5 group-open:rotate-180" />
+            </summary>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1" role="group" aria-label="Ponytail actions">
+                {MODES.map((choice) => (
+                    <Button key={choice} type="button" size="sm" variant={choice === mode ? 'default' : 'ghost'}
+                        aria-pressed={choice === mode} className={controlsClass} disabled={commandsDisabled}
+                        onClick={() => onCommand(`${modeCommand} ${choice}`)}>{choice}</Button>
+                ))}
+                <span aria-hidden="true" className="mx-1 h-3.5 border-s border-border" />
+                <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
+                    onClick={() => onCommand(`${actionCommand}review`)}>Review</Button>
+                <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
+                    onClick={() => onCommand(`${actionCommand}audit`)}>Audit</Button>
+                {commandsDisabled && <span className="ms-1 text-xs text-muted-foreground">Available when chat is idle</span>}
+            </div>
+        </details>
+    );
+}
+
+/** Used by the chat composer to show provider quota, Ponytail actions, and current-session tasks. */
+export default function ChatControlPanel(props: Props) {
+    const { provider, active, sessionId, projectPath } = props;
+    const plugins = useOptionalPlugins();
+    const hasSubscription = provider === 'claude' || provider === 'codex';
+    const showPonytail = hasSubscription && plugins.some((plugin) => plugin.name === 'ponytail-controls' && plugin.enabled);
 
     return (
         <div className="grid min-w-0 gap-1.5 border-b border-border/50 bg-muted/20 px-3 py-2 sm:px-4">
@@ -222,26 +284,7 @@ export default function ChatControlPanel(props: Props) {
                 {hasSubscription && <UsageBars key={provider} provider={provider} active={active} />}
                 <AgentTasks key={`${provider}:${sessionId ?? ''}`} {...props} />
             </div>
-            {showPonytail && (
-                <details open className="group min-w-0">
-                    <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                        <Scissors aria-hidden="true" className="size-3.5" /> Ponytail
-                        <ChevronDown aria-hidden="true" className="size-3.5 group-open:rotate-180" />
-                    </summary>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1" role="group" aria-label="Ponytail actions">
-                        {MODES.map((mode) => (
-                            <Button key={mode} type="button" size="sm" variant="ghost" className={controlsClass} disabled={commandsDisabled}
-                                onClick={() => onCommand(`${modeCommand} ${mode}`)}>{mode}</Button>
-                        ))}
-                        <span aria-hidden="true" className="mx-1 h-3.5 border-s border-border" />
-                        <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
-                            onClick={() => onCommand(`${actionCommand}review`)}>Review</Button>
-                        <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
-                            onClick={() => onCommand(`${actionCommand}audit`)}>Audit</Button>
-                        {commandsDisabled && <span className="ms-1 text-xs text-muted-foreground">Available when chat is idle</span>}
-                    </div>
-                </details>
-            )}
+            {showPonytail && <PonytailControls key={`${provider}:${projectPath}:${sessionId ?? ''}`} {...props} />}
         </div>
     );
 }

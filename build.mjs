@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { symlink } from 'node:fs/promises';
@@ -16,7 +18,7 @@ const ts = upstreamRequire('typescript');
 async function compile(source, destination) {
   const serverRoot = path.join(runtime, 'dist-server', 'server');
   const target = path.join(serverRoot, destination);
-  const input = await readFile(path.join(root, source), 'utf8');
+  const input = await readFile(path.resolve(root, source), 'utf8');
   const imports = input.replace(/(from\s+['"])@\/([^'"]+)/g, (_, from, specifier) => {
     const relative = path.relative(path.dirname(target), path.join(serverRoot, specifier));
     return from + (relative.startsWith('.') ? relative : './' + relative);
@@ -53,3 +55,32 @@ await Promise.all([
   compile('patches/websocket-server.service.ts', 'modules/websocket/services/websocket-server.service.js'),
   compile('tests/codex-runtime.test.ts', `${providers}/tests/codex-runtime.test.js`),
 ]);
+
+const sourceFiles = [
+  'modules/projects/projects.routes.ts',
+  'modules/projects/services/project-management.service.ts',
+  'modules/file-tree/file-tree.routes.ts',
+  'modules/file-tree/file-tree.service.ts',
+  'modules/plugins/plugin-process.service.ts',
+  'shared/types.ts',
+  'shared/utils.ts',
+];
+const sourceDir = await mkdtemp(path.join(os.tmpdir(), 'devnow-server-source-'));
+try {
+  for (const source of sourceFiles) {
+    const target = path.join(sourceDir, 'server', source);
+    await mkdir(path.dirname(target), { recursive: true });
+    await cp(path.join(upstream, 'server', source), target);
+  }
+  execFileSync('git', [
+    'apply',
+    path.join(root, 'patches', 'open-project.patch'),
+    path.join(root, 'patches', 'workspace-access.patch'),
+    path.join(root, 'patches', 'lazy-file-tree.patch'),
+    path.join(root, 'patches', 'ponytail-environment.patch'),
+  ], { cwd: sourceDir, stdio: 'inherit' });
+  await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>
+    compile(path.join(sourceDir, 'server', source), source.replace(/\.ts$/, '.js'))));
+} finally {
+  await rm(sourceDir, { recursive: true, force: true });
+}

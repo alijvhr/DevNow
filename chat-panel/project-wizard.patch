@@ -1,0 +1,155 @@
+diff --git a/src/modules/i18n/locales/en/common.json b/src/modules/i18n/locales/en/common.json
+index b2e6d46..5b5a0d9 100644
+--- a/src/modules/i18n/locales/en/common.json
++++ b/src/modules/i18n/locales/en/common.json
+@@ -232,6 +232,7 @@
+       "existingInfo": "The workspace will be added to your project list and will be available for Claude/Cursor sessions.",
+       "newWithClone": "The repository will be cloned from this folder.",
+       "newEmpty": "The workspace will be added to your project list and will be available for Claude/Cursor sessions.",
++      "openOrCreate": "An existing directory will open as a project. A missing directory will be created and opened.",
+       "cloningRepository": "Cloning repository..."
+     },
+     "buttons": {
+@@ -239,6 +240,8 @@
+       "back": "Back",
+       "next": "Next",
+       "createProject": "Create Project",
++      "openOrCreateProject": "Open or Create Project",
++      "openingOrCreating": "Opening or creating…",
+       "creating": "Creating...",
+       "cloning": "Cloning..."
+     },
+diff --git a/src/modules/project-creation-wizard/ProjectCreationWizard.tsx b/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
+index 4420dcd..fe25aca 100644
+--- a/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
++++ b/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
+@@ -10,11 +10,11 @@ import WizardProgress from '@/modules/project-creation-wizard/WizardProgress';
+ import { useGithubTokens } from '@/modules/project-creation-wizard/hooks/useGithubTokens';
+ import { cloneWorkspaceWithProgress, createProjectRequest } from '@/modules/project-creation-wizard/utils/workspaceApi';
+ import { isCloneWorkflow, shouldShowGithubAuthentication } from '@/modules/project-creation-wizard/utils/pathUtils';
+-import type { TokenMode, WizardFormState, WizardStep } from '@/shared/types';
++import type { Project, TokenMode, WizardFormState, WizardStep } from '@/shared/types';
+ 
+ type ProjectCreationWizardProps = {
+   onClose: () => void;
+-  onProjectCreated?: (project?: Record<string, unknown>) => void;
++  onProjectCreated?: (project?: Project) => void;
+ };
+ 
+ const initialFormState: WizardFormState = {
+@@ -91,7 +91,7 @@ export default function ProjectCreationWizard({
+       const shouldCloneRepository = isCloneWorkflow(formState.githubUrl);
+ 
+       if (shouldCloneRepository) {
+-        const project = await cloneWorkspaceWithProgress(
++        await cloneWorkspaceWithProgress(
+           {
+             workspacePath: formState.workspacePath,
+             githubUrl: formState.githubUrl,
+@@ -104,13 +104,14 @@ export default function ProjectCreationWizard({
+           },
+         );
+ 
+-        onProjectCreated?.(project);
++        onProjectCreated?.();
+         onClose();
+         return;
+       }
+ 
+       const project = await createProjectRequest({
+         path: formState.workspacePath.trim(),
++        openExisting: true,
+       });
+ 
+       onProjectCreated?.(project);
+diff --git a/src/modules/project-creation-wizard/StepReview.tsx b/src/modules/project-creation-wizard/StepReview.tsx
+index 3a1afdf..d7d242d 100644
+--- a/src/modules/project-creation-wizard/StepReview.tsx
++++ b/src/modules/project-creation-wizard/StepReview.tsx
+@@ -87,7 +87,7 @@ export default function StepReview({
+           <p className="text-sm text-blue-800 dark:text-blue-200">
+             {formState.githubUrl
+               ? t('projectWizard.step3.newWithClone')
+-              : t('projectWizard.step3.newEmpty')}
++              : t('projectWizard.step3.openOrCreate')}
+           </p>
+         )}
+       </div>
+diff --git a/src/modules/project-creation-wizard/WizardFooter.tsx b/src/modules/project-creation-wizard/WizardFooter.tsx
+index a71c273..ba55d45 100644
+--- a/src/modules/project-creation-wizard/WizardFooter.tsx
++++ b/src/modules/project-creation-wizard/WizardFooter.tsx
+@@ -45,12 +45,14 @@ export default function WizardFooter({
+             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+             {isCloneWorkflow
+               ? t('projectWizard.buttons.cloning', { defaultValue: 'Cloning...' })
+-              : t('projectWizard.buttons.creating')}
++              : t('projectWizard.buttons.openingOrCreating')}
+           </>
+         ) : step === 2 ? (
+           <>
+             <Check className="mr-1 h-4 w-4" />
+-            {t('projectWizard.buttons.createProject')}
++            {isCloneWorkflow
++              ? t('projectWizard.buttons.createProject')
++              : t('projectWizard.buttons.openOrCreateProject')}
+           </>
+         ) : (
+           <>
+diff --git a/src/modules/project-creation-wizard/utils/workspaceApi.ts b/src/modules/project-creation-wizard/utils/workspaceApi.ts
+index 18436b9..884c5d0 100644
+--- a/src/modules/project-creation-wizard/utils/workspaceApi.ts
++++ b/src/modules/project-creation-wizard/utils/workspaceApi.ts
+@@ -1,5 +1,5 @@
+ import { api } from '@/shared/api';
+-import type { FolderSuggestion, GithubTokenCredential, TokenMode } from '@/shared/types';
++import type { FolderSuggestion, GithubTokenCredential, Project, TokenMode } from '@/shared/types';
+ 
+ type CredentialsResponse = {
+   credentials?: GithubTokenCredential[];
+@@ -22,6 +22,7 @@ type CreateFolderResponse = {
+ type CreateProjectPayload = {
+   path: string;
+   customName?: string;
++  openExisting?: boolean;
+ };
+ 
+ type CreateProjectApiError = {
+@@ -32,7 +33,7 @@ type CreateProjectApiError = {
+ 
+ type CreateProjectResponse = {
+   success?: boolean;
+-  project?: Record<string, unknown>;
++  project?: Project;
+   error?: string | CreateProjectApiError;
+   details?: string;
+   message?: string;
+diff --git a/src/modules/sidebar/Sidebar.tsx b/src/modules/sidebar/Sidebar.tsx
+index b17c09b..2719e0e 100644
+--- a/src/modules/sidebar/Sidebar.tsx
++++ b/src/modules/sidebar/Sidebar.tsx
+@@ -178,7 +178,10 @@ function Sidebar({
+     document.body.classList.toggle('pwa-mode', isPWA);
+   }, [isPWA]);
+ 
+-  const handleProjectCreated = () => {
++  const handleProjectCreated = (project?: Project) => {
++    if (project) {
++      handleProjectSelect(projects.find((candidate) => candidate.projectId === project.projectId) ?? project);
++    }
+     void paletteOps.refreshProjects();
+   };
+ 
+diff --git a/src/modules/sidebar/SidebarModals.tsx b/src/modules/sidebar/SidebarModals.tsx
+index b562d5d..e283363 100644
+--- a/src/modules/sidebar/SidebarModals.tsx
++++ b/src/modules/sidebar/SidebarModals.tsx
+@@ -17,7 +17,7 @@ type SidebarModalsProps = {
+   onCloseSettings: () => void;
+   showNewProject: boolean;
+   onCloseNewProject: () => void;
+-  onProjectCreated: () => void;
++  onProjectCreated: (project?: Project) => void;
+   pendingDeletion: PendingSidebarDeletion | null;
+   onCancelDeletion: () => void;
+   onConfirmDeleteProject: (deleteData?: boolean) => void;

@@ -1,0 +1,82 @@
+diff --git a/server/modules/file-tree/file-tree.service.ts b/server/modules/file-tree/file-tree.service.ts
+index 86fc062..c62b4dc 100644
+--- a/server/modules/file-tree/file-tree.service.ts
++++ b/server/modules/file-tree/file-tree.service.ts
+@@ -97,7 +97,8 @@ function resolvePathInsideProject(projectRoot: string, targetPath: string): stri
+   const resolvedPath = path.isAbsolute(targetPath)
+     ? path.resolve(targetPath)
+     : path.resolve(projectRoot, targetPath);
+-  const normalizedProjectRoot = path.resolve(projectRoot) + path.sep;
++  const root = path.resolve(projectRoot);
++  const normalizedProjectRoot = root.endsWith(path.sep) ? root : root + path.sep;
+ 
+   if (!resolvedPath.startsWith(normalizedProjectRoot)) {
+     throw createFileTreeError('Path must be under project root', 403, 'PATH_OUTSIDE_PROJECT');
+diff --git a/server/shared/utils.ts b/server/shared/utils.ts
+index 0b8e078..513616b 100644
+--- a/server/shared/utils.ts
++++ b/server/shared/utils.ts
+@@ -204,6 +204,12 @@ export function errorMessage(error: unknown): string {
+  * back to the current user's home directory.
+  */
+ export const WORKSPACES_ROOT = process.env.WORKSPACES_ROOT || os.homedir();
++const ALLOW_SYSTEM_WORKSPACES = process.env.DEVNOW_ALLOW_SYSTEM_WORKSPACES === '1';
++
++function isWithinPath(candidate: string, root: string): boolean {
++  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
++  return candidate === root || candidate.startsWith(prefix);
++}
+ 
+ /**
+  * System-critical paths that must never be used as workspace roots.
+@@ -299,7 +305,7 @@ export async function resolvePathUnderRoots(targetPath: string, roots: string[])
+       continue;
+     }
+ 
+-    if (resolvedPath === resolvedRoot || resolvedPath.startsWith(`${resolvedRoot}${path.sep}`)) {
++    if (isWithinPath(resolvedPath, resolvedRoot)) {
+       return resolvedPath;
+     }
+   }
+@@ -393,14 +399,15 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
+     const absolutePath = path.resolve(normalizedRequestedPath);
+     const normalizedPath = normalizeProjectPath(absolutePath);
+ 
+-    if (FORBIDDEN_WORKSPACE_PATHS.includes(normalizedPath) || normalizedPath === '/') {
++    const forbiddenPaths = ALLOW_SYSTEM_WORKSPACES ? [] : FORBIDDEN_WORKSPACE_PATHS;
++    if (forbiddenPaths.includes(normalizedPath)) {
+       return {
+         valid: false,
+         error: 'Cannot use system-critical directories as workspace locations',
+       };
+     }
+ 
+-    for (const forbiddenPath of FORBIDDEN_WORKSPACE_PATHS) {
++    for (const forbiddenPath of forbiddenPaths) {
+       const normalizedForbiddenPath = normalizeProjectPath(forbiddenPath);
+       if (
+         normalizedPath === normalizedForbiddenPath
+@@ -444,10 +451,7 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
+     }
+ 
+     const resolvedWorkspaceRoot = normalizeProjectPath(await realpath(WORKSPACES_ROOT));
+-    if (
+-      !resolvedPath.startsWith(`${resolvedWorkspaceRoot}${path.sep}`)
+-      && resolvedPath !== resolvedWorkspaceRoot
+-    ) {
++    if (!isWithinPath(resolvedPath, resolvedWorkspaceRoot)) {
+       return {
+         valid: false,
+         error: `Workspace path must be within the allowed workspace root: ${WORKSPACES_ROOT}`,
+@@ -461,10 +465,7 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
+         const symlinkTarget = await readlink(absolutePath);
+         const resolvedSymlinkPath = path.resolve(path.dirname(absolutePath), symlinkTarget);
+         const realSymlinkPath = await realpath(resolvedSymlinkPath);
+-        if (
+-          !realSymlinkPath.startsWith(`${resolvedWorkspaceRoot}${path.sep}`)
+-          && realSymlinkPath !== resolvedWorkspaceRoot
+-        ) {
++        if (!isWithinPath(realSymlinkPath, resolvedWorkspaceRoot)) {
+           return {
+             valid: false,
+             error: 'Symlink target is outside the allowed workspace root',

@@ -1,0 +1,103 @@
+diff --git a/src/modules/quick-settings-panel/QuickSettingsContent.tsx b/src/modules/quick-settings-panel/QuickSettingsContent.tsx
+index 15e6a4d..c2e6a23 100644
+--- a/src/modules/quick-settings-panel/QuickSettingsContent.tsx
++++ b/src/modules/quick-settings-panel/QuickSettingsContent.tsx
+@@ -3,13 +3,13 @@ import {
+   Eye,
+   Languages,
+   Mic,
+-  Moon,
+-  Sun,
++  SunMoon,
+   type LucideIcon,
+ } from 'lucide-react';
++import type { ReactNode } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+-import { DarkModeToggle } from '@/shared/ui';
++import { ThemeModeSelect } from '@/shared/ui/ThemeModeSelect';
+ import { LanguageSelector } from '@/modules/i18n';
+ import { SETTING_ROW_CLASS } from '@/shared/constants';
+ import type { PreferenceToggleKey, QuickSettingsPreferences } from '@/shared/types';
+@@ -50,14 +50,14 @@ const INPUT_SETTING_TOGGLES: PreferenceToggleItem[] = [
+ ];
+ 
+ type QuickSettingsContentProps = {
+-  isDarkMode: boolean;
++  projectDefaults?: ReactNode;
+   preferences: QuickSettingsPreferences;
+   onPreferenceChange: (key: PreferenceToggleKey, value: boolean) => void;
+ };
+ 
+ /** Rendered by QuickSettingsPanelView to show the drawer's appearance, tool display and input preference rows. */
+ export default function QuickSettingsContent({
+-  isDarkMode,
++  projectDefaults,
+   preferences,
+   onPreferenceChange,
+ }: QuickSettingsContentProps) {
+@@ -83,18 +83,16 @@ export default function QuickSettingsContent({
+       <QuickSettingsSection title={t('quickSettings.sections.appearance')}>
+         <div className={SETTING_ROW_CLASS}>
+           <span className="flex items-center gap-2 text-sm text-foreground">
+-            {isDarkMode ? (
+-              <Moon className="h-4 w-4 text-muted-foreground" />
+-            ) : (
+-              <Sun className="h-4 w-4 text-muted-foreground" />
+-            )}
+-            {t('quickSettings.darkMode')}
++            <SunMoon className="h-4 w-4 text-muted-foreground" aria-hidden />
++            {t('appearanceSettings.theme.label')}
+           </span>
+-          <DarkModeToggle />
++          <ThemeModeSelect />
+         </div>
+         <LanguageSelector compact />
+       </QuickSettingsSection>
+ 
++      {projectDefaults}
++
+       <QuickSettingsSection title={t('quickSettings.sections.toolDisplay')}>
+         {renderToggleRows(TOOL_DISPLAY_TOGGLES)}
+       </QuickSettingsSection>
+diff --git a/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx b/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx
+index 7eed559..645ebec 100644
+--- a/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx
++++ b/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx
+@@ -5,7 +5,6 @@ import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
+ import { useProjectSlashCommands } from '@/shared/hooks/useProjectSlashCommands';
+ import { useSelectedProvider } from '@/shared/hooks/useSelectedProvider';
+ import { useUiPreferences, useSetUiPreference } from '@/shared/context/UiPreferencesContext';
+-import { useTheme } from '@/shared/context/ThemeContext';
+ import { useQuickSettingsDrag } from '@/modules/quick-settings-panel/hooks/useQuickSettingsDrag';
+ import { useQuickSettingsPanelState } from '@/modules/quick-settings-panel/hooks/useQuickSettingsPanelState';
+ import type {
+@@ -17,6 +16,7 @@ import type {
+ import { getQuickSettingsTabId, getQuickSettingsTabPanelId } from '@/shared/utils';
+ import QuickSettingsCommandsTab from '@/modules/quick-settings-panel/QuickSettingsCommandsTab';
+ import QuickSettingsContent from '@/modules/quick-settings-panel/QuickSettingsContent';
++import ProjectModelDefaults from '@/modules/quick-settings-panel/ProjectModelDefaults';
+ import QuickSettingsHandle from '@/modules/quick-settings-panel/QuickSettingsHandle';
+ import QuickSettingsPanelHeader from '@/modules/quick-settings-panel/QuickSettingsPanelHeader';
+ import QuickSettingsTabs from '@/modules/quick-settings-panel/QuickSettingsTabs';
+@@ -41,7 +41,6 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
+     selectTab,
+     togglePin,
+   } = useQuickSettingsPanelState({ canPin });
+-  const { isDarkMode } = useTheme();
+   const preferences = useUiPreferences();
+   const setPreference = useSetUiPreference();
+   const provider = useSelectedProvider();
+@@ -147,9 +146,11 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
+       >
+         {activeTab === 'settings' ? (
+           <QuickSettingsContent
+-            isDarkMode={isDarkMode}
+             preferences={quickSettingsPreferences}
+             onPreferenceChange={handlePreferenceChange}
++            projectDefaults={isOpen && selectedProject && (
++              <ProjectModelDefaults key={provider} provider={provider} projectId={selectedProject.projectId} />
++            )}
+           />
+         ) : (
+           <QuickSettingsCommandsTab

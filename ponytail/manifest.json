@@ -1,8 +1,8 @@
 {
   "name": "ponytail-controls",
   "displayName": "Ponytail",
-  "version": "1.0.0",
-  "description": "Set the native Ponytail default and Claude Code band visibility.",
+  "version": "1.1.0",
+  "description": "Report the native Ponytail mode and manage the default and Claude Code band visibility.",
   "type": "module",
   "slot": "tab",
   "entry": "ui.mjs",

@@ -46,6 +46,32 @@ The Shell attachment is keyed by authenticated user, with input accepted only fr
 
 The new service override is `/etc/systemd/system/cloudcli.service.d/95-local-native.conf`. The optional `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` accepts zero or a positive number of milliseconds. The Ponytail control uses the standard Linux preference paths of this installation. The graphical settings do not supersede a Ponytail environment override.
 
+## Development checkout and live installation
+
+| Path on the original host | Purpose |
+| --- | --- |
+| `/var/www/cloudcli` | Development checkout with Git history and the `dev`, `main`, and `1.x` branches. Development builds and tests use its own `runtime/` and `frontend-releases/`. |
+| `/root/.local/share/devnow` | Installed CloudCLI snapshot with the live runtime and served frontend releases. |
+| `/root/cloudcli-native` | Compatibility symlink to the home installation. The systemd override starts CloudCLI through this path. |
+
+Build and test changes in the development checkout. Deploy a selected release from the home installation directory. Verify the service with `curl -fsS http://127.0.0.1:3001/health` and resolve `/root/cloudcli-native/runtime/dist/index.html` to confirm the frontend is served from the home installation.
+
+## Host filesystem access
+
+CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes system directories. On the trusted single-user host, the `99-devnow-workspaces.conf` systemd drop-in sets `WORKSPACES_ROOT=/` and `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1`. The authenticated folder browser and project endpoints use the service account's filesystem permissions. The reverse proxy and CloudCLI sign-in still protect the endpoints. Agent tool approvals are configured separately.
+
+The project wizard opts into opening existing directories through `POST /api/projects/create-project`. It reuses the existing project ID, registers an unlisted directory without changing its files, or creates a missing directory. A path that points to a file returns an error, and the clone flow continues to use its separate endpoint.
+
+## Workspace and chat controls
+
+The Files view requests the project root with `directory=.` and fetches only direct children for expanded folders. The API validates each requested directory against its project root. Recursive file lookup remains available to callers such as workspace-wide search. The Markdown editor renders the same draft in its live preview without remounting the editable source when the preview is toggled.
+
+The project code editor link passes the selected project's absolute path to the configured code-server instance as the `folder` parameter. The instance provides the extension host and language servers. Its own authentication and filesystem permissions govern workspace access.
+
+The composer reads Ponytail mode through the authenticated plugin proxy and highlights the reported value. It refreshes after chat state changes and every four seconds while visible. Ponytail 5.3.3 stores Claude mode per project and Codex mode per plugin installation, so the display follows that scope. New chats display the configured native default until a session exists.
+
+Chromium exercises project creation, native Ponytail status changes, the theme preference, project model and effort saves, keyboard folder expansion, and the code-editor link at phone width. Server tests cover project confinement and a directory with 10,001 direct entries. Frontend tests cover live Markdown and project model fallback.
+
 ## Changed components and acceptance
 
 - `patches/codex-models.provider.ts` discovers and caches native catalog entries and reasoning levels.
@@ -55,6 +81,7 @@ The new service override is `/etc/systemd/system/cloudcli.service.d/95-local-nat
 - `ponytail/` and `install-ponytail.mjs` provide and install the authenticated preferences tab.
 - `build.mjs` and `apply-service.sh` build and activate the pinned local service with a health check and rollback on failure.
 - `chat-panel/`, `build-chat-frontend.sh`, and `install-chat-frontend.mjs` patch, build, and activate the upstream composer frontend.
+- `chat-panel/project-wizard.patch`, `patches/open-project.patch`, and `patches/workspace-access.patch` maintain the project wizard and host filesystem changes against the pinned upstream version.
 - `tests/` contains the Codex event regression and the disposable API, browser, and WebSocket smoke test.
 
 The local build completed. Thirteen targeted Codex runtime cases, the stock/patched differential smoke test, and the cited usage and monitor plugin tests passed. A full upstream TypeScript check was attempted and blocked by missing development type packages in the installed npm distribution. The package's frontend source was not part of the installed distribution. The target service passed health, runtime-path, and enabled-plugin checks. The user's live browser was not used for testing.
