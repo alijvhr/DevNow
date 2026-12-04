@@ -2,7 +2,7 @@
 # Switch the installed CloudCLI service to the validated local build.
 set -euo pipefail
 
-project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 dropin=/etc/systemd/system/cloudcli.service.d/95-local-native.conf
 entry="$project_dir/runtime/dist-server/server/modules/cli/cli.js"
 test -r "$entry"

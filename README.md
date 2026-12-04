@@ -26,6 +26,8 @@ The plugin installer is for a fresh plugin installation. The service script targ
 
 Run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs` for the chat panel unit tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
+The checkout and generated runtime can move together. On the original host, use `/var/www/cloudcli` as the destination and keep `/root/cloudcli-native` as a compatibility symlink for the current service override. [Host relocation steps](docs/implementation.md#relocate-the-checkout-on-the-original-host)
+
 ## Chat composer controls
 
 The panel above the message field contains Ponytail, quota bars for the selected Claude or Codex provider, and a button for the current session’s subagents and background tasks. Claude quota loads when you select **Show usage**. **Load older tasks** retrieves earlier history on demand. Ponytail actions send a separate chat turn and preserve an existing draft and its attachments. The terminal still supplies the native inline band and its host-only metrics.

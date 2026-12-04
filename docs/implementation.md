@@ -46,6 +46,20 @@ The Shell attachment is keyed by authenticated user, with input accepted only fr
 
 The new service override is `/etc/systemd/system/cloudcli.service.d/95-local-native.conf`. The optional `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` accepts zero or a positive number of milliseconds. The Ponytail control uses the standard Linux preference paths of this installation. The graphical settings do not supersede a Ponytail environment override.
 
+## Relocate the checkout on the original host
+
+Move the whole checkout, including `.git`, `runtime/`, and `frontend-releases/`. When the service is idle, run the following as root from outside the checkout. The two paths are expected to be on the same filesystem.
+
+```bash
+test ! -e /var/www/cloudcli && test ! -L /var/www/cloudcli &&
+    mv -T /root/cloudcli-native /var/www/cloudcli &&
+    ln -sT /var/www/cloudcli /root/cloudcli-native
+```
+
+The existing systemd override and the active frontend link can continue to use the old path through the symlink. New frontend activations link to their release with a relative path. If creating the compatibility symlink fails and the old path is still free, move the checkout back before restarting the service.
+
+Verify that `git -C /var/www/cloudcli status --short --branch` works, that `readlink -f /root/cloudcli-native/runtime/dist/index.html` resolves to a readable file, and that `curl -fsS http://127.0.0.1:3001/health` succeeds. When a restart is safe, verify the health endpoint again after `systemctl restart cloudcli`. The next start resolves the application root to `/var/www/cloudcli/runtime`.
+
 ## Changed components and acceptance
 
 - `patches/codex-models.provider.ts` discovers and caches native catalog entries and reasoning levels.

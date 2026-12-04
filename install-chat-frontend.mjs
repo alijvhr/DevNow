@@ -21,7 +21,7 @@ try {
     assert.match(page, /<script type="module"[^>]+src="\/assets\//);
     await cp(built, staging, { recursive: true });
     await cp(path.join(previous, 'assets'), path.join(staging, 'assets'), { recursive: true, force: false });
-    await symlink(staging, link, 'dir');
+    await symlink(path.relative(path.dirname(served), staging), link, 'dir');
     await rename(link, served);
 } catch (error) {
     await rm(link, { force: true });
