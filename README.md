@@ -14,7 +14,13 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 
 ## Build and rollback
 
-The maintained source replacements are in `patches/`. The server build expects `@cloudcli-ai/cloudcli@1.37.11` installed at `/usr/lib/node_modules/@cloudcli-ai/cloudcli`. Run the commands from the DevNow checkout. Stop the local service or remove its override before rebuilding the runtime directory so a running process keeps a consistent set of modules.
+The maintained source replacements are in `patches/`. The server build expects `@cloudcli-ai/cloudcli@1.37.11` installed at `/usr/lib/node_modules/@cloudcli-ai/cloudcli`. From the DevNow development checkout, run:
+
+```bash
+node build.mjs
+```
+
+For a fresh service installation, run these commands from the selected release's installation directory under the service user's home. Stop the service before rebuilding its active runtime.
 
 ```bash
 node build.mjs
@@ -26,7 +32,7 @@ The plugin installer is for a fresh plugin installation. The service script targ
 
 Run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs` for the chat panel unit tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
-The checkout and generated runtime can move together. On the original host, use `/var/www/cloudcli` as the destination and keep `/root/cloudcli-native` as a compatibility symlink for the current service override. [Host relocation steps](docs/implementation.md#relocate-the-checkout-on-the-original-host)
+On the original host, develop in `/var/www/cloudcli`. The live service uses `/root/cloudcli-native`, which links to its installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
 
 ## Chat composer controls
 
@@ -41,7 +47,7 @@ node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
 ```
 
-The browser test uses a disposable server, mocked quota responses, and WebSocket interception. Activation switches the runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. To roll back only the composer frontend, point `runtime/dist` at the upstream npm package’s `dist` directory again.
+The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. To roll back only the composer frontend, point that runtime’s `dist` link at the upstream npm package’s `dist` directory again.
 
 ## Development and releases
 
