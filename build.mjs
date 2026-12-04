@@ -55,6 +55,7 @@ await Promise.all([
   compile('patches/shell-websocket.service.ts', 'modules/websocket/services/shell-websocket.service.js'),
   compile('patches/websocket-server.service.ts', 'modules/websocket/services/websocket-server.service.js'),
   compile('tests/codex-runtime.test.ts', `${providers}/tests/codex-runtime.test.js`),
+  compile('tests/claude-runtime.test.ts', `${providers}/tests/claude-runtime.test.js`),
 ]);
 
 const sourceFiles = [

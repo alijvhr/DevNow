@@ -1679,6 +1679,14 @@ async function queryClaudeSDK(
         continue;
       }
 
+      if (message.type === 'result' && (message.is_error === true || (typeof message.subtype === 'string' && message.subtype.startsWith('error_')))) {
+        if (sessionKey() && abortedSessionIds.has(sessionKey()!)) break;
+        const detail = Array.isArray(message.errors)
+          ? message.errors.filter((entry: unknown) => typeof entry === 'string').join('\n')
+          : message.result;
+        throw new Error(detail || 'Claude Code reported that the turn failed.');
+      }
+
       // Transform and normalize message via adapter
       const transformedMessage = transformMessage(message);
       const sid = capturedSessionId || sessionId || null;
@@ -1797,16 +1805,15 @@ async function queryClaudeSDK(
     // for runs that already reported completion when their `result` arrived.
     const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
     if (!turnCompleteSent && !superseded) {
-      turnCompleteSent = true;
       if (!wasAborted) {
-        ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
+        throw new Error('The Claude Code stream ended before it confirmed that the turn completed.');
       }
       notifyRunStopped({
         userId: ws?.userId || null,
         provider: 'claude',
         sessionId: sessionId || capturedSessionId || null,
         sessionName: sessionSummary,
-        stopReason: wasAborted ? 'aborted' : 'completed'
+        stopReason: 'aborted'
       });
     }
     // Complete

@@ -72,7 +72,7 @@ The built-in editor keeps its existing language support and loads additional Cod
 
 CloudCLI's systemd service uses `OOMPolicy=continue` so a child process killed under memory pressure does not cause systemd to terminate unrelated sessions. Run production frontend builds outside the live service's control group and use a disk-backed checkout.
 
-Codex reports a failed completion if the provider interrupts a turn or the event stream ends before the terminal event. Explicit user cancellation follows the existing abort path. With `DEVNOW_CODEX_STEERING=1`, the Codex runtime keeps an App Server connection open and sends `turn/steer` with the active turn ID. It uses the SDK transport when the setting is omitted.
+Claude and Codex report a failed completion if the provider interrupts a turn or the event stream ends before the terminal event. Claude also reports error results carried in success-shaped SDK messages. Explicit user cancellation follows the existing abort path. With `DEVNOW_CODEX_STEERING=1`, the Codex runtime keeps an App Server connection open and sends `turn/steer` with the active turn ID. It uses the SDK transport when the setting is omitted.
 
 The composer reads Ponytail mode through the authenticated plugin proxy and highlights the reported value. It refreshes after chat state changes and every four seconds while visible. Ponytail 5.3.3 stores Claude mode per project and Codex mode per plugin installation, so the display follows that scope. New chats display the configured native default until a session exists.
 
