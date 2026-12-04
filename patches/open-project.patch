@@ -1,8 +1,8 @@
 diff --git a/server/modules/projects/projects.routes.ts b/server/modules/projects/projects.routes.ts
-index 40f960b..f16b939 100644
+index 40f960b..fb3e5b6 100644
 --- a/server/modules/projects/projects.routes.ts
 +++ b/server/modules/projects/projects.routes.ts
-@@ -119,15 +119,17 @@ router.post(
+@@ -119,15 +119,19 @@ router.post(
      const projectCreationResult = await createProject({
        projectPath,
        customName,
@@ -17,14 +17,16 @@ index 40f960b..f16b939 100644
 -        projectCreationResult.outcome === 'reactivated_archived'
 -          ? 'Archived project path reused successfully'
 -          : 'Project created successfully',
-+        projectCreationResult.outcome === 'created'
-+          ? 'Project created successfully'
-+          : 'Project opened successfully',
++        projectCreationResult.outcome === 'opened'
++          ? 'Project opened successfully'
++          : projectCreationResult.outcome === 'reactivated_archived'
++            ? 'Archived project path reused successfully'
++            : 'Project created successfully',
      });
    }),
  );
 diff --git a/server/modules/projects/services/project-management.service.ts b/server/modules/projects/services/project-management.service.ts
-index 913c2fa..c494f6a 100644
+index 913c2fa..99923d2 100644
 --- a/server/modules/projects/services/project-management.service.ts
 +++ b/server/modules/projects/services/project-management.service.ts
 @@ -12,6 +12,7 @@ import { AppError, normalizeProjectPath, validateWorkspacePath } from '@/shared/
@@ -35,16 +37,35 @@ index 913c2fa..c494f6a 100644
  };
  
  type CreateProjectDependencies = {
-@@ -37,7 +38,7 @@ type ProjectApiView = {
+@@ -36,8 +37,10 @@ type ProjectApiView = {
+   };
  };
  
- type CreateProjectServiceResult = {
+-type CreateProjectServiceResult = {
 -  outcome: 'created' | 'reactivated_archived';
-+  outcome: 'created' | 'reactivated_archived' | 'opened';
++type CreateProjectOutcome = 'created' | 'reactivated_archived';
++
++type CreateProjectServiceResult<Outcome = CreateProjectOutcome | 'opened'> = {
++  outcome: Outcome;
    project: ProjectApiView;
  };
  
-@@ -107,12 +108,26 @@ export async function createProject(
+@@ -85,6 +88,14 @@ function mapProjectRowToApiView(projectRow: ProjectRepositoryRow): ProjectApiVie
+   };
+ }
+ 
++export function createProject(
++  input: CreateProjectInput & { openExisting?: false },
++  dependencies?: CreateProjectDependencies,
++): Promise<CreateProjectServiceResult<CreateProjectOutcome>>;
++export function createProject(
++  input: CreateProjectInput,
++  dependencies?: CreateProjectDependencies,
++): Promise<CreateProjectServiceResult>;
+ export async function createProject(
+   input: CreateProjectInput,
+   dependencies: CreateProjectDependencies = defaultDependencies,
+@@ -107,12 +118,26 @@ export async function createProject(
    }
  
    const resolvedProjectPath = normalizeProjectPath(pathValidation.resolvedPath);
@@ -73,7 +94,7 @@ index 913c2fa..c494f6a 100644
      throw new AppError('Project path already exists and is active', {
        code: 'PROJECT_ALREADY_EXISTS',
        statusCode: 409,
-@@ -128,9 +143,11 @@ export async function createProject(
+@@ -128,9 +153,11 @@ export async function createProject(
      });
    }
  
