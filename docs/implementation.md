@@ -56,6 +56,12 @@ The new service override is `/etc/systemd/system/cloudcli.service.d/95-local-nat
 
 Build and test changes in the development checkout. Deploy a selected release from the home installation directory. Verify the service with `curl -fsS http://127.0.0.1:3001/health` and resolve `/root/cloudcli-native/runtime/dist/index.html` to confirm the frontend is served from the home installation.
 
+## Host filesystem access
+
+CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes system directories. On the trusted single-user host, the `99-devnow-workspaces.conf` systemd drop-in sets `WORKSPACES_ROOT=/` and `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1`. The authenticated folder browser and project endpoints use the service account's filesystem permissions. The reverse proxy and CloudCLI sign-in still protect the endpoints. Agent tool approvals are configured separately.
+
+The project wizard opts into opening existing directories through `POST /api/projects/create-project`. It reuses the existing project ID, registers an unlisted directory without changing its files, or creates a missing directory. A path that points to a file returns an error, and the clone flow continues to use its separate endpoint.
+
 ## Changed components and acceptance
 
 - `patches/codex-models.provider.ts` discovers and caches native catalog entries and reasoning levels.
@@ -65,6 +71,7 @@ Build and test changes in the development checkout. Deploy a selected release fr
 - `ponytail/` and `install-ponytail.mjs` provide and install the authenticated preferences tab.
 - `build.mjs` and `apply-service.sh` build and activate the pinned local service with a health check and rollback on failure.
 - `chat-panel/`, `build-chat-frontend.sh`, and `install-chat-frontend.mjs` patch, build, and activate the upstream composer frontend.
+- `chat-panel/project-wizard.patch`, `patches/open-project.patch`, and `patches/workspace-access.patch` maintain the project wizard and host filesystem changes against the pinned upstream version.
 - `tests/` contains the Codex event regression and the disposable API, browser, and WebSocket smoke test.
 
 The local build completed. Thirteen targeted Codex runtime cases, the stock/patched differential smoke test, and the cited usage and monitor plugin tests passed. A full upstream TypeScript check was attempted and blocked by missing development type packages in the installed npm distribution. The package's frontend source was not part of the installed distribution. The target service passed health, runtime-path, and enabled-plugin checks. The user's live browser was not used for testing.

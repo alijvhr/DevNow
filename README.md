@@ -6,6 +6,7 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 
 ## Use
 
+- Use **Create new project**, enter the directory path, and leave the clone URL blank. **Open or Create Project** opens an existing directory without changing its files or creates the directory if it is missing. An existing project keeps its name and sessions.
 - Select **GPT-6.2 Sol** in a Codex chat. The catalog comes from the installed Codex CLI and refreshes after 60 seconds. A CLI catalog lists known models. A successful turn confirms access with the configured account.
 - Choose **Ponytail** to set the host's native default mode for new sessions or change the interactive Claude Code band preference. For per-session modes and the native Review and Audit buttons, use **Shell** with Claude Code.
 - Open **Codex Usage** or **Claude Usage** for quota windows. **Agent Monitor** tracks Claude Code processes, background agents, and shells.
@@ -33,6 +34,8 @@ The plugin installer is for a fresh plugin installation. The service script targ
 Run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs` for the chat panel unit tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
 On the original host, develop in `/var/www/cloudcli`. The live service uses `/root/cloudcli-native`, which links to its installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
+
+For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1` lets the authenticated project picker browse and create directories wherever the CloudCLI service account has access. [Host filesystem access](docs/implementation.md#host-filesystem-access)
 
 ## Chat composer controls
 

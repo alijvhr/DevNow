@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -39,6 +39,7 @@ try {
             HOME: home, PATH: process.env.PATH, DATABASE_PATH: path.join(home, 'auth.db'),
             SERVER_PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', IS_SANDBOX: '1',
             CODEX_HOME: path.join(home, '.codex'),
+            WORKSPACES_ROOT: '/', DEVNOW_ALLOW_SYSTEM_WORKSPACES: '1',
         },
         stdio: 'ignore',
     });
@@ -64,7 +65,7 @@ try {
     }
     const { token } = await post('/api/auth/register', { username: 'chat-panel-test', password: randomUUID() });
     await post('/api/user/complete-onboarding', {}, token);
-    await post('/api/projects/create-project', { path: project, customName: 'Chat Panel Test' }, token);
+    const registered = await post('/api/projects/create-project', { path: project, customName: 'Chat Panel Test' }, token);
     const sessions = {};
     for (const provider of ['codex', 'claude']) {
         const result = await post('/api/providers/sessions', { provider, projectPath: project, initialMessage: `Test ${provider}` }, token);
@@ -167,6 +168,54 @@ try {
     assert.equal(outbound.at(-1)?.sessionId, sessions.claude);
     assert.equal(await draft.inputValue(), 'Keep this draft');
     console.log('Chat panel verified in Chromium for both providers, including task isolation and native command routing.');
+
+    const browseEndpoint = '/api/file-tree/browse-filesystem';
+    assert.equal((await fetch(origin + browseEndpoint)).status, 401);
+    for (const directory of ['/', '/etc', '/var/www', project]) {
+        const response = await fetch(origin + browseEndpoint + '?path=' + encodeURIComponent(directory), {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(response.status, 200, directory);
+        assert.equal((await response.json()).path, directory);
+    }
+
+    const existing = path.join(fixture, 'existing-project');
+    const created = path.join(fixture, 'new-project');
+    const ordinaryFile = path.join(fixture, 'ordinary-file');
+    await mkdir(existing);
+    await writeFile(path.join(existing, 'original.txt'), 'keep the original contents');
+    await writeFile(ordinaryFile, 'not a directory');
+
+    for (const [directory, outcome] of [[existing, 'opened'], [existing, 'opened'], [project, 'opened'], [created, 'created']]) {
+        await page.getByTitle('Create new project', { exact: true }).click();
+        await page.getByPlaceholder('/path/to/project/workspace').fill(directory);
+        await page.getByRole('button', { name: 'Next', exact: true }).click();
+        const submit = page.getByRole('button', { name: 'Open or Create Project', exact: true });
+        const reply = page.waitForResponse((response) =>
+            response.url().endsWith('/api/projects/create-project') && response.request().method() === 'POST');
+        await submit.click();
+        const response = await reply;
+        assert.equal(response.status(), 200);
+        const data = await response.json();
+        assert.equal(data.outcome, outcome);
+        assert.equal(data.project.fullPath, directory);
+        if (directory === project) {
+            assert.equal(data.project.projectId, registered.project.projectId);
+            assert.equal(data.project.displayName, 'Chat Panel Test');
+        }
+        await submit.waitFor({ state: 'hidden' });
+    }
+    assert.equal(await readFile(path.join(existing, 'original.txt'), 'utf8'), 'keep the original contents');
+    assert.ok((await stat(created)).isDirectory());
+
+    const fileResponse = await fetch(origin + '/api/projects/create-project', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: ordinaryFile, openExisting: true }),
+    });
+    assert.equal(fileResponse.status, 400);
+    assert.equal(await readFile(ordinaryFile, 'utf8'), 'not a directory');
+    console.log('Project wizard verified in Chromium, including host browsing, opening existing projects, and creating a missing folder.');
 } finally {
     await browser?.close();
     if (child && child.exitCode === null && child.signalCode === null) {
