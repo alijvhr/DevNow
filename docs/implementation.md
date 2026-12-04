@@ -62,6 +62,16 @@ CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes sy
 
 The project wizard opts into opening existing directories through `POST /api/projects/create-project`. It reuses the existing project ID, registers an unlisted directory without changing its files, or creates a missing directory. A path that points to a file returns an error, and the clone flow continues to use its separate endpoint.
 
+## Workspace and chat controls
+
+The Files view requests the project root with `directory=.` and fetches only direct children for expanded folders. The API validates each requested directory against its project root. Recursive file lookup remains available to callers such as workspace-wide search. The Markdown editor renders the same draft in its live preview without remounting the editable source when the preview is toggled.
+
+The project code editor link passes the selected project's absolute path to the configured code-server instance as the `folder` parameter. The instance provides the extension host and language servers. Its own authentication and filesystem permissions govern workspace access.
+
+The composer reads Ponytail mode through the authenticated plugin proxy and highlights the reported value. It refreshes after chat state changes and every four seconds while visible. Ponytail 5.3.3 stores Claude mode per project and Codex mode per plugin installation, so the display follows that scope. New chats display the configured native default until a session exists.
+
+Chromium exercises project creation, native Ponytail status changes, the theme preference, project model and effort saves, keyboard folder expansion, and the code-editor link at phone width. Server tests cover project confinement and a directory with 10,001 direct entries. Frontend tests cover live Markdown and project model fallback.
+
 ## Changed components and acceptance
 
 - `patches/codex-models.provider.ts` discovers and caches native catalog entries and reasoning levels.

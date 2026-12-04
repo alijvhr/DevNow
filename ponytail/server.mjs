@@ -1,13 +1,15 @@
 // Apply the native Ponytail preferences through CloudCLI's authenticated plugin proxy.
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
 const base = homedir();
-const config = path.join(base, '.config', 'ponytail', 'config.json');
-const band = path.join(base, '.claude', '.ponytail-band');
+const config = path.join(process.env.XDG_CONFIG_HOME || path.join(base, '.config'), 'ponytail', 'config.json');
+const claude = process.env.CLAUDE_CONFIG_DIR || path.join(base, '.claude');
+const codex = process.env.CODEX_HOME || path.join(base, '.codex');
+const band = path.join(claude, '.ponytail-band');
 const modes = ['off', 'lite', 'full', 'ultra'];
 
 function read(filename, defaultValue) {
@@ -47,10 +49,13 @@ function authorized(req) {
         && timingSafeEqual(Buffer.from(provided, 'hex'), Buffer.from(key, 'hex'));
 }
 
+function normalize(mode) {
+    const normalized = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
+    return modes.includes(normalized) ? normalized : null;
+}
+
 function state() {
-    const current = readConfig();
-    const mode = typeof current.defaultMode === 'string' ? current.defaultMode.trim().toLowerCase() : '';
-    return { mode: modes.includes(mode) ? mode : 'full', showBand: read(band, '').trim() !== 'off' };
+    return { mode: normalize(readConfig().defaultMode) ?? 'full', showBand: read(band, '').trim() !== 'off' };
 }
 
 const server = createServer((req, res) => {
@@ -63,6 +68,21 @@ const server = createServer((req, res) => {
         if (!authorized(req)) return send(403, { error: 'Access denied' });
         const url = new URL(req.url, 'http://localhost');
         if (req.method === 'GET' && url.pathname === '/settings') return send(200, state());
+        if (req.method === 'GET' && url.pathname === '/live') {
+            const provider = url.searchParams.get('provider');
+            const project = url.searchParams.get('project') || '';
+            if (provider !== 'codex' && (provider !== 'claude' || !path.isAbsolute(project))) {
+                return send(400, { error: 'Invalid Ponytail scope' });
+            }
+            if (url.searchParams.get('new') === 'true') {
+                return send(200, { mode: normalize(process.env.PONYTAIL_DEFAULT_MODE) ?? state().mode });
+            }
+            // These are the native Ponytail hook paths. Claude scopes flags by project, Codex by plugin installation.
+            const flag = provider === 'claude'
+                ? path.join(claude, 'ponytail-modes', createHash('sha256').update(path.normalize(project)).digest('hex'))
+                : path.join(codex, 'plugins', 'data', 'ponytail-ponytail', '.ponytail-active');
+            return send(200, { mode: normalize(read(flag, 'off')) });
+        }
         if (req.method === 'POST' && url.pathname === '/mode') {
             const mode = url.searchParams.get('value');
             if (!modes.includes(mode)) return send(400, { error: 'Invalid Ponytail mode' });

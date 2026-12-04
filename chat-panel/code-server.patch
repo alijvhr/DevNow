@@ -1,0 +1,51 @@
+diff --git a/src/modules/project-workspace/WorkspaceHeader.tsx b/src/modules/project-workspace/WorkspaceHeader.tsx
+index a73c95b..abc3303 100644
+--- a/src/modules/project-workspace/WorkspaceHeader.tsx
++++ b/src/modules/project-workspace/WorkspaceHeader.tsx
+@@ -1,3 +1,3 @@
+-import { ChevronLeft, ChevronRight } from 'lucide-react';
++import { ChevronLeft, ChevronRight, SquareCode } from 'lucide-react';
+ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+ import { useTranslation } from 'react-i18next';
+@@ -5,4 +5,5 @@ import { useTranslation } from 'react-i18next';
+ import type { AppTab, Project, ProjectSession } from '@/shared/types';
+ import { cn } from '@/shared/utils';
++import { buttonVariants } from '@/shared/ui';
+ import MobileMenuButton from '@/modules/project-workspace/MobileMenuButton';
+ import WorkspaceConnectionStatus from '@/modules/project-workspace/WorkspaceConnectionStatus';
+@@ -10,4 +11,17 @@ import WorkspaceTabs from '@/modules/project-workspace/WorkspaceTabs';
+ import WorkspaceTitle from '@/modules/project-workspace/WorkspaceTitle';
+ 
++function codeEditorUrl(projectPath: string) {
++  const base = import.meta.env.VITE_DEVNOW_CODE_SERVER_URL?.trim();
++  if (!base || !projectPath) return null;
++  try {
++    const url = new URL(base, window.location.origin);
++    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
++    url.searchParams.set('folder', projectPath);
++    return url.href;
++  } catch {
++    return null;
++  }
++}
++
+ type WorkspaceHeaderProps = {
+   activeTab: AppTab;
+@@ -36,4 +50,5 @@ export default function WorkspaceHeader({
+ }: WorkspaceHeaderProps) {
+   const { t } = useTranslation();
++  const editorUrl = activeTab === 'files' ? codeEditorUrl(selectedProject.fullPath) : null;
+   const scrollRef = useRef<HTMLDivElement>(null);
+   const [canScrollLeft, setCanScrollLeft] = useState(false);
+@@ -108,4 +123,11 @@ export default function WorkspaceHeader({
+             onRenameSession={onRenameSession}
+           />
++          {editorUrl && (
++            <a href={editorUrl} target="_blank" rel="noopener noreferrer"
++              className={buttonVariants({ variant: 'outline', size: 'sm', className: 'h-8 shrink-0 gap-1.5' })}>
++              <SquareCode className="size-4" aria-hidden="true" />
++              {t('mainContent.openCodeEditor', { defaultValue: 'Open Code Editor' })}
++            </a>
++          )}
+           <WorkspaceConnectionStatus />
+         </div>

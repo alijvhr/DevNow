@@ -59,7 +59,10 @@ await Promise.all([
 const sourceFiles = [
   'modules/projects/projects.routes.ts',
   'modules/projects/services/project-management.service.ts',
+  'modules/file-tree/file-tree.routes.ts',
   'modules/file-tree/file-tree.service.ts',
+  'modules/plugins/plugin-process.service.ts',
+  'shared/types.ts',
   'shared/utils.ts',
 ];
 const sourceDir = await mkdtemp(path.join(os.tmpdir(), 'devnow-server-source-'));
@@ -73,8 +76,10 @@ try {
     'apply',
     path.join(root, 'patches', 'open-project.patch'),
     path.join(root, 'patches', 'workspace-access.patch'),
+    path.join(root, 'patches', 'lazy-file-tree.patch'),
+    path.join(root, 'patches', 'ponytail-environment.patch'),
   ], { cwd: sourceDir, stdio: 'inherit' });
-  await Promise.all(sourceFiles.map((source) =>
+  await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>
     compile(path.join(sourceDir, 'server', source), source.replace(/\.ts$/, '.js'))));
 } finally {
   await rm(sourceDir, { recursive: true, force: true });

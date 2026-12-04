@@ -1,0 +1,316 @@
+diff --git a/src/modules/code-editor/CodeEditor.tsx b/src/modules/code-editor/CodeEditor.tsx
+index 699dba9..2d5274d 100644
+--- a/src/modules/code-editor/CodeEditor.tsx
++++ b/src/modules/code-editor/CodeEditor.tsx
+@@ -48,7 +48,7 @@ export default function CodeEditor({
+   const paletteOps = usePaletteOps();
+   const [isFullscreen, setIsFullscreen] = useState(false);
+   const [showDiff, setShowDiff] = useState(Boolean(file.diffInfo));
+-  const [markdownPreview, setMarkdownPreview] = useState(false);
++  const [markdownPreview, setMarkdownPreview] = useState(!file.diffInfo);
+ 
+   // The code editor follows the app-wide theme; it has no theme of its own.
+   const { isDarkMode } = useTheme();
+@@ -321,8 +321,8 @@ export default function CodeEditor({
+               showingChanges: t('header.showingChanges'),
+               copyPath: t('actions.copyPath', 'Copy file path'),
+               pathCopied: t('actions.pathCopied', 'File path copied'),
+-              editMarkdown: t('actions.editMarkdown'),
+-              previewMarkdown: t('actions.previewMarkdown'),
++              hideMarkdownPreview: t('actions.hideMarkdownPreview', 'Hide Markdown preview'),
++              showMarkdownPreview: t('actions.showMarkdownPreview', 'Show Markdown preview'),
+               previewHtml: t('actions.previewHtml', 'Open HTML preview in new tab'),
+               settings: t('toolbar.settings'),
+               download: t('actions.download'),
+diff --git a/src/modules/code-editor/CodeEditorHeader.tsx b/src/modules/code-editor/CodeEditorHeader.tsx
+index 63ff601..9f1b4ad 100644
+--- a/src/modules/code-editor/CodeEditorHeader.tsx
++++ b/src/modules/code-editor/CodeEditorHeader.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useRef, useState } from 'react';
+-import { Check, Code2, Copy, Download, Eye, Maximize2, Minimize2, Save, Settings as SettingsIcon, X } from 'lucide-react';
++import { Check, Copy, Download, Eye, Maximize2, Minimize2, Save, Settings as SettingsIcon, X } from 'lucide-react';
+ 
+ import { copyTextToClipboard } from '@/shared/utils';
+ import type { CodeEditorFile } from '@/shared/types';
+@@ -25,8 +25,8 @@ type CodeEditorHeaderProps = {
+     showingChanges: string;
+     copyPath: string;
+     pathCopied: string;
+-    editMarkdown: string;
+-    previewMarkdown: string;
++    hideMarkdownPreview: string;
++    showMarkdownPreview: string;
+     previewHtml: string;
+     settings: string;
+     download: string;
+@@ -133,9 +133,10 @@ export default function CodeEditorHeader({
+                 ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
+                 : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white'
+             }`}
+-            title={markdownPreview ? labels.editMarkdown : labels.previewMarkdown}
++            aria-pressed={markdownPreview}
++            title={markdownPreview ? labels.hideMarkdownPreview : labels.showMarkdownPreview}
+           >
+-            {markdownPreview ? <Code2 className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
++            <Eye className="h-4 w-4" />
+           </button>
+         )}
+ 
+diff --git a/src/modules/code-editor/CodeEditorSurface.tsx b/src/modules/code-editor/CodeEditorSurface.tsx
+index d5044a5..6f30612 100644
+--- a/src/modules/code-editor/CodeEditorSurface.tsx
++++ b/src/modules/code-editor/CodeEditorSurface.tsx
+@@ -21,7 +21,7 @@ type CodeEditorSurfaceProps = {
+   gotoTarget?: CodeEditorGotoTarget | null;
+ };
+ 
+-/** Rendered by CodeEditor inside the code-editor module to show either the CodeMirror editing surface or the markdown preview. */
++/** Rendered by CodeEditor inside the code-editor module to show the editing surface and optional live Markdown preview. */
+ export default function CodeEditorSurface({
+   content,
+   onChange,
+@@ -57,40 +57,47 @@ export default function CodeEditorSurface({
+     });
+   }, [view, gotoTarget, content]);
+ 
+-  if (markdownPreview && isMarkdownFile) {
+-    return (
+-      <div className="h-full overflow-y-auto bg-white dark:bg-gray-900">
+-        <div className="prose prose-sm mx-auto max-w-4xl px-8 py-6 dark:prose-invert prose-headings:font-semibold prose-a:text-blue-600 prose-code:text-sm prose-pre:bg-gray-900 prose-img:rounded-lg dark:prose-a:text-blue-400">
+-          <MarkdownPreview content={content} />
+-        </div>
+-      </div>
+-    );
+-  }
++  const showPreview = markdownPreview && isMarkdownFile;
+ 
+   return (
+-    <CodeMirror
+-      onCreateEditor={setView}
+-      value={content}
+-      onChange={onChange}
+-      extensions={extensions}
+-      theme={isDarkMode ? oneDark : undefined}
+-      height="100%"
+-      style={{
+-        fontSize: `${fontSize}px`,
+-        height: '100%',
+-      }}
+-      basicSetup={{
+-        lineNumbers: showLineNumbers,
+-        foldGutter: true,
+-        dropCursor: false,
+-        allowMultipleSelections: false,
+-        indentOnInput: true,
+-        bracketMatching: true,
+-        closeBrackets: true,
+-        autocompletion: true,
+-        highlightSelectionMatches: true,
+-        searchKeymap: true,
+-      }}
+-    />
++    <div
++      className={showPreview
++        ? 'grid h-full auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]'
++        : 'h-full'}
++    >
++      <div className="h-full min-h-0 min-w-0 overflow-hidden">
++        <CodeMirror
++          onCreateEditor={setView}
++          value={content}
++          onChange={onChange}
++          extensions={extensions}
++          theme={isDarkMode ? oneDark : undefined}
++          height="100%"
++          style={{
++            fontSize: `${fontSize}px`,
++            height: '100%',
++          }}
++          basicSetup={{
++            lineNumbers: showLineNumbers,
++            foldGutter: true,
++            dropCursor: false,
++            allowMultipleSelections: false,
++            indentOnInput: true,
++            bracketMatching: true,
++            closeBrackets: true,
++            autocompletion: true,
++            highlightSelectionMatches: true,
++            searchKeymap: true,
++          }}
++        />
++      </div>
++      {showPreview && (
++        <div className="min-h-0 min-w-0 overflow-y-auto border border-border bg-background">
++          <div className="prose prose-sm mx-auto max-w-4xl px-4 py-3 dark:prose-invert sm:px-6">
++            <MarkdownPreview content={content} />
++          </div>
++        </div>
++      )}
++    </div>
+   );
+ }
+diff --git a/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx b/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
+index 5b9e0e2..63b96e6 100644
+--- a/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
++++ b/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
+@@ -1,5 +1,5 @@
+ import { useState } from 'react';
+-import type { ComponentProps } from 'react';
++import type { ReactNode } from 'react';
+ import { oneDark as prismOneDark, oneLight as prismOneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+ 
+ import { copyTextToClipboard } from '@/shared/utils';
+@@ -8,34 +8,15 @@ import { useTheme } from '@/shared/context/ThemeContext';
+ import MermaidDiagram from '@/modules/code-editor/markdown/MermaidDiagram';
+ 
+ type MarkdownCodeBlockProps = {
+-  inline?: boolean;
+-  node?: unknown;
+-} & ComponentProps<'code'>;
++  className?: string;
++  children?: ReactNode;
++};
+ 
+-/** Used by MarkdownPreview inside the code-editor module to render fenced code blocks with syntax highlighting, copy support and mermaid diagrams. */
+-export default function MarkdownCodeBlock({
+-  inline,
+-  className,
+-  children,
+-  node: _node,
+-  ...props
+-}: MarkdownCodeBlockProps) {
++/** Used by MarkdownPreview inside code-editor to highlight code and render Mermaid diagrams. */
++export default function MarkdownCodeBlock({ className, children }: MarkdownCodeBlockProps) {
+   const { isDarkMode } = useTheme();
+   const [copied, setCopied] = useState(false);
+   const rawContent = Array.isArray(children) ? children.join('') : String(children ?? '');
+-  const looksMultiline = /[\r\n]/.test(rawContent);
+-  const shouldRenderInline = inline || !looksMultiline;
+-
+-  if (shouldRenderInline) {
+-    return (
+-      <code
+-        className={`whitespace-pre-wrap break-words rounded-md border border-gray-200 bg-gray-100 px-1.5 py-0.5 font-mono text-[0.9em] text-gray-900 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-100 ${className || ''}`}
+-        {...props}
+-      >
+-        {children}
+-      </code>
+-    );
+-  }
+ 
+   const languageMatch = /language-(\w+)/.exec(className || '');
+   const language = languageMatch ? languageMatch[1] : 'text';
+@@ -59,7 +40,7 @@ export default function MarkdownCodeBlock({
+               setTimeout(() => setCopied(false), 2000);
+             }
+           })}
+-        className="absolute right-2 top-2 z-10 rounded-md border border-border bg-card/90 px-2 py-1 text-xs text-foreground/80 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100"
++        className="absolute right-2 top-2 z-10 rounded-md border border-border bg-card/90 px-2 py-1 text-xs text-foreground/80 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+       >
+         {copied ? 'Copied!' : 'Copy'}
+       </button>
+diff --git a/src/modules/code-editor/markdown/MarkdownPreview.tsx b/src/modules/code-editor/markdown/MarkdownPreview.tsx
+index ee87e52..f662e2e 100644
+--- a/src/modules/code-editor/markdown/MarkdownPreview.tsx
++++ b/src/modules/code-editor/markdown/MarkdownPreview.tsx
+@@ -1,4 +1,5 @@
+-import { useMemo } from 'react';
++import { isValidElement, useMemo } from 'react';
++import type { ComponentProps } from 'react';
+ import type { Components } from 'react-markdown';
+ import ReactMarkdown from 'react-markdown';
+ import rehypeKatex from 'rehype-katex';
+@@ -12,10 +13,16 @@ type MarkdownPreviewProps = {
+ };
+ 
+ const markdownPreviewComponents: Components = {
+-  code: MarkdownCodeBlock,
+-  // MarkdownCodeBlock renders its own highlighted <pre>; passthrough prevents a
+-  // second Typography-styled <pre> shell from framing it.
+-  pre: ({ children }) => <>{children}</>,
++  code: ({ node: _node, className, ...props }) => (
++    <code
++      {...props}
++      className={`whitespace-pre-wrap break-words rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.9em] text-foreground ${className ?? ''}`}
++    />
++  ),
++  pre: ({ children }) => {
++    if (!isValidElement<ComponentProps<'code'>>(children)) return <pre>{children}</pre>;
++    return <MarkdownCodeBlock className={children.props.className}>{children.props.children}</MarkdownCodeBlock>;
++  },
+   blockquote: ({ children }) => (
+     <blockquote className="my-2 border-l-4 border-gray-300 pl-4 italic text-gray-600 dark:border-gray-600 dark:text-gray-400">
+       {children}
+diff --git a/src/modules/code-editor/tests/liveMarkdown.test.tsx b/src/modules/code-editor/tests/liveMarkdown.test.tsx
+new file mode 100644
+index 0000000..ea7b384
+--- /dev/null
++++ b/src/modules/code-editor/tests/liveMarkdown.test.tsx
+@@ -0,0 +1,65 @@
++import assert from 'node:assert/strict';
++import { EditorView } from '@codemirror/view';
++import { fireEvent, render, waitFor } from '@testing-library/react';
++import { useState } from 'react';
++import { beforeEach, test, vi } from 'vitest';
++
++import CodeEditorSurface from '@/modules/code-editor/CodeEditorSurface';
++import { getLanguageExtensions } from '@/modules/code-editor/utils/editorExtensions';
++import { ThemeProvider } from '@/shared/context/ThemeContext';
++
++const extensions = getLanguageExtensions('notes.md');
++
++beforeEach(() => {
++  // jsdom does not implement the Range layout queries CodeMirror uses.
++  vi.spyOn(EditorView.prototype, 'requestMeasure').mockImplementation(() => {});
++});
++
++function LiveMarkdown({ preview = true }: { preview?: boolean }) {
++  const [content, setContent] = useState('1. First\n   1. Nested');
++  return (
++    <ThemeProvider>
++      <CodeEditorSurface
++        content={content}
++        onChange={setContent}
++        markdownPreview={preview}
++        isMarkdownFile
++        isDarkMode={false}
++        fontSize={14}
++        showLineNumbers
++        extensions={extensions}
++      />
++    </ThemeProvider>
++  );
++}
++
++test('Enter continues a nested ordered list while the preview updates without a save', async () => {
++  const { container, rerender } = render(<LiveMarkdown />);
++  const source = container.querySelector('.cm-content');
++  assert.ok(source instanceof HTMLElement);
++  const view = EditorView.findFromDOM(source);
++  assert.ok(view);
++  view.dispatch({ selection: { anchor: view.state.doc.length } });
++  fireEvent.keyDown(source, { key: 'Enter' });
++  assert.equal(view.state.doc.toString(), '1. First\n   1. Nested\n   2. ');
++  view.dispatch({ changes: { from: view.state.doc.length, insert: 'Next' } });
++  await waitFor(() => assert.equal(container.querySelector('ol ol li:nth-child(2)')?.textContent, 'Next'));
++
++  rerender(<LiveMarkdown preview={false} />);
++  assert.equal(container.querySelector('.cm-content'), source);
++  assert.equal(container.querySelector('ol'), null);
++});
++
++test('a plain fence renders as a block while backticks inside a paragraph render inline', async () => {
++  const { container } = render(<LiveMarkdown />);
++  const source = container.querySelector('.cm-content');
++  assert.ok(source instanceof HTMLElement);
++  const view = EditorView.findFromDOM(source);
++  assert.ok(view);
++  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'A `word`\n\n```\nhello\n```\n\n```\n```' } });
++  await waitFor(() => {
++    assert.equal(container.querySelector('p code')?.textContent, 'word');
++    assert.equal(container.querySelectorAll('pre code').length, 2);
++    assert.equal(container.querySelector('pre code')?.textContent?.trim(), 'hello');
++  });
++});

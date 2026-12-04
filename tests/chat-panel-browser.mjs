@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -18,7 +18,14 @@ try {
     const home = path.join(fixture, 'home');
     const project = path.join(home, 'project');
     const app = path.join(fixture, 'app');
-    await mkdir(project, { recursive: true });
+    await mkdir(path.join(project, 'src'), { recursive: true });
+    await writeFile(path.join(project, 'src', 'main.ts'), 'export const value = 1;\n');
+    const claudeMode = path.join(home, '.claude', 'ponytail-modes', createHash('sha256').update(project).digest('hex'));
+    const codexMode = path.join(home, '.codex', 'plugins', 'data', 'ponytail-ponytail', '.ponytail-active');
+    for (const [file, mode] of [[claudeMode, 'full'], [codexMode, 'ultra']]) {
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, mode);
+    }
     await mkdir(app);
     await writeFile(path.join(home, 'auth.db'), '', { mode: 0o600 });
     for (const entry of ['dist-server', 'package.json', 'public']) {
@@ -26,6 +33,7 @@ try {
     }
     await symlink(path.join(local, 'runtime', 'node_modules'), path.join(app, 'node_modules'));
     await symlink(built, path.join(app, 'dist'));
+    execFileSync(process.execPath, [path.join(local, 'install-ponytail.mjs')], { env: { PATH: process.env.PATH, HOME: home } });
     execFileSync(process.execPath, [path.join(local, 'install-ponytail.mjs')], { env: { PATH: process.env.PATH, HOME: home } });
 
     const listener = createServer();
@@ -73,16 +81,23 @@ try {
     }
 
     browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-    const page = await browser.newPage({ serviceWorkers: 'block' });
+    const page = await browser.newPage({ serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light' });
     await page.addInitScript((value) => localStorage.setItem('auth-token', value), token);
+    await page.addInitScript(() => localStorage.setItem('CLOUDCLI_GITHUB_STARS', JSON.stringify({ count: 9000, timestamp: Date.now() })));
+    await page.route('https://api.github.com/repos/alijvhr/DevNow', (route) => route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: { stargazers_count: 7 },
+    }));
     const outbound = [];
     // Keep the real socket connection for status/replay while intercepting turns before any inference.
     await page.routeWebSocket(/\/ws\?/, (socket) => {
         const server = socket.connectToServer();
-        socket.onMessage((message) => {
+        socket.onMessage(async (message) => {
             const frame = JSON.parse(String(message));
-            if (frame.type === 'chat.send' || frame.type === 'chat.edit-send') outbound.push(frame);
-            else server.send(message);
+            if (frame.type === 'chat.send' || frame.type === 'chat.edit-send') {
+                outbound.push(frame);
+                if (frame.content === '/ponytail:ponytail lite') await writeFile(claudeMode, 'lite');
+            } else server.send(message);
         });
     });
 
@@ -128,10 +143,51 @@ try {
     } }));
 
     await page.goto(origin + '/session/' + sessions.codex);
+    await page.getByRole('button', { name: 'ultra', pressed: true, exact: true }).waitFor();
     const codexFive = page.getByRole('progressbar', { name: 'Codex 5h usage' });
     await codexFive.waitFor({ timeout: 20_000 });
     assert.equal(await codexFive.getAttribute('aria-valuenow'), '25');
-    assert.equal(await page.getByRole('progressbar', { name: 'Codex Weekly usage' }).getAttribute('aria-valuenow'), '60');
+    const weekly = page.getByRole('progressbar', { name: 'Codex Weekly usage' });
+    assert.equal(await weekly.getAttribute('aria-valuenow'), '60');
+    assert.match(await weekly.getAttribute('aria-valuetext'), /Resets Tuesday/);
+    await page.locator('time').filter({ hasText: /Resets Tuesday/ }).waitFor();
+    const star = page.getByRole('link', { name: 'Star 7', exact: true });
+    await star.waitFor();
+    assert.equal(await star.getAttribute('href'), 'https://github.com/alijvhr/DevNow');
+    await page.getByRole('heading', { name: 'DevNow', exact: true }).waitFor();
+
+    await page.getByRole('button', { name: 'Open settings panel', exact: true }).click();
+    const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+    assert.equal(await theme.inputValue(), 'system');
+    await theme.selectOption('dark');
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    await theme.selectOption('light');
+    await page.waitForFunction(() => !document.documentElement.classList.contains('dark'));
+    await theme.selectOption('system');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(() => !document.documentElement.classList.contains('dark'));
+    const preferencesKey = `project-model:${registered.project.projectId}:codex`;
+    const modelSettings = await fetch(origin + '/api/providers/codex/models', {
+        headers: { Authorization: `Bearer ${token}` },
+    }).then((response) => response.json());
+    const model = modelSettings.data.models.OPTIONS.find((item) => item.effort?.values?.length);
+    const projectModel = page.getByRole('combobox', { name: 'Model for codex', exact: true });
+    assert.equal(await projectModel.inputValue(), '');
+    await projectModel.selectOption(model.value);
+    const effort = model.effort.values.find(({ value }) => value !== 'default').value;
+    const waitForPreference = (value) => page.waitForResponse((response) =>
+        response.url().endsWith('/api/user/preferences') && response.request().method() === 'PATCH'
+        && JSON.stringify(response.request().postDataJSON()[preferencesKey]) === JSON.stringify(value));
+    const saved = waitForPreference({ model: model.value, effort });
+    await page.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption(effort);
+    assert.deepEqual((await (await saved).json()).preferences[preferencesKey], { model: model.value, effort });
+    const cleared = waitForPreference(null);
+    await projectModel.selectOption('');
+    assert.equal((await (await cleared).json()).preferences[preferencesKey], null);
+    await page.keyboard.press('Escape');
+    console.log('DevNow branding, repository stars, usage weekday, themes, and project model settings verified in Chromium.');
 
     await page.getByRole('button', { name: 'Agent tasks' }).click();
     const popup = page.getByRole('dialog', { name: 'Subagents and background tasks' });
@@ -148,6 +204,7 @@ try {
     ]);
 
     await page.goto(origin + '/session/' + sessions.claude);
+    await page.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
     await page.getByRole('button', { name: 'Show usage', exact: true }).waitFor({ timeout: 20_000 });
     assert.equal(claudeUsageRequests, 0);
     await page.getByRole('button', { name: 'Show usage', exact: true }).click();
@@ -167,7 +224,27 @@ try {
     assert.equal(outbound.at(-1)?.content, '/ponytail:ponytail lite');
     assert.equal(outbound.at(-1)?.sessionId, sessions.claude);
     assert.equal(await draft.inputValue(), 'Keep this draft');
+    await page.getByRole('button', { name: 'lite', pressed: true, exact: true }).waitFor();
+    await rm(claudeMode);
+    await page.getByRole('button', { name: 'off', pressed: true, exact: true }).waitFor();
     console.log('Chat panel verified in Chromium for both providers, including task isolation and native command routing.');
+
+    await page.getByRole('tab', { name: 'Files', exact: true }).click();
+    const folder = page.getByRole('button', { name: 'src', exact: true });
+    await folder.waitFor();
+    assert.equal(await page.getByRole('button', { name: 'main.ts', exact: true }).count(), 0);
+    await folder.press('Enter');
+    await page.getByRole('button', { name: 'main.ts', exact: true }).waitFor();
+    if (process.env.VITE_DEVNOW_CODE_SERVER_URL) {
+        const editor = page.getByRole('link', { name: 'Open Code Editor' });
+        const expected = new URL(process.env.VITE_DEVNOW_CODE_SERVER_URL, origin);
+        expected.searchParams.set('folder', project);
+        assert.equal(await editor.getAttribute('href'), expected.href);
+        assert.equal(await editor.getAttribute('target'), '_blank');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await editor.waitFor({ state: 'visible' });
+        await page.setViewportSize({ width: 1280, height: 720 });
+    }
 
     const browseEndpoint = '/api/file-tree/browse-filesystem';
     assert.equal((await fetch(origin + browseEndpoint)).status, 401);
@@ -187,7 +264,9 @@ try {
     await writeFile(ordinaryFile, 'not a directory');
 
     for (const [directory, outcome] of [[existing, 'opened'], [existing, 'opened'], [project, 'opened'], [created, 'created']]) {
-        await page.getByTitle('Create new project', { exact: true }).click();
+        const openProject = page.getByRole('button', { name: 'Open/Create Project', exact: true });
+        assert.equal(await openProject.locator('svg.lucide-folder-open').count(), 1);
+        await openProject.click();
         await page.getByPlaceholder('/path/to/project/workspace').fill(directory);
         await page.getByRole('button', { name: 'Next', exact: true }).click();
         const submit = page.getByRole('button', { name: 'Open or Create Project', exact: true });

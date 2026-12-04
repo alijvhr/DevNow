@@ -1,0 +1,139 @@
+diff --git a/server/modules/file-tree/file-tree.routes.ts b/server/modules/file-tree/file-tree.routes.ts
+index ad2c9d5..b9a8bfd 100644
+--- a/server/modules/file-tree/file-tree.routes.ts
++++ b/server/modules/file-tree/file-tree.routes.ts
+@@ -162,8 +162,10 @@ export function createFileTreeRouter(
+   }, logger));
+ 
+   router.get('/projects/:projectId/files', createRouteHandler(async (request, response) => {
++    const directory = request.query.directory;
+     response.json(await services.listProjectFiles(readProjectId(request), {
+       respectGitignore: request.query.respectGitignore === 'true',
++      ...(directory !== undefined && { directory: readRequiredString(directory, 'directory') }),
+     }));
+   }, logger));
+ 
+diff --git a/server/modules/file-tree/file-tree.service.ts b/server/modules/file-tree/file-tree.service.ts
+index 86fc062..dc38ec1 100644
+--- a/server/modules/file-tree/file-tree.service.ts
++++ b/server/modules/file-tree/file-tree.service.ts
+@@ -203,7 +203,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+   async function collectVisibleEntries(
+     directoryPath: string,
+     includeEntry: FileTreeEntryFilter,
+-    remainingEntries: { value: number },
++    remainingEntries: { value: number } | null,
+   ): Promise<FileTreeDirectoryEntry[]> {
+     const visibleEntries: FileTreeDirectoryEntry[] = [];
+ 
+@@ -218,14 +218,14 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+         // Charged after visibility filtering so ignored entries never consume
+         // the budget. Every recursive branch shares one counter, so the cap
+         // applies to the whole tree rather than per directory.
+-        if (remainingEntries.value <= 0) {
++        if (remainingEntries && remainingEntries.value <= 0) {
+           throw createFileTreeError(
+             `Project file tree exceeds the ${MAXIMUM_FILE_TREE_ENTRIES.toLocaleString()} entry limit. Choose a narrower project directory or add ignore rules.`,
+             413,
+             'FILE_TREE_TOO_LARGE',
+           );
+         }
+-        remainingEntries.value -= 1;
++        if (remainingEntries) remainingEntries.value -= 1;
+         visibleEntries.push(entry);
+       }
+     } catch (error) {
+@@ -250,11 +250,11 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+     maximumDepth: number,
+     currentDepth = 0,
+     includeEntry: FileTreeEntryFilter = includeEntryByFallbackDirectoryNames,
+-    remainingEntries = { value: MAXIMUM_FILE_TREE_ENTRIES },
++    remainingEntries: { value: number } | null = { value: MAXIMUM_FILE_TREE_ENTRIES },
+   ): Promise<FileTreeNode[]> {
+     const visibleEntries = await collectVisibleEntries(directoryPath, includeEntry, remainingEntries);
+ 
+-    const items = await Promise.all(visibleEntries.map(async (entry): Promise<FileTreeNode> => {
++    const readEntry = async (entry: FileTreeDirectoryEntry): Promise<FileTreeNode> => {
+       const itemPath = path.join(directoryPath, entry.name);
+       const item: FileTreeNode = {
+         name: entry.name,
+@@ -307,7 +307,14 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+       }
+ 
+       return item;
+-    }));
++    };
++
++    // Shallow listings can contain a large directory without queuing a stat
++    // promise for every entry at once. Recursive callers keep their shared cap.
++    const items: FileTreeNode[] = [];
++    for (let start = 0; start < visibleEntries.length; start += 256) {
++      items.push(...await Promise.all(visibleEntries.slice(start, start + 256).map(readEntry)));
++    }
+ 
+     return items.sort((left, right) => {
+       if (left.type !== right.type) {
+@@ -400,10 +407,13 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+         throw createFileTreeError('Directory not accessible', 404, 'DIRECTORY_NOT_ACCESSIBLE');
+       }
+ 
+-      const fileTree = await buildFileTree(resolvedPath, 1);
+-      const directories = fileTree
+-        .filter((item) => item.type === 'directory')
+-        .map((item) => ({ path: item.path, name: item.name, type: 'directory' as const }))
++      const entries = await collectVisibleEntries(
++        resolvedPath,
++        (entryPath, isDirectory) => isDirectory && includeEntryByFallbackDirectoryNames(entryPath, true),
++        null,
++      );
++      const directories = entries
++        .map((entry) => ({ path: path.join(resolvedPath, entry.name), name: entry.name, type: 'directory' as const }))
+         .sort((left, right) => {
+           const leftHidden = left.name.startsWith('.');
+           const rightHidden = right.name.startsWith('.');
+@@ -527,7 +537,31 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+         }
+       }
+ 
+-      return buildFileTree(projectRoot, 10, 0, includeEntry);
++      if (options?.directory === undefined) {
++        return buildFileTree(projectRoot, 10, 0, includeEntry);
++      }
++
++      const directory = options.directory === '.'
++        ? projectRoot
++        : resolvePathInsideProject(projectRoot, options.directory);
++      if (directory !== projectRoot) {
++        const realDirectory = await resolvePathUnderRoots(directory, [projectRoot]);
++        if (!realDirectory) {
++          throw createFileTreeError('Directory is unavailable or outside the project root', 403, 'INVALID_PROJECT_DIRECTORY');
++        }
++        try {
++          if (!(await fileSystem.stat(directory)).isDirectory()) {
++            throw createFileTreeError('Path is not a directory', 400, 'NOT_A_DIRECTORY');
++          }
++        } catch (error) {
++          mapFileSystemError(error, {
++            ENOENT: { message: 'Directory not found', statusCode: 404 },
++            EACCES: { message: 'Permission denied', statusCode: 403 },
++          });
++        }
++      }
++
++      return buildFileTree(directory, 0, 0, includeEntry, null);
+     },
+ 
+     async createEntry(input) {
+diff --git a/server/shared/types.ts b/server/shared/types.ts
+index c08759e..04bb390 100644
+--- a/server/shared/types.ts
++++ b/server/shared/types.ts
+@@ -1675,7 +1675,7 @@ export type FileTreeServices = {
+   }>;
+   listProjectFiles(
+     projectId: string,
+-    options?: { respectGitignore: boolean },
++    options?: { respectGitignore: boolean; directory?: string },
+   ): Promise<FileTreeNode[]>;
+   createEntry(input: {
+     projectId: string;

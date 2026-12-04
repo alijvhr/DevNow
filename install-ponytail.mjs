@@ -17,11 +17,15 @@ config['ponytail-controls'] = { ...existing, secrets: { ...existing.secrets, 'co
 
 await mkdir(plugins, { recursive: true, mode: 0o700 });
 const staging = path.join(plugins, '.tmp-ponytail-' + randomUUID());
+const destination = path.join(plugins, 'cloudcli-plugin-ponytail-controls');
 const temporaryConfig = configPath + '.' + randomUUID() + '.tmp';
 try {
     await cp(new URL('./ponytail/', import.meta.url), staging, { recursive: true });
     await writeFile(temporaryConfig, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-    await rename(staging, path.join(plugins, 'cloudcli-plugin-ponytail-controls'));
+    await mkdir(destination, { recursive: true, mode: 0o700 });
+    for (const entry of ['server.mjs', 'ui.mjs', 'manifest.json']) {
+        await rename(path.join(staging, entry), path.join(destination, entry));
+    }
     await rename(temporaryConfig, configPath);
 } finally {
     await rm(staging, { recursive: true, force: true });

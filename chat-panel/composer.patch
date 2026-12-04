@@ -18,13 +18,14 @@ index 7e04bf1..52b5211 100644
      handleSendMenuChoice,
      backgroundSendPrompt,
      resolveBackgroundSendPrompt,
-@@ -590,6 +592,20 @@ function ChatInterface({
+@@ -590,6 +592,21 @@ function ChatInterface({
            )}
  
            <ChatComposer
 +          controlPanel={
 +            <ChatControlPanel
 +              provider={provider}
++              projectPath={selectedProject.fullPath}
 +              sessionId={selectedSession?.id || currentSessionId}
 +              messages={isLoadingSessionMessages ? [] : chatMessages}
 +              liveTasks={sessionActivity?.tasks}
