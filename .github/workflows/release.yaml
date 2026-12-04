@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Tag and publish the source release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          last=$(git describe --first-parent --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA" 2>/dev/null || true)
+          if [[ -n "$last" && "$(git rev-parse "$last^{commit}")" == "$GITHUB_SHA" ]]; then
+              tag=$last
+              last=$(git describe --first-parent --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)
+          else
+              range=${last:+$last..}$GITHUB_SHA
+              messages=$(git log --no-merges --format='%s%n%b' "$range")
+              if [[ -n "$last" ]]; then
+                  while IFS= read -r -d '' change && IFS= read -r -d '' submodule; do
+                      read -r _ mode from to _ <<< "$change"
+                      [[ "$mode" == 160000 ]] || continue
+                      git submodule update --init --no-recommend-shallow -- "$submodule"
+                      if [[ "$from" =~ ^0+$ ]]; then
+                          submodule_range=$to
+                      else
+                          submodule_range=$from..$to
+                      fi
+                      submodule_messages=$(git -C "$submodule" log --no-merges --format='%s%n%b' "$submodule_range")
+                      messages+=$'\n'"$submodule_messages"
+                  done < <(git diff --raw --no-abbrev --no-renames -z "$last" "$GITHUB_SHA")
+              fi
+              tag=$(printf '%s\n' "$messages" | sh .gitea/next-version.sh "$last")
+              git tag "$tag" "$GITHUB_SHA"
+          fi
+
+          major=${tag#v}
+          branch=${major%%.*}.x
+          remote_branch=$(git ls-remote origin "refs/heads/$branch")
+          read -r remote_tip _ <<< "$remote_branch"
+          if [[ -z "$remote_tip" ]] || ! git merge-base --is-ancestor "$GITHUB_SHA" "$remote_tip"; then
+              git push --atomic origin "refs/tags/$tag" "$GITHUB_SHA:refs/heads/$branch"
+          else
+              git push origin "refs/tags/$tag"
+          fi
+
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              git log --no-merges --format='- %s' "${last:+$last..}$GITHUB_SHA" |
+                  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --notes-file -
+          fi

@@ -1,0 +1,134 @@
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index 7e04bf1..52b5211 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -30,6 +30,7 @@ import {
+ } from '@/shared/context/SessionProtectionContext';
+ import ChatMessagesPane from '@/modules/chat/transcript/ChatMessagesPane';
+ import ChatComposer from '@/modules/chat/composer/ChatComposer';
++import ChatControlPanel from '@/modules/chat/composer/ChatControlPanel';
+ import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
+ 
+ type ChatInterfaceProps = {
+@@ -273,6 +274,7 @@ function ChatInterface({
+     isDragActive,
+     openAttachmentPicker,
+     handleSubmit,
++    handleComposerCommand,
+     handleSendMenuChoice,
+     backgroundSendPrompt,
+     resolveBackgroundSendPrompt,
+@@ -590,6 +592,20 @@ function ChatInterface({
+           )}
+ 
+           <ChatComposer
++          controlPanel={
++            <ChatControlPanel
++              provider={provider}
++              sessionId={selectedSession?.id || currentSessionId}
++              messages={isLoadingSessionMessages ? [] : chatMessages}
++              liveTasks={sessionActivity?.tasks}
++              historyIncomplete={hasMoreMessages}
++              loadFullTranscript={loadFullTranscript}
++              commandsDisabled={isProcessing || Boolean(sessionActivity?.background) || Boolean(editingAnchorId)
++                || (!selectedSession?.id && !currentSessionId && (Boolean(input.trim()) || attachedFiles.length > 0))}
++              active={isActive}
++              onCommand={handleComposerCommand}
++            />
++          }
+           pendingPermissionRequests={pendingPermissionRequests}
+           handlePermissionDecision={handlePermissionDecision}
+           handleGrantToolPermission={handleGrantToolPermission}
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index 7cc8588..9dbd7b9 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -52,6 +52,7 @@ type MentionableFile = {
+ const NO_PENDING_STEERS: PendingSteer[] = [];
+ 
+ type ChatComposerProps = {
++  controlPanel?: ReactNode;
+   pendingPermissionRequests: PendingPermissionRequest[];
+   handlePermissionDecision: (
+     requestIds: string | string[],
+@@ -146,6 +147,7 @@ type ChatComposerProps = {
+  * model/permission popovers that drive the next turn.
+  */
+ export default function ChatComposer({
++  controlPanel,
+   pendingPermissionRequests,
+   handlePermissionDecision,
+   handleGrantToolPermission,
+@@ -445,6 +447,8 @@ export default function ChatComposer({
+             </div>
+           )}
+ 
++          {controlPanel}
++
+           {(attachmentRejections.length > 0 || attachedFiles.length > 0) && (
+             <PromptInputHeader className="flex flex-col gap-2">
+               <AttachmentRejectionNotice
+diff --git a/src/modules/chat/hooks/useChatComposerState.ts b/src/modules/chat/hooks/useChatComposerState.ts
+index 2a66c1f..7f17362 100644
+--- a/src/modules/chat/hooks/useChatComposerState.ts
++++ b/src/modules/chat/hooks/useChatComposerState.ts
+@@ -104,6 +104,8 @@ type CommandExecutionResult = {
+ 
+ 
+ type SubmitOptions = {
++  /** Sends a composer action as its own turn while preserving the text and attachments in the draft. */
++  composerCommand?: string;
+   /**
+    * Send the text as a chat message even when it starts with "/" (or is
+    * "help"). Set only for the re-submit of a custom command's expanded body:
+@@ -1144,8 +1146,13 @@ export function useChatComposerState({
+     ) => {
+       event.preventDefault();
+       const sendNewSessionTrigger = newSessionTriggerRef.current;
+-      const currentInput = queuedSubmission?.content ?? inputValueRef.current;
+-      const currentAttachments = queuedSubmission?.attachments ?? attachedFiles;
++      const composerCommand = submitOptions?.composerCommand;
++      const currentInput = composerCommand ?? queuedSubmission?.content ?? inputValueRef.current;
++      const currentAttachments = composerCommand ? [] : queuedSubmission?.attachments ?? attachedFiles;
++      if (composerCommand && (isLoading || editingAnchorId
++        || (!sessionKey && (inputValueRef.current.trim() || attachedFiles.length)))) {
++        return;
++      }
+       const previouslyUploadedAttachments = queuedSubmission?.uploadedAttachments ?? [];
+       if (
+         (
+@@ -1360,6 +1367,7 @@ export function useChatComposerState({
+       // call, but not one to make for them — and queueing behind the work,
+       // which the server holds until it finishes, is the safe alternative.
+       const backgroundActivity = processingSessionsRef.current?.get(targetSessionId);
++      if (composerCommand && backgroundActivity?.background) return;
+       if (backgroundActivity?.background) {
+         const work = ownBackgroundTasks(backgroundActivity.tasks ?? [])
+           .map((task) => describeBackgroundTask(task, t));
+@@ -1437,6 +1445,7 @@ export function useChatComposerState({
+       // navigated to. Queued drafts were recorded when they were queued; the
+       // consecutive-duplicate check keeps this second call a no-op.
+       recordSentMessage(currentInput, targetSessionId);
++      if (composerCommand) return;
+       // Attachments are not kept per chat, so only the ones just sent go.
+       setAttachedFiles((files) => files.filter((file) => !currentAttachments.includes(file)));
+       // A brand-new chat moves from its project scope to its allocated session id meanwhile.
+@@ -1519,6 +1528,10 @@ export function useChatComposerState({
+     [submitMessage],
+   );
+ 
++  const handleComposerCommand = useCallback((composerCommand: string) => {
++    void handleSubmit(createFakeSubmitEvent(), undefined, { composerCommand, skipCommandInterception: true });
++  }, [handleSubmit]);
++
+   // The send menu's entry point: side question never becomes a turn, so it never goes
+   // through `submitMessage`; Queue and Send anyway answer the background-work
+   // question the menu already asked, so the dialog never opens for them; Steer
+@@ -1930,6 +1943,7 @@ export function useChatComposerState({
+     isDragActive,
+     openAttachmentPicker: open,
+     handleSubmit,
++    handleComposerCommand,
+     handleSendMenuChoice,
+     backgroundSendPrompt,
+     resolveBackgroundSendPrompt,

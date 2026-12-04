@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Compile the chat panel against the exact upstream frontend used by this installation.
+set -euo pipefail
+project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source_dir=${1:?Pass a checkout of CloudCLI v1.37.11 with its npm dependencies installed.}
+cd -- "$source_dir"
+[[ "$(git rev-parse HEAD)" == de4c768b04a162aa81667086e5599cab5713699a ]]
+patch="$project_dir/chat-panel/composer.patch"
+if ! git apply --reverse --check "$patch" 2>/dev/null; then
+    git apply --check "$patch"
+    git apply "$patch"
+fi
+cp "$project_dir/chat-panel/"{ChatControlPanel.tsx,tasks.ts,usage.ts} src/modules/chat/composer/
+npm run build:client -- --outDir "${2:-dist}"
