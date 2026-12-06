@@ -5,6 +5,15 @@ project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source_dir=${1:?Pass a checkout of CloudCLI v1.37.11 with its npm dependencies installed.}
 cd -- "$source_dir"
 [[ "$(git rev-parse HEAD)" == de4c768b04a162aa81667086e5599cab5713699a ]]
+# The checkout and its ~1.7 GB node_modules would live in RAM on tmpfs, and the
+# build itself peaks near 1.9 GB.
+for dir in . "${2:-dist}"; do
+    mkdir -p -- "$dir"
+    if [[ "$(stat -f -c %T -- "$dir")" == tmpfs ]]; then
+        echo "Build outside tmpfs: $dir is held in memory." >&2
+        exit 1
+    fi
+done
 for patch in "$project_dir/chat-panel/"{composer,composer-markdown,task-transcript,conversation-scroll,chat-information-menu,project-wizard,appearance,devnow-branding,sidebar-plugin-polish,workspace,quick-settings,markdown,editor-dependencies,editor-highlighting}.patch; do
     if ! git apply --reverse --check "$patch" 2>/dev/null; then
         git apply --check "$patch"
