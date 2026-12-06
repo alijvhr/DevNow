@@ -1,5 +1,5 @@
 diff --git a/src/modules/chat/hooks/useChatSessionState.ts b/src/modules/chat/hooks/useChatSessionState.ts
-index 5e56816..43e43a5 100644
+index 5e56816..5c865ec 100644
 --- a/src/modules/chat/hooks/useChatSessionState.ts
 +++ b/src/modules/chat/hooks/useChatSessionState.ts
 @@ -120,7 +120,8 @@ type ScrollRestoreState = {
@@ -12,7 +12,34 @@ index 5e56816..43e43a5 100644
      ?? null;
  
    return {
-@@ -459,26 +460,42 @@ export function useChatSessionState({
+@@ -245,6 +246,17 @@ export function useChatSessionState({
+   const topLoadLockRef = useRef(false);
+   const pendingScrollRestoreRef = useRef<ScrollRestoreState | null>(null);
+   const pendingInitialScrollRef = useRef(true);
++  // An opened chat follows its end until a new prompt is sent or the user jumps to one.
++  const stickToEndRef = useRef(true);
++  // Rows prepended above the view mount after the restore and change height;
++  // keep the restored message in place until they settle.
++  const anchorLockRef = useRef<{ anchor: HTMLElement; offset: number; until: number } | null>(null);
++  const lockScrollAnchor = (state: ScrollRestoreState) => {
++    if (state.anchor && state.anchorOffset !== null) {
++      anchorLockRef.current = { anchor: state.anchor, offset: state.anchorOffset, until: performance.now() + 1500 };
++    }
++    return state;
++  };
+   const messagesOffsetRef = useRef(0);
+   const scrollPositionRef = useRef({ height: 0, top: 0 });
+   const loadAllFinishedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+@@ -305,6 +317,8 @@ export function useChatSessionState({
+     topLoadLockRef.current = false;
+     pendingScrollRestoreRef.current = null;
+     pendingInitialScrollRef.current = true;
++    stickToEndRef.current = true;
++    anchorLockRef.current = null;
+     lastLoadedSessionKeyRef.current = null;
+ 
+     if (loadAllOverlayTimerRef.current) {
+@@ -459,26 +473,43 @@ export function useChatSessionState({
      isUserScrolledUpRef.current = isUserScrolledUp;
    }, [isUserScrolledUp]);
  
@@ -23,7 +50,7 @@ index 5e56816..43e43a5 100644
 -    container.scrollTop = container.scrollHeight;
 +    const row = container.querySelector<HTMLElement>('[data-latest-user-anchor]');
 +    const spacer = container.querySelector<HTMLElement>('[data-latest-user-spacer]');
-+    if (!row || !spacer) {
++    if (!row || !spacer || stickToEndRef.current) {
 +      if (spacer) spacer.style.height = '';
 +      if (align) container.scrollTop = container.scrollHeight;
 +      return;
@@ -41,6 +68,7 @@ index 5e56816..43e43a5 100644
 -  const scrollToBottomAndReset = useCallback(() => {
 -    scrollToBottom();
 +  const jumpToLatestPrompt = useCallback(() => {
++    stickToEndRef.current = false;
 +    positionLatestPrompt();
      if (allMessagesLoaded) {
        setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES);
@@ -57,24 +85,47 @@ index 5e56816..43e43a5 100644
      const { scrollTop, scrollHeight, clientHeight } = container;
 -    return scrollHeight - scrollTop - clientHeight < 50;
 +    const row = container.querySelector<HTMLElement>('[data-latest-user-anchor]');
-+    if (!row) return scrollHeight - scrollTop - clientHeight < 50;
++    if (!row || stickToEndRef.current) return scrollHeight - scrollTop - clientHeight < 50;
 +    return Math.abs(row.getBoundingClientRect().top - container.getBoundingClientRect().top) <= 2;
    }, []);
  
    const loadOlderMessages = useCallback(
-@@ -546,8 +563,9 @@ export function useChatSessionState({
+@@ -490,7 +521,6 @@ export function useChatSessionState({
+ 
+       isLoadingMoreRef.current = true;
+       setIsLoadingMoreMessages(true);
+-      const scrollRestoreState = captureScrollRestoreState(container);
+ 
+       try {
+         const result = await sessionStore.fetchMore(selectedSession.id, {
+@@ -521,7 +551,8 @@ export function useChatSessionState({
+           return false;
+         }
+ 
+-        pendingScrollRestoreRef.current = scrollRestoreState;
++        // Capture after the fetch so scrolling done while it ran is kept.
++        pendingScrollRestoreRef.current = lockScrollAnchor(captureScrollRestoreState(container));
+         setVisibleMessageCount((prev) => prev + SESSION_MESSAGES_PAGE_SIZE);
+         if (!slot.hasMore) {
+           allMessagesLoadedRef.current = true;
+@@ -546,8 +577,14 @@ export function useChatSessionState({
      const container = scrollContainerRef.current;
      if (!container) return;
  
 -    const nearBottom = isNearBottom();
 -    setIsUserScrolledUp(!nearBottom);
++    const lock = anchorLockRef.current;
++    if (lock?.anchor.isConnected) {
++      lock.offset = lock.anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
++    }
++
 +    const scrolledAway = !isNearLatestPrompt();
 +    isUserScrolledUpRef.current = scrolledAway;
 +    setIsUserScrolledUp(scrolledAway);
      scrollPositionRef.current = {
        height: container.scrollHeight,
        top: container.scrollTop,
-@@ -580,7 +598,7 @@ export function useChatSessionState({
+@@ -580,7 +617,7 @@ export function useChatSessionState({
        const didLoad = await loadOlderMessages(container);
        if (didLoad) topLoadLockRef.current = true;
      }
@@ -83,7 +134,15 @@ index 5e56816..43e43a5 100644
  
    const wasChatActiveRef = useRef(isActive);
    useLayoutEffect(() => {
-@@ -605,11 +623,13 @@ export function useChatSessionState({
+@@ -597,6 +634,7 @@ export function useChatSessionState({
+           - container.getBoundingClientRect().top
+         );
+         container.scrollTop += nextAnchorOffset - anchorOffset;
++        anchorLockRef.current = { anchor, offset: anchorOffset, until: performance.now() + 1500 };
+       } else {
+         container.scrollTop = top + Math.max(container.scrollHeight - height, 0);
+       }
+@@ -605,11 +643,13 @@ export function useChatSessionState({
      }
  
      if (becameActive) {
@@ -101,7 +160,15 @@ index 5e56816..43e43a5 100644
  
    // Reset scroll/pagination state on session change
    useEffect(() => {
-@@ -638,16 +658,8 @@ export function useChatSessionState({
+@@ -631,6 +671,7 @@ export function useChatSessionState({
+     setSearchTarget(null);
+ 
+     pendingInitialScrollRef.current = true;
++    stickToEndRef.current = true;
+     setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES);
+     topLoadLockRef.current = false;
+     pendingScrollRestoreRef.current = null;
+@@ -638,16 +679,8 @@ export function useChatSessionState({
      setIsUserScrolledUp(false);
    }, [selectedProject?.projectId, selectedSession?.id]);
  
@@ -120,7 +187,7 @@ index 5e56816..43e43a5 100644
    useEffect(() => {
      if (!isActive) return;
      if (!pendingInitialScrollRef.current || !scrollContainerRef.current || isLoadingSessionMessages) return;
-@@ -662,7 +674,7 @@ export function useChatSessionState({
+@@ -662,7 +695,7 @@ export function useChatSessionState({
  
      const tick = () => {
        if (!pendingInitialScrollRef.current || !scrollContainerRef.current) return;
@@ -129,7 +196,7 @@ index 5e56816..43e43a5 100644
        if (container.scrollHeight === lastHeight) {
          stableCount++;
        } else {
-@@ -680,7 +692,7 @@ export function useChatSessionState({
+@@ -680,7 +713,7 @@ export function useChatSessionState({
      return () => {
        if (rafId) cancelAnimationFrame(rafId);
      };
@@ -138,7 +205,7 @@ index 5e56816..43e43a5 100644
  
    // Session replay/subscription remains active regardless of which main tab is
    // visible. Only persisted-history HTTP traffic is visibility-gated below.
-@@ -780,14 +792,23 @@ export function useChatSessionState({
+@@ -780,14 +813,23 @@ export function useChatSessionState({
  
      // Fetch from server → store updates → chatMessages re-derives automatically
      setIsLoadingSessionMessages(true);
@@ -167,7 +234,7 @@ index 5e56816..43e43a5 100644
        if (slot) {
          setHasMoreMessages(slot.hasMore);
          setTotalMessages(slot.total);
-@@ -798,7 +819,7 @@ export function useChatSessionState({
+@@ -798,7 +840,7 @@ export function useChatSessionState({
        }
        setIsLoadingSessionMessages(false);
      }).catch(() => {
@@ -176,7 +243,7 @@ index 5e56816..43e43a5 100644
      });
    }, [
      isActive,
-@@ -832,13 +853,13 @@ export function useChatSessionState({
+@@ -832,13 +874,13 @@ export function useChatSessionState({
        try {
          // Skip store refresh during active streaming
          if (!isProcessing) {
@@ -192,7 +259,7 @@ index 5e56816..43e43a5 100644
                }
              }, 200);
            }
-@@ -852,7 +873,7 @@ export function useChatSessionState({
+@@ -852,7 +894,7 @@ export function useChatSessionState({
    }, [
      externalMessageUpdate,
      requestLatestMessages,
@@ -201,7 +268,7 @@ index 5e56816..43e43a5 100644
      selectedProject,
      selectedSession,
      isProcessing,
-@@ -947,9 +968,13 @@ export function useChatSessionState({
+@@ -947,9 +989,13 @@ export function useChatSessionState({
          );
  
          if (targetElement) {
@@ -218,7 +285,7 @@ index 5e56816..43e43a5 100644
            searchScrollTimerRef.current = null;
            searchScrollActiveRef.current = false;
            return;
-@@ -1000,10 +1025,45 @@ export function useChatSessionState({
+@@ -1000,10 +1046,64 @@ export function useChatSessionState({
      fetchInitialTokenUsage();
    }, [selectedSession?.id]);
  
@@ -228,6 +295,19 @@ index 5e56816..43e43a5 100644
 +    }
 +    return -1;
 +  }, [chatMessages]);
++
++  const latestUserMessageKey = latestUserMessageIndex < 0 ? null : String(chatMessages[latestUserMessageIndex].id ?? latestUserMessageIndex);
++  const sessionKey = `${selectedProject?.projectId ?? ''}:${selectedSession?.id ?? ''}`;
++  const openedPromptRef = useRef<{ session: string; prompt: string | null } | null>(null);
++  useEffect(() => {
++    const opened = openedPromptRef.current;
++    // The first prompt seen in a session is where it opened; only a later one
++    // was sent from here and takes over the top of the viewport.
++    const opening = !opened || opened.session !== sessionKey || opened.prompt === null
++      || isLoadingSessionMessages || pendingInitialScrollRef.current;
++    if (!opening && opened.prompt !== latestUserMessageKey) stickToEndRef.current = false;
++    openedPromptRef.current = { session: sessionKey, prompt: latestUserMessageKey };
++  }, [isLoadingSessionMessages, latestUserMessageKey, sessionKey]);
 +
    const visibleMessages = useMemo(() => {
 -    if (chatMessages.length <= visibleMessageCount) return chatMessages;
@@ -250,12 +330,18 @@ index 5e56816..43e43a5 100644
 +  const hasMessages = chatMessages.length > 0;
 +  useEffect(() => {
 +    const pane = scrollContainerRef.current;
-+    const content = pane?.firstElementChild;
++    const content = pane?.querySelector(':scope > [data-chat-transcript]');
 +    if (!isActive || !hasMessages || !pane || !content) return;
 +
 +    // Streaming text, images, and viewport changes can resize the turn
 +    // without adding a message. Recompute the space below a short reply.
 +    const observer = new ResizeObserver(() => {
++      const lock = anchorLockRef.current;
++      if (lock && lock.anchor.isConnected && performance.now() < lock.until) {
++        pane.scrollTop += lock.anchor.getBoundingClientRect().top - pane.getBoundingClientRect().top - lock.offset;
++        return;
++      }
++      anchorLockRef.current = null;
 +      if (isLoadingMoreRef.current || pendingScrollRestoreRef.current || pendingInitialScrollRef.current) return;
 +      const align = !isUserScrolledUpRef.current && !searchScrollActiveRef.current;
 +      positionLatestPrompt(align);
@@ -267,7 +353,7 @@ index 5e56816..43e43a5 100644
  
    useEffect(() => {
      if (!isActive) return;
-@@ -1018,14 +1078,14 @@ export function useChatSessionState({
+@@ -1018,14 +1118,14 @@ export function useChatSessionState({
      if (isLoadingMoreRef.current || isLoadingMoreMessages || pendingScrollRestoreRef.current) return;
      if (searchScrollActiveRef.current) return;
  
@@ -290,7 +376,27 @@ index 5e56816..43e43a5 100644
  
    useEffect(() => {
      const container = scrollContainerRef.current;
-@@ -1179,6 +1239,7 @@ export function useChatSessionState({
+@@ -1052,7 +1152,6 @@ export function useChatSessionState({
+     }
+ 
+     const container = scrollContainerRef.current;
+-    const scrollRestoreState = container ? captureScrollRestoreState(container) : null;
+ 
+     try {
+       const slot = await sessionStore.fetchFromServer(requestSessionId, {
+@@ -1067,8 +1166,9 @@ export function useChatSessionState({
+       if (currentSessionId !== requestSessionId) return;
+ 
+       if (slot) {
+-        if (scrollRestoreState) {
+-          pendingScrollRestoreRef.current = scrollRestoreState;
++        // Capture after the fetch so scrolling done while it ran is kept.
++        if (container?.isConnected) {
++          pendingScrollRestoreRef.current = lockScrollAnchor(captureScrollRestoreState(container));
+         }
+ 
+         setHasMoreMessages(false);
+@@ -1179,6 +1279,7 @@ export function useChatSessionState({
      setTokenBudget,
      visibleMessageCount,
      visibleMessages,
@@ -298,7 +404,7 @@ index 5e56816..43e43a5 100644
      loadEarlierMessages,
      revealMessage,
      loadAllMessages,
-@@ -1189,8 +1250,8 @@ export function useChatSessionState({
+@@ -1189,8 +1290,8 @@ export function useChatSessionState({
      showLoadAllOverlay,
      createDiff,
      scrollContainerRef,
@@ -310,7 +416,7 @@ index 5e56816..43e43a5 100644
      requestLatestMessages,
    };
 diff --git a/src/modules/chat/transcript/ChatMessagesPane.tsx b/src/modules/chat/transcript/ChatMessagesPane.tsx
-index 164bc97..58efbff 100644
+index 164bc97..cd19796 100644
 --- a/src/modules/chat/transcript/ChatMessagesPane.tsx
 +++ b/src/modules/chat/transcript/ChatMessagesPane.tsx
 @@ -1,6 +1,6 @@
@@ -371,7 +477,7 @@ index 164bc97..58efbff 100644
 +        if ((event.target as Element).closest('button, a') || window.getSelection()?.toString()) return;
 +        scrollToTurn();
 +      }}
-+      className={`${expanded ? '' : 'sticky top-0 [&_.prose]:max-h-[calc(7lh)] [&_.prose]:overflow-hidden'} z-10 cursor-pointer border-b border-border bg-background py-2`}
++      className={`${expanded ? '' : 'sticky top-0 [&_.prose]:max-h-[calc(7lh)] [&_.prose]:overflow-hidden'} z-10 cursor-pointer border-b border-border bg-background py-2 [overflow-anchor:none]`}
 +    >
 +      {children}
 +      {(overflows || expanded) && (
@@ -428,7 +534,7 @@ index 164bc97..58efbff 100644
          </div>
        )}
 -      <div className="mx-auto w-full chat-content-width space-y-3 px-2 sm:space-y-4 sm:px-4">
-+      <div className="mx-auto w-full chat-content-width space-y-3 px-2 pt-3 sm:space-y-4 sm:px-4 sm:pt-4">
++      <div data-chat-transcript className="mx-auto w-full chat-content-width space-y-3 px-2 pt-3 sm:space-y-4 sm:px-4 sm:pt-4">
        {(isLoadingSessionMessages || isProcessing) && chatMessages.length === 0 ? (
          <div className="mt-8 text-center text-gray-500 dark:text-gray-400">
            <div className="flex items-center justify-center space-x-2">

@@ -51,6 +51,8 @@ try {
             WORKSPACES_ROOT: '/', DEVNOW_ALLOW_SYSTEM_WORKSPACES: '1',
         },
         stdio: 'ignore',
+        // Its own process group, so teardown also stops the tools it spawns.
+        detached: true,
     });
     let healthy = false;
     for (let attempt = 0; attempt < 300; attempt += 1) {
@@ -101,11 +103,16 @@ try {
     const informationPlugins = [
         ['claude-usage', 'Claude Usage'], ['codex-usage', 'Codex Usage'], ['agent-monitor', 'Agent Monitor'],
         ['glm-usage', 'GLM Usage'], ['project-stats', 'Project Stats'], ['token-cost-calculator', 'Token Cost Calculator'],
+        ['workspace-scheduled-prompts', 'Scheduled Prompt'], ['session-manager', 'Sessions'], ['task-queue', 'Task Queue'],
+        ['ponytail-controls', 'Ponytail'],
     ];
+    const fixturePlugins = new Set();
     await page.route('**/api/plugins', async (route) => {
         const response = await route.fetch();
         const data = await response.json();
-        const plugins = [...informationPlugins, ['workspace-scheduled-prompts', 'Scheduled Prompt']]
+        const installed = new Set(data.plugins.map((plugin) => plugin.name));
+        const plugins = informationPlugins.filter(([name]) => !installed.has(name))
+            .map(([name, displayName]) => (fixturePlugins.add(name), [name, displayName]))
             .map(([name, displayName]) => ({ name, displayName, entry: 'fixture.js', icon: '', enabled: true, slot: 'tab' }));
         await route.fulfill({ response, json: { ...data, plugins: [...data.plugins, ...plugins] } });
     });
@@ -258,7 +265,8 @@ try {
         assert.equal(await page.getByRole('tab', { name: label, exact: true }).count(), 0);
         await openInformation();
         await informationPanel.getByRole('button', { name: label, exact: true }).click();
-        await page.getByText(`${name}: ${sessions.codex}`, { exact: true }).waitFor();
+        if (fixturePlugins.has(name)) await page.getByText(`${name}: ${sessions.codex}`, { exact: true }).waitFor();
+        else await page.locator('[role="tab"][aria-label="Chat"][aria-selected="false"]').waitFor();
         assert.equal(await chatTab.getAttribute('tabindex'), '0');
         await chatTab.click();
         await informationPanel.waitFor({ state: 'hidden' });
@@ -281,12 +289,18 @@ try {
             const viewport = turn.closest('.chat-messages-pane');
             viewport.scrollTop += turn.getBoundingClientRect().top - viewport.getBoundingClientRect().top + offset;
         }, offset);
-    await waitForPromptAtTop('Check the migration');
+    // An opened chat starts at the end of its transcript.
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        return viewport.scrollHeight > viewport.clientHeight
+            && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
+    });
     assert.ok(olderPromptPageRequested);
     assert.equal(await pane.getByText('Check the migration', { exact: true }).count(), 1);
 
-    const scheduledPrompt = page.getByRole('tab', { name: 'Scheduled Prompt', exact: true });
-    await scheduledPrompt.locator('svg.lucide-clock').waitFor();
+    await openInformation();
+    await informationPanel.getByRole('button', { name: 'Scheduled Prompt', exact: true }).locator('svg.lucide-clock').waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('a[title="Join Community"], a[href="https://discord.gg/buxwujPNRE"]').count(), 0);
     await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
     assert.equal(await page.getByRole('link', { name: 'Join Community', exact: true }).count(), 0);
@@ -586,8 +600,9 @@ try {
     await browser?.close();
     if (child && child.exitCode === null && child.signalCode === null) {
         const stopped = new Promise((resolve) => child.once('exit', resolve));
-        child.kill('SIGTERM');
+        process.kill(-child.pid, 'SIGTERM');
         await stopped;
     }
+    if (child) try { process.kill(-child.pid, 'SIGKILL'); } catch {}
     await rm(fixture, { recursive: true, force: true, maxRetries: 5 });
 }
