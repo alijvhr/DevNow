@@ -1,0 +1,74 @@
+diff --git a/src/modules/code-editor/CodeEditor.tsx b/src/modules/code-editor/CodeEditor.tsx
+index 699dba9..07916f5 100644
+--- a/src/modules/code-editor/CodeEditor.tsx
++++ b/src/modules/code-editor/CodeEditor.tsx
+@@ -11,5 +11,5 @@ import { useCodeEditorSettings } from '@/modules/code-editor/hooks/useCodeEditor
+ import { useEditorKeyboardShortcuts } from '@/modules/code-editor/hooks/useEditorKeyboardShortcuts';
+ import type { CodeEditorFile, CodeEditorGotoTarget } from '@/shared/types';
+-import { createMinimapExtension, createScrollToFirstChunkExtension, getLanguageExtensions } from '@/modules/code-editor/utils/editorExtensions';
++import { createMinimapExtension, createScrollToFirstChunkExtension, getLanguageExtensions, loadAdditionalLanguage } from '@/modules/code-editor/utils/editorExtensions';
+ import { getEditorStyles } from '@/modules/code-editor/utils/editorStyles';
+ import { createEditorToolbarPanelExtension } from '@/modules/code-editor/utils/editorToolbarPanel';
+@@ -188,10 +188,25 @@ export default function CodeEditor({
+   );
+ 
++  const builtInLanguage = useMemo(() => getLanguageExtensions(file.name), [file.name]);
++  const [additionalLanguage, setAdditionalLanguage] = useState<{ path: string; extension: Extension }>();
++  useEffect(() => {
++    if (builtInLanguage.length) return;
++    let current = true;
++    void loadAdditionalLanguage(file.name, file.path)?.then((extension) => {
++      if (current) setAdditionalLanguage({ path: file.path, extension });
++    }).catch(() => { /* A missing parser leaves the file editable. */ });
++    return () => { current = false; };
++  }, [builtInLanguage, file.name, file.path]);
++
+   const extensions = useMemo(() => {
+     const allExtensions: Extension[] = [
+-      ...getLanguageExtensions(file.name),
++      ...builtInLanguage,
+       ...toolbarPanelExtension,
+     ];
+ 
++    if (additionalLanguage?.path === file.path && !builtInLanguage.length) {
++      allExtensions.push(additionalLanguage.extension);
++    }
++
+     if (file.diffInfo && showDiff && file.diffInfo.old_string !== undefined) {
+       allExtensions.push(
+@@ -214,6 +229,8 @@ export default function CodeEditor({
+     return allExtensions;
+   }, [
++    additionalLanguage,
++    builtInLanguage,
+     file.diffInfo,
+-    file.name,
++    file.path,
+     minimapExtension,
+     scrollToFirstChunkExtension,
+diff --git a/src/modules/code-editor/utils/editorExtensions.ts b/src/modules/code-editor/utils/editorExtensions.ts
+index e0d2a97..1770d8e 100644
+--- a/src/modules/code-editor/utils/editorExtensions.ts
++++ b/src/modules/code-editor/utils/editorExtensions.ts
+@@ -3,5 +3,6 @@ import { html } from '@codemirror/lang-html';
+ import { javascript } from '@codemirror/lang-javascript';
+ import { json } from '@codemirror/lang-json';
+-import { StreamLanguage } from '@codemirror/language';
++import { LanguageDescription, StreamLanguage } from '@codemirror/language';
++import { languages } from '@codemirror/language-data';
+ import { markdown } from '@codemirror/lang-markdown';
+ import { python } from '@codemirror/lang-python';
+@@ -67,4 +68,13 @@ export const getLanguageExtensions = (filename: string) => {
+ };
+ 
++export function loadAdditionalLanguage(filename: string, filePath: string) {
++  const nginxPath = /(?:^|\/)nginx\/(?:conf\.d|sites-available|sites-enabled)\//i.test(filePath);
++  const dockerfile = /^(?:Dockerfile|Containerfile)(?:[.-].*)?$/i.test(filename);
++  const language = nginxPath
++    ? LanguageDescription.matchLanguageName(languages, 'Nginx', false)
++    : LanguageDescription.matchFilename(languages, dockerfile ? 'Dockerfile' : filename);
++  return language?.load();
++}
++
+ export const createMinimapExtension = ({
+   file,

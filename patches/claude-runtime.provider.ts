@@ -70,6 +70,7 @@ type ActiveSession = {
   status: 'active' | 'aborted';
   writer: ClaudeRuntimeWriter | null;
   releaseInput: (() => void) | null;
+  waitingForBackgroundResult: boolean;
   // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
   // ending with no background work left). A native side question writes
   // into that same stdin, and the SDK drops a write after it has been
@@ -518,6 +519,7 @@ function addSession(
     startTime: carried?.startTime || Date.now(),
     status: 'active',
     writer,
+    waitingForBackgroundResult: carried?.waitingForBackgroundResult ?? false,
     // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
     // ending with no background work left). A native side question writes
     // into that same stdin, and the SDK drops a write after it has been
@@ -573,6 +575,7 @@ function releaseHeldSession(sessionId: string) {
   if (!held) {
     return;
   }
+  supersededInstances.add(held.instance);
   for (const task of backgroundWork.outstanding(sessionId)) {
     // A stop that cannot be delivered changes nothing about what happens
     // next: the process is on its way out either way. Guard the synchronous
@@ -828,7 +831,20 @@ function extractCumulativeTokenBudget(rawMessage: unknown, reportedContextWindow
 // Workflow belongs here rather than in a branch of its own: its input schema has
 // no foreground option at all, so every call returns a task id immediately and
 // reports back in a later turn.
-const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate', 'TaskCreate', 'Workflow']);
+const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate', 'Workflow']);
+
+function backgroundToolUses(sdkMessage: AnyRecord | null | undefined): AnyRecord[] {
+  const content = sdkMessage?.message?.content;
+  if (!Array.isArray(content)) return [];
+
+  return content.filter((block: AnyRecord | null) => {
+    if (block?.type !== 'tool_use') return false;
+    if (block.name === 'Bash') return block.input?.run_in_background === true;
+    if (block.name === 'Agent' || block.name === 'Task') return block.input?.run_in_background !== false;
+    if (block.name === 'ScheduleWakeup' && block.input?.stop === true) return false;
+    return DEFERRED_WORK_TOOLS.has(block.name);
+  });
+}
 
 /**
  * Detects tool calls that keep working after the turn's `result` arrives.
@@ -844,29 +860,7 @@ const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate', 
  * @returns {boolean} True when the message launches work that outlives the turn
  */
 export function startsBackgroundWork(sdkMessage: AnyRecord | null | undefined) {
-  const content = sdkMessage?.message?.content;
-  if (!Array.isArray(content)) {
-    return false;
-  }
-
-  return content.some((block: AnyRecord | null) => {
-    if (block?.type !== 'tool_use') {
-      return false;
-    }
-    if (block.name === 'Bash') {
-      return block.input?.run_in_background === true;
-    }
-    // A backgrounded subagent outlives the turn exactly like a backgrounded
-    // Bash does, so the process has to be held open for it to report back.
-    // Agents background by default — `run_in_background` is optional and only
-    // an explicit `false` opts out — hence `!== false` rather than `=== true`.
-    // A foreground agent must stay out of DEFERRED_WORK_TOOLS: it never pushes
-    // a follow-up turn, so it would pin the process for the full ceiling.
-    if (block.name === 'Agent') {
-      return block.input?.run_in_background !== false;
-    }
-    return DEFERRED_WORK_TOOLS.has(block.name);
-  });
+  return backgroundToolUses(sdkMessage).length > 0;
 }
 
 // `task_updated` patch statuses after which a task is gone for good. `pending`,
@@ -1199,21 +1193,18 @@ async function queryClaudeSDK(
   const pendingSteerIds = new Set<string>();
   let steerFollowUpTimer: ReturnType<typeof setTimeout> | null = null;
   let idleReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+  const backgroundAbortController = new AbortController();
+  let backgroundFailureReported = false;
   // The client is told the turn is over as soon as `result` lands, even though
   // the process lingers, so the UI never waits out the idle hold.
   let turnCompleteSent = false;
-  // Set when a turn starts background work, cleared when the next `result`
-  // arrives — only turns with work still outstanding hold their process open.
-  let backgroundWorkPending = false;
-  // Set when the stream reports a task starting during this turn. Task events
-  // are the exact word on what is still running, so when the turn produced
-  // any, the tracker decides the hold; `startsBackgroundWork` is the fallback
-  // for tools that emit none (Monitor, ScheduleWakeup, CronCreate, TaskCreate)
-  // and for an SDK that does not report tasks at all.
-  let sawTaskEventThisTurn = false;
-  // True while the process is being held open for background work, so a later
-  // `result` can be recognised as that work reporting back.
-  let heldForBackgroundWork = false;
+  // Use tool calls as a fallback only when their own task event or a
+  // synchronous tool result has not confirmed what happened to the call.
+  const pendingBackgroundCalls = new Set<string>();
+  const reportedTaskCalls = new Set<string>();
+  // A stopped task does not start a follow-up, but a previous completion can
+  // already have started one by the time the last remaining task is stopped.
+  let backgroundCompletionAwaited = false;
   // Set once a turn publishes a budget read from an assistant message, so the
   // turn-ending `result` is only mined for usage when nothing better arrived.
   let assistantBudgetSent = false;
@@ -1230,6 +1221,29 @@ async function queryClaudeSDK(
   if (sessionKey()) {
     releaseHeldSession(sessionKey()!);
   }
+
+  let queryInstance: ClaudeQuery | null = null;
+  const ownSession = () => {
+    const key = sessionKey();
+    const entry = key ? getSession(key) : undefined;
+    return entry?.instance === queryInstance ? entry : undefined;
+  };
+
+  const reportBackgroundFailure = (error: Error) => {
+    if (backgroundFailureReported) return;
+    backgroundFailureReported = true;
+    const key = sessionKey();
+    const sid = capturedSessionId || sessionId || null;
+    const tasks = key ? backgroundWork.outstanding(key) : [];
+    for (const task of tasks) {
+      ws.send(createNormalizedMessage({
+        kind: 'task_status', provider: 'claude', sessionId: sid, event: 'notification',
+        taskId: task.taskId, toolUseId: task.toolUseId, status: 'stopped', summary: error.message,
+      }));
+    }
+    ws.send(createNormalizedMessage({ kind: 'error', provider: 'claude', sessionId: sid, content: error.message }));
+    notifyRunFailed({ userId: ws?.userId || null, provider: 'claude', sessionId: key, sessionName: sessionSummary, error });
+  };
 
   // Closes the held stdin, going through the activeSessions entry so
   // `inputReleased` is set accurately for `askSideQuestion`'s own check —
@@ -1256,8 +1270,7 @@ async function queryClaudeSDK(
   // question the CLI never answers would otherwise hold the process (and its
   // MCP servers) forever, so the ceiling forces the release through instead.
   const maybeReleasePromptStream = (isIdleCeiling = false) => {
-    const found = sessionKey() ? getSession(sessionKey()!) : undefined;
-    const entry = found && found.instance === queryInstance ? found : null;
+    const entry = ownSession();
     if (entry && entry.pendingNativeSideQuestions > 0 && !isIdleCeiling) {
       entry.releaseDeferred = true;
       // Re-arm (rather than drop) the same idle ceiling that governs every
@@ -1265,6 +1278,10 @@ async function queryClaudeSDK(
       // left to wait on `askSideQuestion`'s own resolution alone.
       scheduleRelease();
       return;
+    }
+    if (idleReleaseTimer) {
+      clearTimeout(idleReleaseTimer);
+      idleReleaseTimer = null;
     }
     if (entry) {
       entry.releaseDeferred = false;
@@ -1286,15 +1303,19 @@ async function queryClaudeSDK(
     }
     idleReleaseTimer = setTimeout(() => {
       idleReleaseTimer = null;
+      const key = sessionKey();
+      if (key && ownSession()?.waitingForBackgroundResult && !abortedSessionIds.has(key) && !supersededInstances.has(queryInstance!)) {
+        reportBackgroundFailure(new Error('Claude Code stopped waiting for background work after 30 minutes without activity.'));
+        maybeReleasePromptStream(true);
+        backgroundAbortController.abort();
+        removeSession(key);
+        return;
+      }
       maybeReleasePromptStream(true);
     }, BG_WAIT_CEILING_MS);
     // Never let the hold keep the server process alive on its own.
     idleReleaseTimer?.unref?.();
   };
-
-  // Hoisted above the try so the catch's cleanup can tell whether this run
-  // still owns the activeSessions entry (or was superseded by a newer run).
-  let queryInstance: ClaudeQuery | null = null;
 
   // Delivers a message into this run while its turn is going. Priority `next`
   // makes the CLI read it at the next tool-call boundary, without stopping the
@@ -1335,6 +1356,7 @@ async function queryClaudeSDK(
       model: resolvedModel || options.model,
       effortModels,
     });
+    sdkOptions.abortController = backgroundAbortController;
 
     const mcpServers = await loadMcpConfig(options.cwd);
     if (mcpServers) {
@@ -1554,9 +1576,19 @@ async function queryClaudeSDK(
     // Settles a turn whose `result` has arrived: tells the client the turn is
     // over, then holds the process for background work or lets it go.
     const settleTurnResult = () => {
+      if (supersededInstances.has(queryInstance!)) return;
       // The turn is done as far as the client is concerned.
       const abortPending = sessionKey() ? abortedSessionIds.has(sessionKey()) : false;
       const stillOutstanding = backgroundWork.hasOutstanding(sessionKey()!);
+      const entry = ownSession();
+      const wasWaiting = entry?.waitingForBackgroundResult ?? false;
+      // Prefer live task events to the tool names, which can also identify
+      // agents that already settled in the foreground.
+      const holdForTurn = !abortPending && (stillOutstanding || pendingBackgroundCalls.size > 0);
+      if (entry) entry.waitingForBackgroundResult = holdForTurn;
+      pendingBackgroundCalls.clear();
+      reportedTaskCalls.clear();
+      backgroundCompletionAwaited = false;
       if (!turnCompleteSent && !abortPending) {
         turnCompleteSent = true;
         ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
@@ -1567,7 +1599,7 @@ async function queryClaudeSDK(
           sessionName: sessionSummary,
           stopReason: 'completed'
         });
-      } else if (heldForBackgroundWork && !abortPending && !stillOutstanding) {
+      } else if (wasWaiting && !abortPending && !holdForTurn) {
         // A result after the turn already reported complete means the work we
         // held the process open for has finished and pushed a follow-up turn
         // — the last of it, when nothing else is still running.
@@ -1588,24 +1620,13 @@ async function queryClaudeSDK(
       // follow-up turn the CLI pushes for it, not the settling event
       // itself: closing stdin at that moment would cut the turn that
       // relays the task's result.
-      //
-      // When the turn reported its tasks, the tracker is the whole truth: an
-      // Agent call without `run_in_background` is scored as background by
-      // `startsBackgroundWork`, but the CLI runs it in the foreground and
-      // it has settled before this `result` — holding for it kept a process
-      // alive for the full ceiling with nothing outstanding.
-      const holdForTurn = sawTaskEventThisTurn ? stillOutstanding : backgroundWorkPending || stillOutstanding;
-      backgroundWorkPending = false;
-      sawTaskEventThisTurn = false;
       if (holdForTurn) {
-        heldForBackgroundWork = true;
         scheduleRelease();
       } else {
         // Either nothing was backgrounded, or the background work just
         // reported in — let the CLI exit now, as it always has (unless a
         // native side question is still in flight; see
         // `maybeReleasePromptStream`).
-        heldForBackgroundWork = false;
         maybeReleasePromptStream();
       }
     };
@@ -1631,7 +1652,18 @@ async function queryClaudeSDK(
     // Process streaming messages
     console.log('Starting async generator loop for session:', capturedSessionId || 'NEW');
     for await (const rawMessage of queryInstance) {
+      if (backgroundFailureReported) break;
       const message = rawMessage as AnyRecord;
+      if (supersededInstances.has(queryInstance)) {
+        // Send late stop receipts to the old writer without applying them to
+        // the replacement process's task tracker.
+        if (message.type === 'system' && message.subtype === 'task_notification' && message.status === 'stopped') {
+          for (const receipt of context.normalizeMessage(transformMessage(message), capturedSessionId || sessionId || null)) {
+            ws.send(receipt);
+          }
+        }
+        continue;
+      }
       // Capture session ID from first message
       if (message.session_id && !capturedSessionId) {
 
@@ -1677,6 +1709,14 @@ async function queryClaudeSDK(
           }
         }
         continue;
+      }
+
+      if (message.type === 'result' && (message.is_error === true || (typeof message.subtype === 'string' && message.subtype.startsWith('error_')))) {
+        if (sessionKey() && abortedSessionIds.has(sessionKey()!)) break;
+        const detail = Array.isArray(message.errors)
+          ? message.errors.filter((entry: unknown) => typeof entry === 'string').join('\n')
+          : message.result;
+        throw new Error(detail || 'Claude Code reported that the turn failed.');
       }
 
       // Transform and normalize message via adapter
@@ -1739,11 +1779,19 @@ async function queryClaudeSDK(
         ws.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget: tokenBudgetData, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
       }
 
-      if (startsBackgroundWork(message)) {
-        backgroundWorkPending = true;
-      }
-      if (message.type === 'system' && message.subtype === 'task_started') {
-        sawTaskEventThisTurn = true;
+      if (message.type === 'assistant') {
+        for (const { id } of backgroundToolUses(message)) {
+          if (typeof id === 'string' && !reportedTaskCalls.has(id)) pendingBackgroundCalls.add(id);
+        }
+      } else if (message.type === 'system' && message.subtype === 'task_started' && typeof message.tool_use_id === 'string') {
+        reportedTaskCalls.add(message.tool_use_id);
+        pendingBackgroundCalls.delete(message.tool_use_id);
+      } else if (message.type === 'user' && Array.isArray(message.message?.content)) {
+        const results = message.message.content.filter((block: AnyRecord | null) => block?.type === 'tool_result');
+        for (const block of results) {
+          const synchronous = results.length === 1 && message.tool_use_result?.status === 'completed';
+          if (block.is_error === true || synchronous) pendingBackgroundCalls.delete(block.tool_use_id);
+        }
       }
       backgroundWork.apply(sessionKey()!, message);
 
@@ -1753,15 +1801,16 @@ async function queryClaudeSDK(
       // the process would sit until the idle ceiling. Release it here. A
       // completed task is different: the CLI relays its result in a turn of
       // its own, which closing stdin now would cut short.
-      if (
-        heldForBackgroundWork
-        && message.type === 'system'
-        && message.subtype === 'task_notification'
-        && message.status === 'stopped'
-        && !backgroundWork.hasOutstanding(sessionKey()!)
-      ) {
-        heldForBackgroundWork = false;
-        maybeReleasePromptStream();
+      const entry = ownSession();
+      if (entry?.waitingForBackgroundResult && message.type === 'system') {
+        const status = message.subtype === 'task_notification' ? message.status
+          : message.subtype === 'task_updated' ? message.patch?.status : undefined;
+        if (status === 'completed' || status === 'failed') {
+          backgroundCompletionAwaited = true;
+        } else if ((status === 'stopped' || status === 'killed') && !backgroundCompletionAwaited && !backgroundWork.hasOutstanding(sessionKey()!)) {
+          entry.waitingForBackgroundResult = false;
+          maybeReleasePromptStream();
+        }
       }
 
       if (message.type === 'result') {
@@ -1781,6 +1830,12 @@ async function queryClaudeSDK(
       }
     }
 
+    const superseded = supersededInstances.has(queryInstance);
+    const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
+    if (!superseded && !wasAborted && ownSession()?.waitingForBackgroundResult) {
+      reportBackgroundFailure(new Error('The Claude Code stream ended before background work reported back.'));
+    }
+
     // Clean up session on completion — only while this run still owns the map
     // entry. A superseding run may have replaced it, and deleting here would
     // strand that run.
@@ -1788,25 +1843,19 @@ async function queryClaudeSDK(
       removeSession(sessionKey()!);
     }
 
-    // A superseded run winds down silently: the map entry, the abort flag,
-    // and all client-facing events belong to the run that replaced it.
-    const superseded = supersededInstances.has(queryInstance);
-
     // Send the terminal completion event — skipped for aborted runs, whose
     // terminal `complete` (aborted: true) was already sent by abort-session, and
     // for runs that already reported completion when their `result` arrived.
-    const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
     if (!turnCompleteSent && !superseded) {
-      turnCompleteSent = true;
       if (!wasAborted) {
-        ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
+        throw new Error('The Claude Code stream ended before it confirmed that the turn completed.');
       }
       notifyRunStopped({
         userId: ws?.userId || null,
         provider: 'claude',
         sessionId: sessionId || capturedSessionId || null,
         sessionName: sessionSummary,
-        stopReason: wasAborted ? 'aborted' : 'completed'
+        stopReason: 'aborted'
       });
     }
     // Complete
@@ -1814,19 +1863,22 @@ async function queryClaudeSDK(
   } catch (error) {
     console.error('SDK query error:', error);
 
+    const superseded = queryInstance && supersededInstances.has(queryInstance);
+    const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
+    if (!superseded && !wasAborted && ownSession()?.waitingForBackgroundResult) {
+      reportBackgroundFailure(new Error(`Claude Code stopped while waiting for background work. ${errorMessage(error)}`));
+    }
+
     // Clean up session on error — only while this run still owns the map entry
     // (a superseding run may have replaced it).
     if (sessionKey() && getSession(sessionKey()!)?.instance === queryInstance) {
       removeSession(sessionKey()!);
     }
 
-    if (queryInstance && supersededInstances.has(queryInstance)) {
-      // Interrupted because a newer run took over this session id; that run
-      // owns the abort flag and all further client-facing events.
+    if (superseded || backgroundFailureReported) {
       return;
     }
 
-    const wasAborted = sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
     if (wasAborted) {
       // The abort already produced the terminal complete; a generator throw
       // caused by interrupt() is expected noise, not a user-facing error. It
@@ -1948,15 +2000,21 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
 }
 
 /**
- * Sessions whose background tasks are still outstanding, with the tasks.
+ * Sessions with outstanding tasks or a follow-up still expected from Claude.
  *
  * A session stays here after its turn's `result` for as long as the process
- * is held open for the work — which is exactly the window in which nothing
- * else (the chat run registry marks the run completed at `result`) knows the
- * session is still busy.
+ * is held open for the work. The task list is empty once the last task
+ * finishes and Claude is preparing its follow-up.
  */
 function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }> {
-  return backgroundWork.list();
+  const entries = backgroundWork.list();
+  const tracked = new Set(entries.map(({ sessionId }) => sessionId));
+  for (const [sessionId, session] of activeSessions) {
+    if (session.waitingForBackgroundResult && !tracked.has(sessionId)) {
+      entries.push({ sessionId, tasks: [] });
+    }
+  }
+  return entries;
 }
 
 /**

@@ -20,6 +20,7 @@ try {
     const app = path.join(fixture, 'app');
     await mkdir(path.join(project, 'src'), { recursive: true });
     await writeFile(path.join(project, 'src', 'main.ts'), 'export const value = 1;\n');
+    await writeFile(path.join(project, 'src', 'test.php'), '<?php\necho "highlighted";\n');
     const claudeMode = path.join(home, '.claude', 'ponytail-modes', createHash('sha256').update(project).digest('hex'));
     const codexMode = path.join(home, '.codex', 'plugins', 'data', 'ponytail-ponytail', '.ponytail-active');
     for (const [file, mode] of [[claudeMode, 'full'], [codexMode, 'ultra']]) {
@@ -71,6 +72,14 @@ try {
         assert.ok(response.ok, `${endpoint}: HTTP ${response.status}`);
         return response.json();
     }
+    const homepage = await fetch(origin + '/', { headers: { Accept: 'text/html' } }).then((response) => response.text());
+    assert.match(homepage, /<title>DevNow<\/title>/);
+    const manifest = await fetch(origin + '/manifest.json').then((response) => response.json());
+    assert.equal(manifest.name, 'DevNow');
+    assert.equal(manifest.short_name, 'DevNow');
+    const apiDocs = await fetch(origin + '/api-docs.html').then((response) => response.text());
+    assert.match(apiDocs, /<title>DevNow - API Documentation<\/title>/);
+
     const { token } = await post('/api/auth/register', { username: 'chat-panel-test', password: randomUUID() });
     await post('/api/user/complete-onboarding', {}, token);
     const registered = await post('/api/projects/create-project', { path: project, customName: 'Chat Panel Test' }, token);
@@ -82,15 +91,37 @@ try {
 
     browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
     const page = await browser.newPage({ serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light' });
+    await page.clock.setFixedTime(new Date('2026-12-01T16:10:00Z'));
     await page.addInitScript((value) => localStorage.setItem('auth-token', value), token);
     await page.addInitScript(() => localStorage.setItem('CLOUDCLI_GITHUB_STARS', JSON.stringify({ count: 9000, timestamp: Date.now() })));
     await page.route('https://api.github.com/repos/alijvhr/DevNow', (route) => route.fulfill({
         headers: { 'Access-Control-Allow-Origin': '*' },
         json: { stargazers_count: 7 },
     }));
+    const informationPlugins = [
+        ['claude-usage', 'Claude Usage'], ['codex-usage', 'Codex Usage'], ['agent-monitor', 'Agent Monitor'],
+        ['glm-usage', 'GLM Usage'], ['project-stats', 'Project Stats'], ['token-cost-calculator', 'Token Cost Calculator'],
+    ];
+    await page.route('**/api/plugins', async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const plugins = [...informationPlugins, ['workspace-scheduled-prompts', 'Scheduled Prompt']]
+            .map(([name, displayName]) => ({ name, displayName, entry: 'fixture.js', icon: '', enabled: true, slot: 'tab' }));
+        await route.fulfill({ response, json: { ...data, plugins: [...data.plugins, ...plugins] } });
+    });
+    await page.route('**/api/plugins/*/assets/fixture.js', (route) => {
+        const name = new URL(route.request().url()).pathname.split('/')[3];
+        return route.fulfill({ contentType: 'application/javascript', body: `
+            export function mount(container, api) {
+                container.textContent = ${JSON.stringify(name)} + ': ' + api.context.session.id;
+            }
+        ` });
+    });
     const outbound = [];
+    let chatSocket;
     // Keep the real socket connection for status/replay while intercepting turns before any inference.
     await page.routeWebSocket(/\/ws\?/, (socket) => {
+        chatSocket = socket;
         const server = socket.connectToServer();
         socket.onMessage(async (message) => {
             const frame = JSON.parse(String(message));
@@ -101,60 +132,165 @@ try {
         });
     });
 
-    let claudeUsageRequests = 0;
     await page.route('**/api/plugins/codex-usage/rpc/rate-limits', (route) => route.fulfill({ json: {
         limits: [{ id: 'codex', windows: [
             { windowDurationMins: 300, usedPercent: 25, resetsAt: '2026-12-03T01:00:00Z' },
-            { windowDurationMins: 10080, usedPercent: 60, resetsAt: '2026-12-08T12:00:00Z' },
+            { windowDurationMins: 10080, usedPercent: 60, resetsAt: '2026-12-04T20:10:00Z' },
         ] }],
     } }));
     await page.route('**/api/plugins/claude-usage/rpc/live', (route) => {
-        claudeUsageRequests += 1;
         return route.fulfill({ json: {
             limits: [{ kind: 'session', percent: 35 }, { kind: 'weekly_all', percent: 70 }],
         } });
     });
+    let olderPromptPageRequested = false;
     await page.route(`**/api/providers/sessions/${sessions.codex}/messages**`, (route) => {
-        const complete = !new URL(route.request().url()).searchParams.has('limit');
+        const query = new URL(route.request().url()).searchParams;
+        const complete = !query.has('limit');
+        const offset = Number(query.get('offset'));
         const recent = {
             id: 'tool-message', kind: 'tool_use', role: 'assistant', provider: 'codex',
-            timestamp: '2026-12-02T20:00:00Z', sessionId: sessions.codex, toolId: 'child-tool', toolName: 'spawn_agent',
-            subagent: { id: 'child-test', name: 'Test migration agent', status: 'completed' },
+            timestamp: '2026-12-01T15:00:00Z', sessionId: sessions.codex, toolId: 'child-tool', toolName: 'spawn_agent',
+            subagent: { id: 'child-test', name: 'Test migration agent', status: 'completed', model: 'gpt-6.2-sol' },
             subagentTools: [{ kind: 'text', content: 'Verified migration path' }],
         };
+        const result = {
+            id: 'tool-result', kind: 'tool_result', provider: 'codex', sessionId: sessions.codex,
+            toolId: 'child-tool', timestamp: '2026-12-01T15:00:14Z', content: 'Migration checked.',
+        };
         const older = {
-            ...recent, id: 'old-message', toolId: 'old-tool', timestamp: '2026-12-02T19:00:00Z',
+            ...recent, id: 'old-message', toolId: 'old-tool', timestamp: '2026-12-01T14:00:00Z',
             subagent: { id: 'old-agent', name: 'Earlier research agent', status: 'completed' },
             subagentTools: [],
         };
+        const latestPrompt = {
+            id: 'latest-prompt', kind: 'text', role: 'user', provider: 'codex',
+            timestamp: '2026-12-01T14:58:00Z', sessionId: sessions.codex, content: 'Check the migration',
+        };
+        const oldPrompt = {
+            ...latestPrompt, id: 'old-prompt', timestamp: '2026-12-01T14:10:00Z',
+            content: Array.from({ length: 12 }, () => 'Research the migration.').join('\n\n'),
+        };
+        const oldReply = {
+            ...latestPrompt, id: 'old-reply', timestamp: '2026-12-01T14:30:00Z', role: 'assistant',
+            content: Array.from({ length: 20 }, (_, index) => `Research finding ${index + 1}.`).join('\n\n'),
+        };
+        const firstPrompt = {
+            ...latestPrompt, id: 'first-prompt', timestamp: '2026-12-01T13:55:00Z', content: 'Review the migration requirements',
+        };
+        const shortReply = {
+            ...latestPrompt, id: 'short-reply', timestamp: '2026-12-01T15:00:15Z', role: 'assistant', content: 'Migration is ready.',
+        };
+        const pages = [[recent, result, shortReply], [oldPrompt, oldReply, latestPrompt], [firstPrompt, older]];
+        const pageIndex = offset === 0 ? 0 : offset === 3 ? 1 : 2;
+        if (!complete && pageIndex === 1) olderPromptPageRequested = true;
         return route.fulfill({ json: {
             success: true,
-            data: { total: 2, hasMore: !complete, messages: complete ? [older, recent] : [recent] },
+            data: { total: 9, hasMore: !complete && pageIndex < 2,
+                messages: complete ? [...pages].reverse().flat() : pages[pageIndex] },
         } });
     });
     await page.route(`**/api/providers/sessions/${sessions.claude}/provider-id`, (route) => route.fulfill({ json: {
         success: true, data: { sessionId: 'native-test-claude' },
     } }));
+    await page.route(`**/api/providers/sessions/${sessions.claude}/messages**`, (route) => route.fulfill({ json: {
+        success: true, data: { total: 1, hasMore: false, messages: [{
+            id: 'suite-prompt', kind: 'text', role: 'user', provider: 'claude',
+            timestamp: '2026-12-01T16:09:45Z', sessionId: sessions.claude, content: 'Run the test suite',
+        }] },
+    } }));
+    let shellRunning = true;
+    const shellStartedAt = Date.parse('2026-12-01T16:09:48Z');
+    await page.route('**/api/providers/sessions/running', (route) => route.fulfill({ json: {
+        success: true, data: { sessions: shellRunning ? [{
+            sessionId: sessions.claude, background: true, startedAt: shellStartedAt, canInterrupt: false,
+            tasks: [{
+                taskId: 'suite-task', toolUseId: 'suite-tool', taskType: 'local_bash', description: 'Run test suite',
+                startedAt: shellStartedAt,
+            }],
+        }] : [] },
+    } }));
     await page.route('**/api/plugins/agent-monitor/rpc/status?finished=1', (route) => route.fulfill({ json: {
         supported: true, processes: [
-            { pid: 100, sessionId: 'native-test-claude', agents: [], shells: [{ pid: 300, command: 'Run test suite' }] },
+            { pid: 100, sessionId: 'native-test-claude', agents: [], shells: [
+                ...(shellRunning ? [{ pid: 300, taskId: 'suite-task', background: true, command: 'npm test -- --reporter=verbose', startedAt: Date.parse('2026-12-01T15:06:48Z') }] : []),
+                { pid: 301, background: true, command: 'Ordinary foreground command', startedAt: Date.parse('2026-12-01T15:06:48Z') },
+            ] },
             { pid: 101, sessionId: 'other-session', agents: [{ id: 'other-agent', description: 'Wrong session agent' }], shells: [] },
         ],
     } }));
 
     await page.goto(origin + '/session/' + sessions.codex);
     await page.getByRole('button', { name: 'ultra', pressed: true, exact: true }).waitFor();
+    const info = page.getByRole('button', { name: 'Chat information', exact: true });
+    const informationPanel = page.getByRole('region', { name: 'Chat information', exact: true });
+    const exportButton = page.getByRole('button', { name: 'Export conversation', exact: true });
+    const openInformation = async () => {
+        await info.click();
+        await informationPanel.waitFor();
+    };
+    assert.equal(await informationPanel.count(), 0);
+    // The info button sits beside the schedule button in the composer toolbar.
+    assert.ok(await info.evaluate((element) => element.previousElementSibling?.getAttribute('aria-label') === 'Schedule this message'));
+    assert.equal(await page.getByRole('button', { name: 'Show usage', exact: true }).count(), 0);
+    await exportButton.waitFor();
     const codexFive = page.getByRole('progressbar', { name: 'Codex 5h usage' });
     await codexFive.waitFor({ timeout: 20_000 });
     assert.equal(await codexFive.getAttribute('aria-valuenow'), '25');
     const weekly = page.getByRole('progressbar', { name: 'Codex Weekly usage' });
     assert.equal(await weekly.getAttribute('aria-valuenow'), '60');
-    assert.match(await weekly.getAttribute('aria-valuetext'), /Resets Tuesday/);
-    await page.locator('time').filter({ hasText: /Resets Tuesday/ }).waitFor();
+    assert.equal(await weekly.getAttribute('aria-valuetext'), '60% used. Resets in 3d 4h, Friday 8:10pm.');
+    await page.locator('time').filter({ hasText: /^3d 4h, Friday 8:10pm$/ }).waitFor();
+    await openInformation();
+    assert.equal(await informationPanel.getByRole('progressbar').count(), 0);
+    assert.equal(await informationPanel.getByRole('button', { name: /Agent tasks|Show token usage|Export conversation/ }).count(), 0);
+    await page.keyboard.press('Escape');
+    await informationPanel.waitFor({ state: 'hidden' });
+    assert.equal(await info.getAttribute('aria-expanded'), 'false');
+    await page.getByRole('button', { name: 'Show token usage', exact: true }).click();
+    const tokenUsage = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Token Usage', exact: true }) });
+    await tokenUsage.waitFor();
+    await page.keyboard.press('Escape');
+    await tokenUsage.waitFor({ state: 'hidden' });
+
+    const chatTab = page.getByRole('tab', { name: 'Chat', exact: true });
+    for (const [name, label] of informationPlugins) {
+        assert.equal(await page.getByRole('tab', { name: label, exact: true }).count(), 0);
+        await openInformation();
+        await informationPanel.getByRole('button', { name: label, exact: true }).click();
+        await page.getByText(`${name}: ${sessions.codex}`, { exact: true }).waitFor();
+        assert.equal(await chatTab.getAttribute('tabindex'), '0');
+        await chatTab.click();
+        await informationPanel.waitFor({ state: 'hidden' });
+    }
     const star = page.getByRole('link', { name: 'Star 7', exact: true });
     await star.waitFor();
     assert.equal(await star.getAttribute('href'), 'https://github.com/alijvhr/DevNow');
     await page.getByRole('heading', { name: 'DevNow', exact: true }).waitFor();
+    assert.doesNotMatch(await page.title(), /CloudCLI/);
+
+    const pane = page.locator('.chat-messages-pane');
+    const waitForPromptAtTop = (content) => page.waitForFunction((text) => {
+        const transcript = document.querySelector('.chat-messages-pane');
+        return Array.from(transcript?.querySelectorAll('[data-chat-turn-prompt]') ?? []).some((prompt) =>
+            prompt.textContent.includes(text)
+            && Math.abs(prompt.getBoundingClientRect().top - transcript.getBoundingClientRect().top) <= 2);
+    }, content);
+    const scrollIntoTurn = (timestamp, offset) => pane.locator(`[data-chat-turn][data-message-timestamp="${timestamp}"]`)
+        .evaluate((turn, offset) => {
+            const viewport = turn.closest('.chat-messages-pane');
+            viewport.scrollTop += turn.getBoundingClientRect().top - viewport.getBoundingClientRect().top + offset;
+        }, offset);
+    await waitForPromptAtTop('Check the migration');
+    assert.ok(olderPromptPageRequested);
+    assert.equal(await pane.getByText('Check the migration', { exact: true }).count(), 1);
+
+    const scheduledPrompt = page.getByRole('tab', { name: 'Scheduled Prompt', exact: true });
+    await scheduledPrompt.locator('svg.lucide-clock').waitFor();
+    assert.equal(await page.locator('a[title="Join Community"], a[href="https://discord.gg/buxwujPNRE"]').count(), 0);
+    await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+    assert.equal(await page.getByRole('link', { name: 'Join Community', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 
     await page.getByRole('button', { name: 'Open settings panel', exact: true }).click();
     const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
@@ -189,62 +325,193 @@ try {
     await page.keyboard.press('Escape');
     console.log('DevNow branding, repository stars, usage weekday, themes, and project model settings verified in Chromium.');
 
-    await page.getByRole('button', { name: 'Agent tasks' }).click();
+    const idleTasks = page.getByRole('button', { name: 'Agent tasks (0)', exact: true });
+    assert.equal(await idleTasks.getByRole('img', { name: 'Active tasks' }).count(), 0);
+    await idleTasks.click();
     const popup = page.getByRole('dialog', { name: 'Subagents and background tasks' });
-    await popup.getByText('Test migration agent', { exact: true }).click();
-    await popup.getByText('Verified migration path', { exact: false }).waitFor();
+    await popup.getByText('No active tasks.', { exact: true }).waitFor();
+    assert.equal(await popup.getByText('Test migration agent', { exact: true }).count(), 0);
+    assert.equal(await popup.getByRole('button', { name: 'Load older tasks', exact: true }).count(), 0);
+    await popup.getByRole('button', { name: 'History', exact: true }).click();
+    const subagents = popup.getByRole('region', { name: 'Subagents', exact: true });
+    const migrationAgent = subagents.getByRole('button', { name: /Test migration agent/ });
+    await migrationAgent.getByText('gpt-6.2-sol', { exact: true }).waitFor();
+    await migrationAgent.getByText('14s', { exact: true }).waitFor();
+    await migrationAgent.click();
+    const agentDialog = page.getByRole('dialog', { name: 'Test migration agent', exact: true });
+    await agentDialog.getByText('Verified migration path', { exact: true }).waitFor();
+    await agentDialog.getByRole('button', { name: 'Back to tasks' }).click();
     await popup.getByRole('button', { name: 'Load older tasks', exact: true }).click();
     await popup.getByText('Earlier research agent', { exact: true }).waitFor();
     await popup.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await popup.count(), 0);
+    await exportButton.click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: /^Markdown/ }).click();
+    assert.match((await download).suggestedFilename(), /\.md$/);
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Audit', exact: true }).click();
     for (let attempt = 0; attempt < 50 && !outbound.length; attempt += 1) await delay(100);
     assert.deepEqual(outbound.map(({ sessionId, content }) => ({ sessionId, content })), [
         { sessionId: sessions.codex, content: '$ponytail-audit' },
     ]);
+    await waitForPromptAtTop('$ponytail-audit');
+    function streamCodexReply(content) {
+        chatSocket.send(JSON.stringify({
+            kind: 'stream_delta', sessionId: sessions.codex, provider: 'codex', content,
+        }));
+    }
+    streamCodexReply(Array.from({ length: 45 }, (_, index) => `Audit finding ${index + 1}.\n\n`).join(''));
+    await pane.getByText('Audit finding 45.', { exact: true }).waitFor();
+    await waitForPromptAtTop('$ponytail-audit');
+    await pane.evaluate((element) => { element.scrollTop += 300; });
+    const jumpToLatest = page.getByRole('button', { name: 'Jump to latest prompt', exact: true });
+    await jumpToLatest.waitFor();
+    streamCodexReply('Final audit finding.');
+    await pane.getByText('Final audit finding.', { exact: true }).waitFor();
+    assert.ok(await pane.evaluate((element) => element.querySelector('[data-latest-user-anchor]').getBoundingClientRect().top
+        < element.getBoundingClientRect().top - 200));
+    await waitForPromptAtTop('$ponytail-audit');
+    await scrollIntoTurn('2026-12-01T14:58:00Z', 12);
+    await waitForPromptAtTop('Check the migration');
+    await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
+    await waitForPromptAtTop('Research the migration.');
+    const longPrompt = pane.locator('[data-chat-turn-prompt]').filter({ hasText: 'Research the migration.' });
+    const promptText = longPrompt.locator('.prose');
+    const clampState = () => promptText.evaluate((text) => ({
+        lines: Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)),
+        clipped: text.scrollHeight > text.clientHeight + 1,
+        scrollable: Array.from(text.closest('[data-chat-turn-prompt]').querySelectorAll('*'))
+            .some((node) => /auto|scroll/.test(getComputedStyle(node).overflowY)),
+    }));
+    const collapsed = await clampState();
+    assert.ok(collapsed.lines <= 7 && collapsed.clipped && !collapsed.scrollable, JSON.stringify(collapsed));
+    const turnAtTop = () => page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        const turn = viewport.querySelector('[data-chat-turn][data-message-timestamp="2026-12-01T14:10:00Z"]');
+        return Math.abs(turn.getBoundingClientRect().top - viewport.getBoundingClientRect().top) <= 2;
+    });
+    await promptText.click();
+    await turnAtTop();
+    const showMore = longPrompt.getByRole('button', { name: 'Show more', exact: true });
+    await showMore.click();
+    assert.equal((await clampState()).clipped, false);
+    await longPrompt.getByRole('button', { name: 'Show less', exact: true }).click();
+    await showMore.waitFor();
+    await turnAtTop();
+    await pane.evaluate((element) => { element.scrollTop = 0; });
+    await scrollIntoTurn('2026-12-01T13:55:00Z', 8);
+    await waitForPromptAtTop('Review the migration requirements');
+    await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
+    await waitForPromptAtTop('Research the migration.');
+    await scrollIntoTurn('2026-12-01T14:58:00Z', 12);
+    await waitForPromptAtTop('Check the migration');
+    await jumpToLatest.click();
+    await waitForPromptAtTop('$ponytail-audit');
+
+    const desktopViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
+    await waitForPromptAtTop('Research the migration.');
+    await jumpToLatest.click();
+    await waitForPromptAtTop('$ponytail-audit');
+    await page.setViewportSize(desktopViewport);
+    console.log('Sticky prompt handoff across four turns, chat information and export, sidebar, and Scheduled Prompt icon verified in Chromium.');
 
     await page.goto(origin + '/session/' + sessions.claude);
     await page.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Show usage', exact: true }).waitFor({ timeout: 20_000 });
-    assert.equal(claudeUsageRequests, 0);
-    await page.getByRole('button', { name: 'Show usage', exact: true }).click();
-    assert.equal(await page.getByRole('progressbar', { name: 'Claude 5h usage' }).getAttribute('aria-valuenow'), '35');
+    await info.focus();
+    await page.keyboard.press('Enter');
+    await informationPanel.waitFor();
+    await page.keyboard.press('Escape');
+    await informationPanel.waitFor({ state: 'hidden' });
+    const claudeFive = page.getByRole('progressbar', { name: 'Claude 5h usage' });
+    await claudeFive.waitFor({ timeout: 20_000 });
+    assert.equal(await claudeFive.getAttribute('aria-valuenow'), '35');
     assert.equal(await page.getByRole('progressbar', { name: 'Claude Weekly usage' }).getAttribute('aria-valuenow'), '70');
     assert.equal(await codexFive.count(), 0);
-    await page.getByRole('button', { name: 'Agent tasks' }).click();
-    await popup.locator('summary').filter({ hasText: 'Run test suite' }).click();
-    await popup.getByText('300', { exact: true }).waitFor();
+    const activeTasks = page.getByRole('button', { name: /Agent tasks \(1\)/ });
+    await activeTasks.getByRole('img', { name: 'Active tasks' }).waitFor();
+    await page.getByRole('status', { name: 'Background tasks', exact: true })
+        .getByText('Run test suite', { exact: true }).waitFor();
+    await activeTasks.click();
+    const backgroundTasks = popup.getByRole('region', { name: 'Background tasks', exact: true });
+    await backgroundTasks.getByText('Run test suite', { exact: true }).waitFor();
+    await backgroundTasks.getByText('12s', { exact: true }).waitFor();
+    await page.clock.setFixedTime(new Date('2026-12-01T16:10:01Z'));
+    await backgroundTasks.getByText('13s', { exact: true }).waitFor();
+    assert.equal(await backgroundTasks.locator('summary').count(), 0);
+    assert.doesNotMatch(await backgroundTasks.innerText(), /npm test|reporter|300|Ordinary foreground command/);
     assert.equal(await popup.getByText('Wrong session agent', { exact: true }).count(), 0);
+    shellRunning = false;
+    await popup.getByRole('region', { name: 'Background tasks', exact: true }).waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await popup.waitFor({ state: 'hidden' });
-    const draft = page.locator('form textarea').first();
-    await draft.fill('Keep this draft');
+    await idleTasks.waitFor();
+    const draft = page.locator('form .cm-content[contenteditable=true]').first();
+    for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await page.waitForFunction((dark) => document.documentElement.classList.contains('dark') === dark, colorScheme === 'dark');
+        assert.ok(await draft.evaluate((element) => {
+            const editor = element.closest('.cm-editor');
+            const body = element.closest('[data-slot="prompt-input-body"]');
+            return getComputedStyle(editor).backgroundColor === 'rgba(0, 0, 0, 0)'
+                && getComputedStyle(element).color === getComputedStyle(body).color;
+        }));
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await draft.click();
+    await page.keyboard.insertText('# Heading');
+    const heading = draft.locator('.cm-line span').filter({ hasText: 'Heading' }).first();
+    assert.ok(parseFloat(await heading.evaluate((element) => getComputedStyle(element).fontSize)) > 14);
+    assert.equal(await draft.innerText(), 'Heading');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('- first');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('second');
+    assert.equal(await draft.innerText(), '• first\n• second');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('```js\nconst n = 1;\n```');
+    const code = draft.locator('.cm-composer-code span').filter({ hasText: 'const n = 1;' }).first();
+    assert.ok(parseFloat(await code.evaluate((element) => getComputedStyle(element).fontSize)) < 14);
+    assert.doesNotMatch(await draft.innerText(), /```/);
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('Keep this draft');
     await page.getByRole('button', { name: /^lite$/i }).click();
     for (let attempt = 0; attempt < 50 && outbound.length < 2; attempt += 1) await delay(100);
     assert.equal(outbound.at(-1)?.content, '/ponytail:ponytail lite');
     assert.equal(outbound.at(-1)?.sessionId, sessions.claude);
-    assert.equal(await draft.inputValue(), 'Keep this draft');
+    assert.equal(await draft.innerText(), 'Keep this draft');
     await page.getByRole('button', { name: 'lite', pressed: true, exact: true }).waitFor();
     await rm(claudeMode);
     await page.getByRole('button', { name: 'off', pressed: true, exact: true }).waitFor();
     console.log('Chat panel verified in Chromium for both providers, including task isolation and native command routing.');
 
+    const largeFolder = path.join(project, 'src', 'large');
+    await mkdir(largeFolder);
+    for (let start = 0; start < 10_000; start += 100) {
+        await Promise.all(Array.from({ length: 100 }, (_, offset) => writeFile(path.join(largeFolder, `file-${start + offset}`), '')));
+    }
+    const listings = [];
+    page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (/^\/api\/file-tree\/projects\/[^/]+\/files$/.test(url.pathname)) {
+            listings.push(url.searchParams.get('directory'));
+        }
+    });
     await page.getByRole('tab', { name: 'Files', exact: true }).click();
     const folder = page.getByRole('button', { name: 'src', exact: true });
     await folder.waitFor();
     assert.equal(await page.getByRole('button', { name: 'main.ts', exact: true }).count(), 0);
     await folder.press('Enter');
     await page.getByRole('button', { name: 'main.ts', exact: true }).waitFor();
-    if (process.env.VITE_DEVNOW_CODE_SERVER_URL) {
-        const editor = page.getByRole('link', { name: 'Open Code Editor' });
-        const expected = new URL(process.env.VITE_DEVNOW_CODE_SERVER_URL, origin);
-        expected.searchParams.set('folder', project);
-        assert.equal(await editor.getAttribute('href'), expected.href);
-        assert.equal(await editor.getAttribute('target'), '_blank');
-        await page.setViewportSize({ width: 390, height: 844 });
-        await editor.waitFor({ state: 'visible' });
-        await page.setViewportSize({ width: 1280, height: 720 });
-    }
+    assert.deepEqual(listings, ['.', path.join(project, 'src')]);
+    await page.getByRole('button', { name: 'large', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'test.php', exact: true }).click();
+    await page.locator('.cm-line span[class]').filter({ hasText: /^echo$/ }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('link', { name: 'Open Code Editor' }).count(), 0);
+    assert.equal(await page.getByRole('tab', { name: 'Files', exact: true }).count(), 1);
 
     const browseEndpoint = '/api/file-tree/browse-filesystem';
     assert.equal((await fetch(origin + browseEndpoint)).status, 401);
@@ -295,6 +562,26 @@ try {
     assert.equal(fileResponse.status, 400);
     assert.equal(await readFile(ordinaryFile, 'utf8'), 'not a directory');
     console.log('Project wizard verified in Chromium, including host browsing, opening existing projects, and creating a missing folder.');
+
+    const markdownSession = await post('/api/providers/sessions', {
+        provider: 'codex', projectPath: project, initialMessage: 'Markdown editor smoke test',
+    }, token);
+    await page.goto(origin + '/session/' + markdownSession.data.sessionId);
+    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    const markdownDraft = page.locator('form .cm-content[contenteditable=true]:visible').first();
+    await markdownDraft.click();
+    const markdown = '# Heading\n\n1. Example\n\n```js\nconst n = 1;\n```';
+    await page.keyboard.insertText('# Heading');
+    await markdownDraft.press('Shift+Enter');
+    await markdownDraft.press('Shift+Enter');
+    await page.keyboard.insertText(markdown.slice('# Heading\n\n'.length));
+    await markdownDraft.locator('.cm-composer-code').filter({ hasText: 'const n = 1;' }).waitFor();
+    await markdownDraft.press('Control+Enter');
+    for (let attempt = 0; attempt < 50 && outbound.at(-1)?.sessionId !== markdownSession.data.sessionId; attempt += 1) await delay(100);
+    assert.equal(outbound.at(-1)?.sessionId, markdownSession.data.sessionId);
+    assert.equal(outbound.at(-1)?.content, markdown);
+    console.log('Chromium verified that the composer sends the original Markdown source.');
+
 } finally {
     await browser?.close();
     if (child && child.exitCode === null && child.signalCode === null) {
@@ -302,5 +589,5 @@ try {
         child.kill('SIGTERM');
         await stopped;
     }
-    await rm(fixture, { recursive: true, force: true });
+    await rm(fixture, { recursive: true, force: true, maxRetries: 5 });
 }

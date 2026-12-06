@@ -1,0 +1,811 @@
+diff --git a/src/modules/auth/AuthLoadingScreen.tsx b/src/modules/auth/AuthLoadingScreen.tsx
+--- a/src/modules/auth/AuthLoadingScreen.tsx
++++ b/src/modules/auth/AuthLoadingScreen.tsx
+@@ -18,3 +18,3 @@
+           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/80 shadow-lg shadow-primary/25 ring-1 ring-inset ring-white/20">
+-            <img src="/logo.svg" alt="CloudCLI" className="h-9 w-9" />
++            <img src="/logo.svg" alt="DevNow" className="h-9 w-9" />
+           </div>
+@@ -26,3 +26,3 @@
+         >
+-          CloudCLI
++          DevNow
+         </h1>
+diff --git a/src/modules/sidebar/SidebarFooter.tsx b/src/modules/sidebar/SidebarFooter.tsx
+--- a/src/modules/sidebar/SidebarFooter.tsx
++++ b/src/modules/sidebar/SidebarFooter.tsx
+@@ -156,3 +156,3 @@
+           >
+-            DevNow · CloudCLI v{currentVersion} – {t('branding.openSource')}
++            DevNow v{currentVersion} – {t('branding.openSource')}
+           </a>
+diff --git a/src/shared/utils.ts b/src/shared/utils.ts
+--- a/src/shared/utils.ts
++++ b/src/shared/utils.ts
+@@ -216,4 +216,4 @@
+ /** Browser tab title shown when no project or session is selected. Private to the title helpers. */
+-const DEFAULT_PAGE_TITLE = 'CloudCLI UI';
++const DEFAULT_PAGE_TITLE = 'DevNow';
+
+ /**
+diff --git a/src/modules/chat/utils/pageTitleNotification.ts b/src/modules/chat/utils/pageTitleNotification.ts
+--- a/src/modules/chat/utils/pageTitleNotification.ts
++++ b/src/modules/chat/utils/pageTitleNotification.ts
+@@ -92,3 +92,3 @@
+
+-  const baseTitle = stripIndicator(document.title || 'CloudCLI UI');
++  const baseTitle = stripIndicator(document.title || 'DevNow');
+   document.title = `${getIndicatorPrefix()}${baseTitle}`;
+diff --git a/src/modules/mcp/McpServers.tsx b/src/modules/mcp/McpServers.tsx
+--- a/src/modules/mcp/McpServers.tsx
++++ b/src/modules/mcp/McpServers.tsx
+@@ -245,3 +245,3 @@
+                         {t('mcpServers.managed.hint', {
+-                          defaultValue: 'Managed by CloudCLI.',
++                          defaultValue: 'Managed by DevNow.',
+                         })}
+diff --git a/public/manifest.json b/public/manifest.json
+--- a/public/manifest.json
++++ b/public/manifest.json
+@@ -1,5 +1,5 @@
+ {
+-  "name": "CloudCLI UI",
+-  "short_name": "CloudCLI UI",
+-  "description": "CloudCLI UI web application",
++  "name": "DevNow",
++  "short_name": "DevNow",
++  "description": "DevNow web application",
+   "start_url": "/",
+diff --git a/public/clear-cache.html b/public/clear-cache.html
+--- a/public/clear-cache.html
++++ b/public/clear-cache.html
+@@ -3,3 +3,3 @@
+ <head>
+-    <title>Clear Cache - Claude Code UI</title>
++    <title>Clear Cache - DevNow</title>
+     <style>
+diff --git a/public/api-docs.html b/public/api-docs.html
+--- a/public/api-docs.html
++++ b/public/api-docs.html
+@@ -5,3 +5,3 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-    <title>CloudCLI - API Documentation</title>
++    <title>DevNow - API Documentation</title>
+     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+@@ -420,3 +420,3 @@
+                 <div class="brand-text">
+-                    <h1>CloudCLI</h1>
++                    <h1>DevNow</h1>
+                     <div class="subtitle">API Documentation</div>
+diff --git a/src/modules/i18n/locales/cs/auth.json b/src/modules/i18n/locales/cs/auth.json
+--- a/src/modules/i18n/locales/cs/auth.json
++++ b/src/modules/i18n/locales/cs/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Vítejte zpět",
+-    "description": "Přihlaste se ke svému účtu CloudCLI na vlastním serveru",
++    "description": "Přihlaste se ke svému účtu DevNow na vlastním serveru",
+     "username": "Uživatelské jméno",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "Pro přístup do CloudCLI zadejte přihlašovací údaje"
++    "footerText": "Pro přístup do DevNow zadejte přihlašovací údaje"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "Načítání stavu přihlášení…",
+-    "openSource": "CloudCLI je open source"
++    "openSource": "DevNow je open source"
+   }
+diff --git a/src/modules/i18n/locales/cs/common.json b/src/modules/i18n/locales/cs/common.json
+--- a/src/modules/i18n/locales/cs/common.json
++++ b/src/modules/i18n/locales/cs/common.json
+@@ -105,3 +105,3 @@
+   "mainContent": {
+-    "loading": "Načítání CloudCLI",
++    "loading": "Načítání DevNow",
+     "settingUpWorkspace": "Připravuje se váš pracovní prostor...",
+diff --git a/src/modules/i18n/locales/cs/settings.json b/src/modules/i18n/locales/cs/settings.json
+--- a/src/modules/i18n/locales/cs/settings.json
++++ b/src/modules/i18n/locales/cs/settings.json
+@@ -437,3 +437,3 @@
+       "upToDate": "Aktuální",
+-      "bundled": "Dodává se s CloudCLI a aktualizuje se spolu s ním.",
++      "bundled": "Dodává se s DevNow a aktualizuje se spolu s ním.",
+       "platform": "Spravováno hostingovou platformou.",
+@@ -603,3 +603,3 @@
+       "badge": "Spravováno",
+-      "hint": "Spravuje CloudCLI."
++      "hint": "Spravuje DevNow."
+     },
+@@ -635,3 +635,3 @@
+       "officialTitle": "Oficiální pluginy",
+-      "officialDescription": "Spravuje je tým CloudCLI a jsou připravené k přímé instalaci.",
++      "officialDescription": "Spravuje je tým DevNow a jsou připravené k přímé instalaci.",
+       "unofficialTitle": "Další pluginy",
+@@ -657,6 +657,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "neoficiální",
+-      "description": "Analýza relací Claude Code přímo v CloudCLI. Zjistěte, proč vaše relace spalují tokeny, aniž byste opustili prohlížeč.",
++      "description": "Analýza relací Claude Code přímo v DevNow. Zjistěte, proč vaše relace spalují tokeny, aniž byste opustili prohlížeč.",
+       "install": "Instalovat"
+diff --git a/src/modules/i18n/locales/cs/sidebar.json b/src/modules/i18n/locales/cs/sidebar.json
+--- a/src/modules/i18n/locales/cs/sidebar.json
++++ b/src/modules/i18n/locales/cs/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Rozhraní AI asistenta pro programování"
+diff --git a/src/modules/i18n/locales/de/auth.json b/src/modules/i18n/locales/de/auth.json
+--- a/src/modules/i18n/locales/de/auth.json
++++ b/src/modules/i18n/locales/de/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Willkommen zurück",
+-    "description": "Meld dich bei deinem CloudCLI-Konto an",
++    "description": "Meld dich bei deinem DevNow-Konto an",
+     "username": "Benutzername",
+diff --git a/src/modules/i18n/locales/de/common.json b/src/modules/i18n/locales/de/common.json
+--- a/src/modules/i18n/locales/de/common.json
++++ b/src/modules/i18n/locales/de/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "CloudCLI wird geladen",
++    "loading": "DevNow wird geladen",
+     "settingUpWorkspace": "Arbeitsbereich wird eingerichtet...",
+diff --git a/src/modules/i18n/locales/de/settings.json b/src/modules/i18n/locales/de/settings.json
+--- a/src/modules/i18n/locales/de/settings.json
++++ b/src/modules/i18n/locales/de/settings.json
+@@ -418,3 +418,3 @@
+       "upToDate": "Aktuell",
+-      "bundled": "Wird mit CloudCLI ausgeliefert und zusammen damit aktualisiert.",
++      "bundled": "Wird mit DevNow ausgeliefert und zusammen damit aktualisiert.",
+       "platform": "Wird von der Hosting-Plattform verwaltet.",
+diff --git a/src/modules/i18n/locales/de/sidebar.json b/src/modules/i18n/locales/de/sidebar.json
+--- a/src/modules/i18n/locales/de/sidebar.json
++++ b/src/modules/i18n/locales/de/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "KI-Programmierassistent-Oberfläche"
+diff --git a/src/modules/i18n/locales/en/common.json b/src/modules/i18n/locales/en/common.json
+--- a/src/modules/i18n/locales/en/common.json
++++ b/src/modules/i18n/locales/en/common.json
+@@ -96,3 +96,3 @@
+   "mainContent": {
+-    "loading": "Loading CloudCLI",
++    "loading": "Loading DevNow",
+     "settingUpWorkspace": "Setting up your workspace...",
+diff --git a/src/modules/i18n/locales/en/settings.json b/src/modules/i18n/locales/en/settings.json
+--- a/src/modules/i18n/locales/en/settings.json
++++ b/src/modules/i18n/locales/en/settings.json
+@@ -470,3 +470,3 @@
+       "upToDate": "Up to date",
+-      "bundled": "Ships with CloudCLI and is updated together with it.",
++      "bundled": "Ships with DevNow and is updated together with it.",
+       "platform": "Managed by the hosting platform.",
+@@ -643,3 +643,3 @@
+       "badge": "Managed",
+-      "hint": "Managed by CloudCLI."
++      "hint": "Managed by DevNow."
+     },
+@@ -697,6 +697,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "unofficial",
+-      "description": "Session intelligence for Claude Code, inside CloudCLI. See why your sessions are burning tokens without leaving the browser.",
++      "description": "Session intelligence for Claude Code, inside DevNow. See why your sessions are burning tokens without leaving the browser.",
+       "install": "Install"
+diff --git a/src/modules/i18n/locales/en/sidebar.json b/src/modules/i18n/locales/en/sidebar.json
+--- a/src/modules/i18n/locales/en/sidebar.json
++++ b/src/modules/i18n/locales/en/sidebar.json
+@@ -28,3 +28,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI coding assistant interface"
+diff --git a/src/modules/i18n/locales/es/auth.json b/src/modules/i18n/locales/es/auth.json
+--- a/src/modules/i18n/locales/es/auth.json
++++ b/src/modules/i18n/locales/es/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Bienvenido de nuevo",
+-    "description": "Inicia sesión en tu cuenta autoalojada de CloudCLI",
++    "description": "Inicia sesión en tu cuenta autoalojada de DevNow",
+     "username": "Usuario",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "Escribe tus credenciales para acceder a CloudCLI"
++    "footerText": "Escribe tus credenciales para acceder a DevNow"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "Cargando el estado de autenticación…",
+-    "openSource": "CloudCLI es de código abierto"
++    "openSource": "DevNow es de código abierto"
+   }
+diff --git a/src/modules/i18n/locales/es/common.json b/src/modules/i18n/locales/es/common.json
+--- a/src/modules/i18n/locales/es/common.json
++++ b/src/modules/i18n/locales/es/common.json
+@@ -102,3 +102,3 @@
+   "mainContent": {
+-    "loading": "Cargando CloudCLI",
++    "loading": "Cargando DevNow",
+     "settingUpWorkspace": "Preparando tu espacio de trabajo...",
+diff --git a/src/modules/i18n/locales/es/settings.json b/src/modules/i18n/locales/es/settings.json
+--- a/src/modules/i18n/locales/es/settings.json
++++ b/src/modules/i18n/locales/es/settings.json
+@@ -465,3 +465,3 @@
+       "upToDate": "Actualizada",
+-      "bundled": "Se incluye con CloudCLI y se actualiza junto con él.",
++      "bundled": "Se incluye con DevNow y se actualiza junto con él.",
+       "platform": "La gestiona la plataforma de alojamiento.",
+@@ -638,3 +638,3 @@
+       "badge": "Gestionado",
+-      "hint": "Gestionado por CloudCLI."
++      "hint": "Gestionado por DevNow."
+     },
+@@ -670,3 +670,3 @@
+       "officialTitle": "Plugins oficiales",
+-      "officialDescription": "Mantenidos por el equipo de CloudCLI y listos para instalar directamente.",
++      "officialDescription": "Mantenidos por el equipo de DevNow y listos para instalar directamente.",
+       "unofficialTitle": "Otros plugins",
+@@ -692,6 +692,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "no oficial",
+-      "description": "Inteligencia de sesiones para Claude Code, dentro de CloudCLI. Descubre por qué tus sesiones queman tokens sin salir del navegador.",
++      "description": "Inteligencia de sesiones para Claude Code, dentro de DevNow. Descubre por qué tus sesiones queman tokens sin salir del navegador.",
+       "install": "Instalar"
+diff --git a/src/modules/i18n/locales/es/sidebar.json b/src/modules/i18n/locales/es/sidebar.json
+--- a/src/modules/i18n/locales/es/sidebar.json
++++ b/src/modules/i18n/locales/es/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interfaz de asistente de programación con IA"
+diff --git a/src/modules/i18n/locales/fr/auth.json b/src/modules/i18n/locales/fr/auth.json
+--- a/src/modules/i18n/locales/fr/auth.json
++++ b/src/modules/i18n/locales/fr/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Bon retour",
+-    "description": "Connectez-vous à votre compte CloudCLI auto-hébergé",
++    "description": "Connectez-vous à votre compte DevNow auto-hébergé",
+     "username": "Nom d'utilisateur",
+diff --git a/src/modules/i18n/locales/fr/common.json b/src/modules/i18n/locales/fr/common.json
+--- a/src/modules/i18n/locales/fr/common.json
++++ b/src/modules/i18n/locales/fr/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "Chargement de CloudCLI",
++    "loading": "Chargement de DevNow",
+     "settingUpWorkspace": "Préparation de votre espace de travail...",
+diff --git a/src/modules/i18n/locales/fr/settings.json b/src/modules/i18n/locales/fr/settings.json
+--- a/src/modules/i18n/locales/fr/settings.json
++++ b/src/modules/i18n/locales/fr/settings.json
+@@ -426,3 +426,3 @@
+       "upToDate": "À jour",
+-      "bundled": "Fournie avec CloudCLI et mise à jour en même temps que lui.",
++      "bundled": "Fournie avec DevNow et mise à jour en même temps que lui.",
+       "platform": "Gérée par la plateforme d'hébergement.",
+@@ -614,3 +614,3 @@
+       "officialTitle": "Plugins officiels",
+-      "officialDescription": "Maintenus par l'équipe CloudCLI et prêts à être installés directement.",
++      "officialDescription": "Maintenus par l'équipe DevNow et prêts à être installés directement.",
+       "unofficialTitle": "Autres plugins",
+@@ -636,6 +636,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "non officiel",
+-      "description": "Intelligence de session pour Claude Code, dans CloudCLI. Voyez pourquoi vos sessions consomment des tokens sans quitter le navigateur.",
++      "description": "Intelligence de session pour Claude Code, dans DevNow. Voyez pourquoi vos sessions consomment des tokens sans quitter le navigateur.",
+       "install": "Installer"
+diff --git a/src/modules/i18n/locales/fr/sidebar.json b/src/modules/i18n/locales/fr/sidebar.json
+--- a/src/modules/i18n/locales/fr/sidebar.json
++++ b/src/modules/i18n/locales/fr/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interface d'assistant de codage IA"
+diff --git a/src/modules/i18n/locales/he/auth.json b/src/modules/i18n/locales/he/auth.json
+--- a/src/modules/i18n/locales/he/auth.json
++++ b/src/modules/i18n/locales/he/auth.json
+@@ -3,3 +3,3 @@
+     "title": "ברוכים השבים",
+-    "description": "התחברות לחשבון CloudCLI באירוח עצמי",
++    "description": "התחברות לחשבון DevNow באירוח עצמי",
+     "username": "שם משתמש",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "יש להזין פרטי התחברות כדי לגשת ל-CloudCLI"
++    "footerText": "יש להזין פרטי התחברות כדי לגשת ל-DevNow"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "טוען את מצב האימות…",
+-    "openSource": "CloudCLI הוא קוד פתוח"
++    "openSource": "DevNow הוא קוד פתוח"
+   }
+diff --git a/src/modules/i18n/locales/he/common.json b/src/modules/i18n/locales/he/common.json
+--- a/src/modules/i18n/locales/he/common.json
++++ b/src/modules/i18n/locales/he/common.json
+@@ -100,3 +100,3 @@
+   "mainContent": {
+-    "loading": "טוען את CloudCLI",
++    "loading": "טוען את DevNow",
+     "settingUpWorkspace": "מכין את סביבת העבודה…",
+diff --git a/src/modules/i18n/locales/he/settings.json b/src/modules/i18n/locales/he/settings.json
+--- a/src/modules/i18n/locales/he/settings.json
++++ b/src/modules/i18n/locales/he/settings.json
+@@ -465,3 +465,3 @@
+       "upToDate": "מעודכנת",
+-      "bundled": "מגיעה עם CloudCLI ומתעדכנת יחד איתו.",
++      "bundled": "מגיעה עם DevNow ומתעדכנת יחד איתו.",
+       "platform": "מנוהלת על ידי פלטפורמת האירוח.",
+@@ -623,3 +623,3 @@
+       "badge": "מנוהל",
+-      "hint": "מנוהל על ידי CloudCLI."
++      "hint": "מנוהל על ידי DevNow."
+     },
+@@ -655,3 +655,3 @@
+       "officialTitle": "תוספים רשמיים",
+-      "officialDescription": "מתוחזקים על ידי צוות CloudCLI ומוכנים להתקנה ישירה.",
++      "officialDescription": "מתוחזקים על ידי צוות DevNow ומוכנים להתקנה ישירה.",
+       "unofficialTitle": "תוספים נוספים",
+@@ -677,6 +677,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "לא רשמי",
+-      "description": "ניתוח סשנים של Claude Code בתוך CloudCLI. אפשר לראות למה הסשנים צורכים טוקנים בלי לצאת מהדפדפן.",
++      "description": "ניתוח סשנים של Claude Code בתוך DevNow. אפשר לראות למה הסשנים צורכים טוקנים בלי לצאת מהדפדפן.",
+       "install": "התקנה"
+diff --git a/src/modules/i18n/locales/he/sidebar.json b/src/modules/i18n/locales/he/sidebar.json
+--- a/src/modules/i18n/locales/he/sidebar.json
++++ b/src/modules/i18n/locales/he/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "ממשק לעוזר תכנות AI"
+diff --git a/src/modules/i18n/locales/id/auth.json b/src/modules/i18n/locales/id/auth.json
+--- a/src/modules/i18n/locales/id/auth.json
++++ b/src/modules/i18n/locales/id/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Selamat Datang Kembali",
+-    "description": "Masuk ke akun CloudCLI self-hosted",
++    "description": "Masuk ke akun DevNow self-hosted",
+     "username": "Nama Pengguna",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "Masukkan kredensial untuk mengakses CloudCLI"
++    "footerText": "Masukkan kredensial untuk mengakses DevNow"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "Memuat status autentikasi…",
+-    "openSource": "CloudCLI bersifat open source"
++    "openSource": "DevNow bersifat open source"
+   }
+diff --git a/src/modules/i18n/locales/id/common.json b/src/modules/i18n/locales/id/common.json
+--- a/src/modules/i18n/locales/id/common.json
++++ b/src/modules/i18n/locales/id/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "Memuat CloudCLI",
++    "loading": "Memuat DevNow",
+     "settingUpWorkspace": "Menyiapkan workspace...",
+diff --git a/src/modules/i18n/locales/id/settings.json b/src/modules/i18n/locales/id/settings.json
+--- a/src/modules/i18n/locales/id/settings.json
++++ b/src/modules/i18n/locales/id/settings.json
+@@ -464,3 +464,3 @@
+       "upToDate": "Sudah terbaru",
+-      "bundled": "Disertakan bersama CloudCLI dan diperbarui bersamanya.",
++      "bundled": "Disertakan bersama DevNow dan diperbarui bersamanya.",
+       "platform": "Dikelola oleh platform hosting.",
+@@ -624,3 +624,3 @@
+       "badge": "Dikelola",
+-      "hint": "Dikelola oleh CloudCLI."
++      "hint": "Dikelola oleh DevNow."
+     },
+@@ -656,3 +656,3 @@
+       "officialTitle": "Plugin Resmi",
+-      "officialDescription": "Dikelola oleh tim CloudCLI dan siap langsung diinstal.",
++      "officialDescription": "Dikelola oleh tim DevNow dan siap langsung diinstal.",
+       "unofficialTitle": "Plugin Lainnya",
+@@ -678,6 +678,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "tidak resmi",
+-      "description": "Intelijen sesi untuk Claude Code di dalam CloudCLI. Lihat penyebab penggunaan token tinggi tanpa meninggalkan browser.",
++      "description": "Intelijen sesi untuk Claude Code di dalam DevNow. Lihat penyebab penggunaan token tinggi tanpa meninggalkan browser.",
+       "install": "Instal"
+diff --git a/src/modules/i18n/locales/id/sidebar.json b/src/modules/i18n/locales/id/sidebar.json
+--- a/src/modules/i18n/locales/id/sidebar.json
++++ b/src/modules/i18n/locales/id/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Antarmuka asisten coding AI"
+diff --git a/src/modules/i18n/locales/it/auth.json b/src/modules/i18n/locales/it/auth.json
+--- a/src/modules/i18n/locales/it/auth.json
++++ b/src/modules/i18n/locales/it/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Bentornato",
+-    "description": "Accedi al tuo account CloudCLI self-hosted",
++    "description": "Accedi al tuo account DevNow self-hosted",
+     "username": "Nome utente",
+diff --git a/src/modules/i18n/locales/it/common.json b/src/modules/i18n/locales/it/common.json
+--- a/src/modules/i18n/locales/it/common.json
++++ b/src/modules/i18n/locales/it/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "Caricamento CloudCLI",
++    "loading": "Caricamento DevNow",
+     "settingUpWorkspace": "Preparazione dell'area di lavoro...",
+diff --git a/src/modules/i18n/locales/it/settings.json b/src/modules/i18n/locales/it/settings.json
+--- a/src/modules/i18n/locales/it/settings.json
++++ b/src/modules/i18n/locales/it/settings.json
+@@ -418,3 +418,3 @@
+       "upToDate": "Aggiornata",
+-      "bundled": "Inclusa in CloudCLI e aggiornata insieme a esso.",
++      "bundled": "Inclusa in DevNow e aggiornata insieme a esso.",
+       "platform": "Gestita dalla piattaforma di hosting.",
+diff --git a/src/modules/i18n/locales/it/sidebar.json b/src/modules/i18n/locales/it/sidebar.json
+--- a/src/modules/i18n/locales/it/sidebar.json
++++ b/src/modules/i18n/locales/it/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interfaccia assistente di programmazione AI"
+diff --git a/src/modules/i18n/locales/ja/auth.json b/src/modules/i18n/locales/ja/auth.json
+--- a/src/modules/i18n/locales/ja/auth.json
++++ b/src/modules/i18n/locales/ja/auth.json
+@@ -3,3 +3,3 @@
+     "title": "おかえりなさい",
+-    "description": "CloudCLIアカウントにサインイン",
++    "description": "DevNowアカウントにサインイン",
+     "username": "ユーザー名",
+diff --git a/src/modules/i18n/locales/ja/common.json b/src/modules/i18n/locales/ja/common.json
+--- a/src/modules/i18n/locales/ja/common.json
++++ b/src/modules/i18n/locales/ja/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "CloudCLI を読み込んでいます",
++    "loading": "DevNow を読み込んでいます",
+     "settingUpWorkspace": "ワークスペースを準備しています...",
+diff --git a/src/modules/i18n/locales/ja/settings.json b/src/modules/i18n/locales/ja/settings.json
+--- a/src/modules/i18n/locales/ja/settings.json
++++ b/src/modules/i18n/locales/ja/settings.json
+@@ -418,3 +418,3 @@
+       "upToDate": "最新です",
+-      "bundled": "CloudCLI に同梱されており、CloudCLI と一緒に更新されます。",
++      "bundled": "DevNow に同梱されており、DevNow と一緒に更新されます。",
+       "platform": "ホスティングプラットフォームが管理しています。",
+diff --git a/src/modules/i18n/locales/ja/sidebar.json b/src/modules/i18n/locales/ja/sidebar.json
+--- a/src/modules/i18n/locales/ja/sidebar.json
++++ b/src/modules/i18n/locales/ja/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AIコーディングアシスタント"
+diff --git a/src/modules/i18n/locales/ko/auth.json b/src/modules/i18n/locales/ko/auth.json
+--- a/src/modules/i18n/locales/ko/auth.json
++++ b/src/modules/i18n/locales/ko/auth.json
+@@ -3,3 +3,3 @@
+     "title": "다시 오신 것을 환영합니다",
+-    "description": "CloudCLI 계정에 로그인하세요",
++    "description": "DevNow 계정에 로그인하세요",
+     "username": "사용자명",
+diff --git a/src/modules/i18n/locales/ko/common.json b/src/modules/i18n/locales/ko/common.json
+--- a/src/modules/i18n/locales/ko/common.json
++++ b/src/modules/i18n/locales/ko/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "CloudCLI 로딩 중",
++    "loading": "DevNow 로딩 중",
+     "settingUpWorkspace": "워크스페이스 설정 중...",
+diff --git a/src/modules/i18n/locales/ko/settings.json b/src/modules/i18n/locales/ko/settings.json
+--- a/src/modules/i18n/locales/ko/settings.json
++++ b/src/modules/i18n/locales/ko/settings.json
+@@ -447,3 +447,3 @@
+       "upToDate": "최신 버전",
+-      "bundled": "CloudCLI에 포함되어 있으며 CloudCLI와 함께 업데이트됩니다.",
++      "bundled": "DevNow에 포함되어 있으며 DevNow와 함께 업데이트됩니다.",
+       "platform": "호스팅 플랫폼에서 관리합니다.",
+@@ -607,3 +607,3 @@
+       "badge": "관리됨",
+-      "hint": "CloudCLI가 관리합니다."
++      "hint": "DevNow가 관리합니다."
+     },
+@@ -639,3 +639,3 @@
+       "officialTitle": "공식 플러그인",
+-      "officialDescription": "CloudCLI 팀이 관리하며 바로 설치할 수 있습니다.",
++      "officialDescription": "DevNow 팀이 관리하며 바로 설치할 수 있습니다.",
+       "unofficialTitle": "기타 플러그인",
+@@ -661,6 +661,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "비공식",
+-      "description": "CloudCLI 안에서 제공되는 Claude Code용 세션 인텔리전스입니다. 브라우저를 벗어나지 않고도 세션에서 토큰이 왜 소모되는지 확인하세요.",
++      "description": "DevNow 안에서 제공되는 Claude Code용 세션 인텔리전스입니다. 브라우저를 벗어나지 않고도 세션에서 토큰이 왜 소모되는지 확인하세요.",
+       "install": "설치"
+diff --git a/src/modules/i18n/locales/ko/sidebar.json b/src/modules/i18n/locales/ko/sidebar.json
+--- a/src/modules/i18n/locales/ko/sidebar.json
++++ b/src/modules/i18n/locales/ko/sidebar.json
+@@ -28,3 +28,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI 코딩 어시스턴트 UI"
+diff --git a/src/modules/i18n/locales/pt-BR/auth.json b/src/modules/i18n/locales/pt-BR/auth.json
+--- a/src/modules/i18n/locales/pt-BR/auth.json
++++ b/src/modules/i18n/locales/pt-BR/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Bem-vindo de volta",
+-    "description": "Entre na sua conta auto-hospedada do CloudCLI",
++    "description": "Entre na sua conta auto-hospedada do DevNow",
+     "username": "Nome de usuário",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "Digite suas credenciais para acessar o CloudCLI"
++    "footerText": "Digite suas credenciais para acessar o DevNow"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "Carregando estado de autenticação…",
+-    "openSource": "CloudCLI é de código aberto"
++    "openSource": "DevNow é de código aberto"
+   }
+diff --git a/src/modules/i18n/locales/pt-BR/common.json b/src/modules/i18n/locales/pt-BR/common.json
+--- a/src/modules/i18n/locales/pt-BR/common.json
++++ b/src/modules/i18n/locales/pt-BR/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "Carregando CloudCLI",
++    "loading": "Carregando DevNow",
+     "settingUpWorkspace": "Configurando seu espaço de trabalho...",
+diff --git a/src/modules/i18n/locales/pt-BR/settings.json b/src/modules/i18n/locales/pt-BR/settings.json
+--- a/src/modules/i18n/locales/pt-BR/settings.json
++++ b/src/modules/i18n/locales/pt-BR/settings.json
+@@ -464,3 +464,3 @@
+       "upToDate": "Atualizada",
+-      "bundled": "Vem com o CloudCLI e é atualizada junto com ele.",
++      "bundled": "Vem com o DevNow e é atualizada junto com ele.",
+       "platform": "Gerenciada pela plataforma de hospedagem.",
+@@ -637,3 +637,3 @@
+       "badge": "Gerenciado",
+-      "hint": "Gerenciado pelo CloudCLI."
++      "hint": "Gerenciado pelo DevNow."
+     },
+@@ -669,3 +669,3 @@
+       "officialTitle": "Plugins oficiais",
+-      "officialDescription": "Mantidos pela equipe do CloudCLI e prontos para instalação direta.",
++      "officialDescription": "Mantidos pela equipe do DevNow e prontos para instalação direta.",
+       "unofficialTitle": "Outros plugins",
+@@ -691,6 +691,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "não oficial",
+-      "description": "Inteligência de sessão para o Claude Code, dentro do CloudCLI. Veja por que suas sessões estão queimando tokens sem sair do navegador.",
++      "description": "Inteligência de sessão para o Claude Code, dentro do DevNow. Veja por que suas sessões estão queimando tokens sem sair do navegador.",
+       "install": "Instalar"
+@@ -928,3 +928,3 @@
+     "docs": "Docs",
+-    "hostedTitle": "Experimente o CloudCLI hospedado",
++    "hostedTitle": "Experimente o DevNow hospedado",
+     "hostedDescription": "Colaboração em equipe, configs MCP compartilhados, sincronização de configurações entre ambientes e infraestrutura gerenciada.",
+diff --git a/src/modules/i18n/locales/pt-BR/sidebar.json b/src/modules/i18n/locales/pt-BR/sidebar.json
+--- a/src/modules/i18n/locales/pt-BR/sidebar.json
++++ b/src/modules/i18n/locales/pt-BR/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interface de assistente de código com IA"
+diff --git a/src/modules/i18n/locales/ru/auth.json b/src/modules/i18n/locales/ru/auth.json
+--- a/src/modules/i18n/locales/ru/auth.json
++++ b/src/modules/i18n/locales/ru/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Добро пожаловать",
+-    "description": "Войдите в свой аккаунт CloudCLI",
++    "description": "Войдите в свой аккаунт DevNow",
+     "username": "Имя пользователя",
+diff --git a/src/modules/i18n/locales/ru/common.json b/src/modules/i18n/locales/ru/common.json
+--- a/src/modules/i18n/locales/ru/common.json
++++ b/src/modules/i18n/locales/ru/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "Загрузка CloudCLI",
++    "loading": "Загрузка DevNow",
+     "settingUpWorkspace": "Настройка рабочего пространства...",
+diff --git a/src/modules/i18n/locales/ru/settings.json b/src/modules/i18n/locales/ru/settings.json
+--- a/src/modules/i18n/locales/ru/settings.json
++++ b/src/modules/i18n/locales/ru/settings.json
+@@ -418,3 +418,3 @@
+       "upToDate": "Актуальная версия",
+-      "bundled": "Поставляется вместе с CloudCLI и обновляется вместе с ним.",
++      "bundled": "Поставляется вместе с DevNow и обновляется вместе с ним.",
+       "platform": "Управляется платформой хостинга.",
+diff --git a/src/modules/i18n/locales/ru/sidebar.json b/src/modules/i18n/locales/ru/sidebar.json
+--- a/src/modules/i18n/locales/ru/sidebar.json
++++ b/src/modules/i18n/locales/ru/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Интерфейс AI помощника для программирования"
+diff --git a/src/modules/i18n/locales/tr/auth.json b/src/modules/i18n/locales/tr/auth.json
+--- a/src/modules/i18n/locales/tr/auth.json
++++ b/src/modules/i18n/locales/tr/auth.json
+@@ -3,3 +3,3 @@
+     "title": "Tekrar Hoş Geldin",
+-    "description": "Kendi CloudCLI hesabına giriş yap",
++    "description": "Kendi DevNow hesabına giriş yap",
+     "username": "Kullanıcı Adı",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "CloudCLI'ye erişmek için bilgilerinizi girin"
++    "footerText": "DevNow'ye erişmek için bilgilerinizi girin"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "Oturum bilgisi yükleniyor…",
+-    "openSource": "CloudCLI açık kaynaklıdır"
++    "openSource": "DevNow açık kaynaklıdır"
+   }
+diff --git a/src/modules/i18n/locales/tr/common.json b/src/modules/i18n/locales/tr/common.json
+--- a/src/modules/i18n/locales/tr/common.json
++++ b/src/modules/i18n/locales/tr/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "CloudCLI Yükleniyor",
++    "loading": "DevNow Yükleniyor",
+     "settingUpWorkspace": "Çalışma alanın hazırlanıyor...",
+diff --git a/src/modules/i18n/locales/tr/settings.json b/src/modules/i18n/locales/tr/settings.json
+--- a/src/modules/i18n/locales/tr/settings.json
++++ b/src/modules/i18n/locales/tr/settings.json
+@@ -470,3 +470,3 @@
+       "upToDate": "Güncel",
+-      "bundled": "CloudCLI ile birlikte gelir ve onunla birlikte güncellenir.",
++      "bundled": "DevNow ile birlikte gelir ve onunla birlikte güncellenir.",
+       "platform": "Barındırma platformu tarafından yönetilir.",
+@@ -643,3 +643,3 @@
+       "badge": "Yönetilen",
+-      "hint": "CloudCLI tarafından yönetiliyor."
++      "hint": "DevNow tarafından yönetiliyor."
+     },
+@@ -675,3 +675,3 @@
+       "officialTitle": "Resmî Eklentiler",
+-      "officialDescription": "CloudCLI ekibi tarafından geliştirilir, doğrudan kurulmaya hazırdır.",
++      "officialDescription": "DevNow ekibi tarafından geliştirilir, doğrudan kurulmaya hazırdır.",
+       "unofficialTitle": "Diğer Eklentiler",
+@@ -697,6 +697,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "resmî değil",
+-      "description": "CloudCLI içinde Claude Code için oturum analizi. Oturumlarınızın neden çok token harcadığını tarayıcıdan çıkmadan görün.",
++      "description": "DevNow içinde Claude Code için oturum analizi. Oturumlarınızın neden çok token harcadığını tarayıcıdan çıkmadan görün.",
+       "install": "Kur"
+diff --git a/src/modules/i18n/locales/tr/sidebar.json b/src/modules/i18n/locales/tr/sidebar.json
+--- a/src/modules/i18n/locales/tr/sidebar.json
++++ b/src/modules/i18n/locales/tr/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI kodlama asistanı arayüzü"
+diff --git a/src/modules/i18n/locales/zh-CN/auth.json b/src/modules/i18n/locales/zh-CN/auth.json
+--- a/src/modules/i18n/locales/zh-CN/auth.json
++++ b/src/modules/i18n/locales/zh-CN/auth.json
+@@ -3,3 +3,3 @@
+     "title": "欢迎回来",
+-    "description": "登录您的 CloudCLI 账户",
++    "description": "登录您的 DevNow 账户",
+     "username": "用户名",
+@@ -17,3 +17,3 @@
+     },
+-    "footerText": "输入用户名和密码以访问 CloudCLI"
++    "footerText": "输入用户名和密码以访问 DevNow"
+   },
+@@ -86,3 +86,3 @@
+     "loadingState": "正在加载登录状态…",
+-    "openSource": "CloudCLI 是开源软件"
++    "openSource": "DevNow 是开源软件"
+   }
+diff --git a/src/modules/i18n/locales/zh-CN/common.json b/src/modules/i18n/locales/zh-CN/common.json
+--- a/src/modules/i18n/locales/zh-CN/common.json
++++ b/src/modules/i18n/locales/zh-CN/common.json
+@@ -96,3 +96,3 @@
+   "mainContent": {
+-    "loading": "正在加载 CloudCLI",
++    "loading": "正在加载 DevNow",
+     "settingUpWorkspace": "正在设置您的工作空间...",
+diff --git a/src/modules/i18n/locales/zh-CN/settings.json b/src/modules/i18n/locales/zh-CN/settings.json
+--- a/src/modules/i18n/locales/zh-CN/settings.json
++++ b/src/modules/i18n/locales/zh-CN/settings.json
+@@ -470,3 +470,3 @@
+       "upToDate": "已是最新",
+-      "bundled": "随 CloudCLI 一起提供，并随其一起更新。",
++      "bundled": "随 DevNow 一起提供，并随其一起更新。",
+       "platform": "由托管平台管理。",
+@@ -643,3 +643,3 @@
+       "badge": "已托管",
+-      "hint": "由 CloudCLI 管理。"
++      "hint": "由 DevNow 管理。"
+     },
+@@ -675,3 +675,3 @@
+       "officialTitle": "官方插件",
+-      "officialDescription": "由 CloudCLI 团队维护，可直接安装。",
++      "officialDescription": "由 DevNow 团队维护，可直接安装。",
+       "unofficialTitle": "其他插件",
+@@ -697,6 +697,6 @@
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "非官方",
+-      "description": "CloudCLI 内的 Claude Code 会话智能分析。无需离开浏览器即可了解会话为何消耗大量 Token。",
++      "description": "DevNow 内的 Claude Code 会话智能分析。无需离开浏览器即可了解会话为何消耗大量 Token。",
+       "install": "安装"
+@@ -938,3 +938,3 @@
+     "docs": "文档",
+-    "hostedTitle": "试用 CloudCLI 托管版",
++    "hostedTitle": "试用 DevNow 托管版",
+     "hostedDescription": "团队协作、共享 MCP 配置、跨环境设置同步，以及托管基础设施。",
+diff --git a/src/modules/i18n/locales/zh-CN/sidebar.json b/src/modules/i18n/locales/zh-CN/sidebar.json
+--- a/src/modules/i18n/locales/zh-CN/sidebar.json
++++ b/src/modules/i18n/locales/zh-CN/sidebar.json
+@@ -28,3 +28,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI 编程助手"
+diff --git a/src/modules/i18n/locales/zh-TW/auth.json b/src/modules/i18n/locales/zh-TW/auth.json
+--- a/src/modules/i18n/locales/zh-TW/auth.json
++++ b/src/modules/i18n/locales/zh-TW/auth.json
+@@ -3,3 +3,3 @@
+     "title": "歡迎回來",
+-    "description": "登入您的 CloudCLI 帳戶",
++    "description": "登入您的 DevNow 帳戶",
+     "username": "使用者名稱",
+diff --git a/src/modules/i18n/locales/zh-TW/common.json b/src/modules/i18n/locales/zh-TW/common.json
+--- a/src/modules/i18n/locales/zh-TW/common.json
++++ b/src/modules/i18n/locales/zh-TW/common.json
+@@ -90,3 +90,3 @@
+   "mainContent": {
+-    "loading": "正在載入 CloudCLI",
++    "loading": "正在載入 DevNow",
+     "settingUpWorkspace": "正在設定您的工作區...",
+diff --git a/src/modules/i18n/locales/zh-TW/settings.json b/src/modules/i18n/locales/zh-TW/settings.json
+--- a/src/modules/i18n/locales/zh-TW/settings.json
++++ b/src/modules/i18n/locales/zh-TW/settings.json
+@@ -419,3 +419,3 @@
+       "upToDate": "已是最新",
+-      "bundled": "隨 CloudCLI 一起提供，並與其一同更新。",
++      "bundled": "隨 DevNow 一起提供，並與其一同更新。",
+       "platform": "由代管平台管理。",
+diff --git a/src/modules/i18n/locales/zh-TW/sidebar.json b/src/modules/i18n/locales/zh-TW/sidebar.json
+--- a/src/modules/i18n/locales/zh-TW/sidebar.json
++++ b/src/modules/i18n/locales/zh-TW/sidebar.json
+@@ -22,3 +22,3 @@
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI 程式開發助手"

@@ -6,6 +6,7 @@ import { Codex } from '@openai/codex-sdk';
 import type { Thread, ThreadOptions } from '@openai/codex-sdk';
 
 import { codexRuntime } from '@/modules/providers/list/codex/codex-runtime.provider.js';
+import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
 import type { ProviderRuntimeContext } from '@/shared/index.js';
 
 for (const resumed of [false, true]) {
@@ -120,4 +121,86 @@ test('Codex reports an incomplete turn when the SDK stream ends cleanly', async 
   }, context);
   assert.match(messages.find(({ kind }) => kind === 'error')?.content ?? '', /before it confirmed/);
   assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [1]);
+});
+
+for (const failure of ['transport aborted unexpectedly', 'unexpected status 404 Not Found']) {
+  test(`Codex displays provider failure: ${failure}`, async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const thrown = new Error(failure);
+    thrown.name = 'AbortError';
+    const thread = {
+      id: 'native-thread',
+      async runStreamed() { throw thrown; },
+    } as unknown as Thread;
+    t.mock.method(Codex.prototype, 'startThread', () => thread);
+    const messages: Array<{ kind: string; content?: string; exitCode?: number }> = [];
+    const context: ProviderRuntimeContext = {
+      resolveProviderSessionId: () => null,
+      resolveResumeModel: async () => 'test-model',
+      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
+      normalizeMessage: () => [],
+      isProviderInstalled: async () => true,
+    };
+    await codexRuntime.run('Hello', { cwd: process.cwd() }, {
+      isWebSocketWriter: true,
+      send: (message) => messages.push(message as typeof messages[number]),
+    }, context);
+    assert.equal(messages.find(({ kind }) => kind === 'error')?.content, failure);
+    assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [1]);
+  });
+}
+
+test('Codex steers the existing app-server turn and echoes the accepted input', async (t) => {
+  const prior = process.env.DEVNOW_CODEX_STEERING;
+  process.env.DEVNOW_CODEX_STEERING = '1';
+  t.after(() => {
+    if (prior === undefined) delete process.env.DEVNOW_CODEX_STEERING;
+    else process.env.DEVNOW_CODEX_STEERING = prior;
+  });
+  const fakeServer = `
+    const assert = require('node:assert/strict');
+    const readline = require('node:readline');
+    const write = (value) => console.log(JSON.stringify(value));
+    const notify = (method, value) => write({ method, params: { threadId: 'thread', ...value } });
+    readline.createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === 'initialize') write({ id, result: {} });
+      if (method === 'thread/start') {
+        assert.equal(params.sandbox, 'workspace-write');
+        write({ id, result: { thread: { id: 'thread' } } });
+      }
+      if (method === 'turn/start') {
+        write({ id, result: { turn: { id: 'original' } } });
+        notify('turn/started', { turn: { id: 'original' } });
+      }
+      if (method === 'turn/steer') {
+        assert.equal(params.expectedTurnId, 'original');
+        assert.equal(params.clientUserMessageId, 'steer-1');
+        assert.equal(params.input[0].text, 'Keep working');
+        write({ id, result: { turnId: 'original' } });
+        notify('item/completed', { item: { type: 'userMessage', clientId: 'steer-1', content: params.input } });
+        notify('turn/completed', { turn: { id: 'original', status: 'completed' } });
+      }
+    });`;
+  t.mock.method(codexAppServer, 'resolveCommand', () => ({ command: process.execPath, args: ['-e', fakeServer, '--'], env: process.env }));
+  const messages: any[] = [];
+  let steer: Promise<boolean> | undefined;
+  const context: ProviderRuntimeContext = {
+    resolveProviderSessionId: () => null,
+    resolveResumeModel: async () => 'test-model',
+    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
+    normalizeMessage: (message: any) => {
+      if (message.type === 'turn_started') steer = codexRuntime.steer('app-id', 'Keep working', { messageId: 'steer-1' });
+      return [];
+    },
+    isProviderInstalled: async () => true,
+  };
+  await codexRuntime.run('Start', { sessionId: 'app-id', cwd: process.cwd() }, {
+    isWebSocketWriter: true,
+    send: (message) => messages.push(message),
+  }, context);
+  assert.equal(await steer, true);
+  assert.ok(messages.some(({ id, kind, role, content }) => id === 'steer-1' && kind === 'text' && role === 'user' && content === 'Keep working'));
+  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
+  assert.equal(await codexRuntime.steer('app-id', 'Too late', { messageId: 'steer-2' }), false);
 });

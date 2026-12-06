@@ -8,12 +8,15 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 
 - Use **Open/Create Project** with the folder icon. Enter or browse to a directory and leave the clone URL blank to open it or create it if missing. An existing project keeps its name and sessions.
 - Select **GPT-6.2 Sol** in a Codex chat. The catalog comes from the installed Codex CLI and refreshes after 60 seconds. A CLI catalog lists known models. A successful turn confirms access with the configured account.
+- The message editor follows the workspace theme and formats Markdown headings, lists, and code as you type. It hides the formatting markers in rendered text. Press Enter within a list to continue it, or Ctrl+Enter (Cmd+Enter on macOS) to send.
+- The user prompt for the turn you’re reading stays pinned at the top. Scroll into an earlier or later turn to see its prompt, or use **Jump to latest prompt** to return to the newest turn. Long prompts show up to seven lines; select **Show more** to read the rest. Click a pinned prompt to scroll to the start of its turn.
 - The chat composer highlights the current Ponytail mode. Choose a mode to switch it, or open the **Ponytail** tab to set the host default and interactive Claude Code band preference.
-- Open **Codex Usage** or **Claude Usage** for quota windows. **Agent Monitor** tracks Claude Code processes, background agents, and shells.
+- Open **Chat information** for **Codex Usage**, **Claude Usage**, and **Agent Monitor**. Agent Monitor tracks Claude Code processes, background agents, and shells.
 - **Shell** runs the interactive native CLIs. CloudCLI's regular chat uses the Claude Agent SDK or Codex SDK. Use Shell when you need Codex's native approval prompts or interactive commands.
 - Claude approvals remain pending until answered or cancelled. To set an expiry in milliseconds, set `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` in the service environment.
 - Use **Quick Settings → Theme** to select Light, Dark, or System. Select a provider and open the project model defaults in Quick Settings to choose the model and reasoning for new chats. Clearing the project selection restores the global preference.
-- **Files** loads one directory at a time and fetches a folder's contents when you open it. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
+- **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
+- Set `DEVNOW_CODEX_STEERING=1` in the service environment to enable **Steer current response** for Codex. It uses the running turn's native App Server connection. Start a new turn after enabling the setting.
 
 ## Build and rollback
 
@@ -41,12 +44,19 @@ For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_W
 
 ## Chat composer controls
 
-The panel above the message field contains Ponytail, quota bars for the selected Claude or Codex provider, and a button for the current session’s subagents and background tasks. Claude quota loads when you select **Show usage**. **Load older tasks** retrieves earlier history on demand. Ponytail actions send a separate chat turn and preserve an existing draft and its attachments. The terminal still supplies the native inline band and its host-only metrics.
+The bar above the composer shows subscription usage and **Agent tasks**. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens any installed usage, monitoring, statistics, or token cost dashboard. Select the **Chat** tab to return from a dashboard.
+
+Subscription usage loads automatically while the chat is visible and refreshes once a minute. Each quota window shows the time remaining and the reset weekday and time in your browser’s time zone.
+
+**Agent tasks** counts running subagents and confirmed background jobs for the current chat. The popup shows short titles and elapsed time when the task has a recorded start. Open **History** for past tasks and **Load older tasks** for earlier entries. Select a subagent to view its transcript. Ordinary tool calls appear in the chat transcript.
+
+Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason.
+
+Ponytail actions send a separate chat turn and preserve an existing draft and attachments. The terminal supplies the native inline band and its host metrics.
 
 Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667086e5599cab5713699a`. Run the following commands from a disposable upstream checkout because the build script patches its frontend sources. Set `DEVNOW_DIR` to the absolute path to your DevNow checkout.
 
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund --include=dev
 "$DEVNOW_DIR/build-chat-frontend.sh" "$PWD"
 node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
@@ -54,11 +64,9 @@ node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
 
 The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. To roll back only the composer frontend, point that runtime’s `dist` link at the upstream npm package’s `dist` directory again.
 
-## Project code editor
+## Project files
 
-**Files → Open Code Editor** opens the selected project in code-server in a full browser tab. Set up code-server with access to the same absolute project paths. Bind it to loopback and use an authenticated HTTPS endpoint that forwards WebSockets. Set `VITE_DEVNOW_CODE_SERVER_URL` to that browser-facing URL when building the DevNow frontend. The built-in editor is always available from the file tree. [code-server installation and exposure](https://coder.com/docs/code-server/guide)
-
-Install project language tools from code-server's Extensions view. JavaScript, TypeScript, and CSS language tools are built in. Use Open VSX extensions such as Intelephense for PHP, rust-analyzer for Rust, BasedPyright for Python, YAML for `compose.yaml`, Docker for Dockerfiles, and Nifty Nginx for Nginx configs. Workspace-aware completions depend on the language server and the project's installed tooling. [Extensions in code-server](https://coder.com/docs/code-server/FAQ), [Open VSX Registry](https://open-vsx.org/), [Nifty Nginx](https://getnifty.dev/nginx/)
+The **Files** tab lists the project root and loads each folder’s direct children when you expand it. Select a file there to open the built-in editor. Deploy the server and frontend from the same DevNow revision so the server handles these directory requests.
 
 ## Development and releases
 

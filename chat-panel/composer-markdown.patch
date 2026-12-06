@@ -1,0 +1,51 @@
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index 9dbd7b9..2513b5e 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -20,7 +20,6 @@ import {
+   PromptInput,
+   PromptInputHeader,
+   PromptInputBody,
+-  PromptInputTextarea,
+   PromptInputFooter,
+   PromptInputTools,
+   PromptInputButton,
+@@ -41,6 +40,7 @@ import { ScheduledMessageList } from '@/modules/chat/composer/ScheduledMessageLi
+ import ComposerModelMenu from '@/modules/chat/composer/ComposerModelMenu';
+ import ComposerPermissionMenu from '@/modules/chat/composer/ComposerPermissionMenu';
+ import ComposerSendMenu from '@/modules/chat/composer/ComposerSendMenu';
++import ComposerMarkdown from '@/modules/chat/composer/ComposerMarkdown';
+
+ type MentionableFile = {
+   name: string;
+@@ -474,26 +474,10 @@ export default function ChatComposer({
+           <input {...getInputProps()} />
+
+           <PromptInputBody>
+-            <div ref={inputHighlightRef} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+-              <div className="chat-input-placeholder block w-full whitespace-pre-wrap break-words px-4 py-2 text-sm leading-6 text-transparent">
+-                {renderInputWithMentions(input)}
+-              </div>
+-            </div>
+-
+-            <PromptInputTextarea
+-              ref={textareaRef}
+-              dir="auto"
+-              value={input}
+-              onChange={onInputChange}
+-              onClick={onTextareaClick}
+-              onKeyDown={onTextareaKeyDown}
+-              onPaste={onTextareaPaste}
+-              onScroll={(event) => onTextareaScrollSync(event.target as HTMLTextAreaElement)}
+-              onFocus={() => onInputFocusChange?.(true)}
+-              onBlur={() => onInputFocusChange?.(false)}
+-              onInput={onTextareaInput}
+-              placeholder={placeholder}
+-            />
++            <ComposerMarkdown input={input} renderInputWithMentions={renderInputWithMentions} textareaRef={textareaRef} onInputChange={onInputChange}
++              onTextareaClick={onTextareaClick} onTextareaKeyDown={onTextareaKeyDown} onTextareaPaste={onTextareaPaste}
++              onInputFocusChange={onInputFocusChange} placeholder={placeholder}
++              menuOpen={showFileDropdown || isCommandMenuOpen} />
+         </PromptInputBody>
+
+         <PromptInputFooter className="flex-wrap gap-y-1">

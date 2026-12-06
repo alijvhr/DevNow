@@ -1,0 +1,19 @@
+diff --git a/server/modules/providers/services/sessions.service.ts b/server/modules/providers/services/sessions.service.ts
+--- a/server/modules/providers/services/sessions.service.ts
++++ b/server/modules/providers/services/sessions.service.ts
+@@ -309,12 +309,11 @@ export const sessionsService = {
+           running.tasks = tasks;
+           continue;
+         }
++        const run = chatRunRegistry.getRun(sessionId);
+         entries.push({
+           sessionId,
+           provider: provider.id,
+-          startedAt: Math.min(...tasks.map((task) => task.startedAt)),
+-          // The completed run stays in the registry for a while, and a client
+-          // that subscribes with its lastSeq replays the tail it missed.
+-          lastSeq: chatRunRegistry.getRun(sessionId)?.lastSeq ?? 0,
++          startedAt: tasks.length ? Math.min(...tasks.map((task) => task.startedAt)) : run?.startedAt ?? Date.now(),
++          lastSeq: run?.lastSeq ?? 0,
+           background: true,
+           canInterrupt: false,
