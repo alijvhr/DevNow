@@ -9,9 +9,9 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 - Use **Open/Create Project** with the folder icon. Enter or browse to a directory and leave the clone URL blank to open it or create it if missing. An existing project keeps its name and sessions.
 - Select **GPT-6.2 Sol** in a Codex chat. The catalog comes from the installed Codex CLI and refreshes after 60 seconds. A CLI catalog lists known models. A successful turn confirms access with the configured account.
 - The message editor follows the workspace theme and formats Markdown headings, lists, and code as you type. It hides the formatting markers in rendered text. Press Enter within a list to continue it, or Ctrl+Enter (Cmd+Enter on macOS) to send.
-- The user prompt for the turn you’re reading stays pinned at the top. Scroll into an earlier or later turn to see its prompt, or use **Jump to latest prompt** to return to the newest turn. Long prompts show up to seven lines; select **Show more** to read the rest. Click a pinned prompt to scroll to the start of its turn.
-- The chat composer highlights the current Ponytail mode. Choose a mode to switch it, or open the **Ponytail** tab to set the host default and interactive Claude Code band preference.
-- Open **Chat information** for **Codex Usage**, **Claude Usage**, and **Agent Monitor**. Agent Monitor tracks Claude Code processes, background agents, and shells.
+- Opening a chat scrolls to the end of its transcript. After you send a prompt, it moves to the top of the view while the reply streams. The user prompt for the turn you’re reading stays pinned at the top. Scroll into an earlier or later turn to see its prompt, or use **Jump to latest prompt** to return to the newest turn. Long prompts show up to seven lines; select **Show more** to read the rest. Click a pinned prompt to scroll to the start of its turn.
+- The chat composer highlights the current Ponytail mode. Choose a mode to switch it, or open **Ponytail** from **Chat information** to set the host default and interactive Claude Code band preference.
+- Open **Chat information** for **Codex Usage**, **Claude Usage**, **Agent Monitor**, **Scheduled Prompt**, **Ponytail**, **Sessions**, and **Task Queue**. Agent Monitor tracks Claude Code processes, background agents, and shells.
 - **Shell** runs the interactive native CLIs. CloudCLI's regular chat uses the Claude Agent SDK or Codex SDK. Use Shell when you need Codex's native approval prompts or interactive commands.
 - Claude approvals remain pending until answered or cancelled. To set an expiry in milliseconds, set `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` in the service environment.
 - Use **Quick Settings → Theme** to select Light, Dark, or System. Select a provider and open the project model defaults in Quick Settings to choose the model and reasoning for new chats. Clearing the project selection restores the global preference.
@@ -44,7 +44,7 @@ For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_W
 
 ## Chat composer controls
 
-The bar above the composer shows subscription usage and **Agent tasks**. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens any installed usage, monitoring, statistics, or token cost dashboard. Select the **Chat** tab to return from a dashboard.
+The bar above the composer shows subscription usage and **Agent tasks**. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens installed dashboards and plugin views, such as usage, monitoring, statistics, token cost, Scheduled Prompt, Ponytail, Sessions, and Task Queue. Select the **Chat** tab to return from a dashboard.
 
 Subscription usage loads automatically while the chat is visible and refreshes once a minute. Each quota window shows the time remaining and the reset weekday and time in your browser’s time zone.
 
@@ -54,7 +54,7 @@ Claude can post a follow-up after the initial response when background work fini
 
 Ponytail actions send a separate chat turn and preserve an existing draft and attachments. The terminal supplies the native inline band and its host metrics.
 
-Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667086e5599cab5713699a`. Run the following commands from a disposable upstream checkout because the build script patches its frontend sources. Set `DEVNOW_DIR` to the absolute path to your DevNow checkout.
+Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667086e5599cab5713699a`. Run the following commands from a disposable upstream checkout because the build script patches its frontend sources. Keep the checkout and its output on disk, not tmpfs: `node_modules` takes about 1.7 GB and the build peaks near 1.9 GB of memory, so the script refuses tmpfs paths. A checkout that failed partway through patching cannot be rebuilt; start from a new clone. Set `DEVNOW_DIR` to the absolute path to your DevNow checkout.
 
 ```bash
 "$DEVNOW_DIR/build-chat-frontend.sh" "$PWD"

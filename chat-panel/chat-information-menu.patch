@@ -213,7 +213,7 @@ index df230bc..839f2c1 100644
                  selectedSession={selectedSession}
                  ws={ws}
 diff --git a/src/modules/project-workspace/WorkspaceTabs.tsx b/src/modules/project-workspace/WorkspaceTabs.tsx
-index 6e4c290..4996ba7 100644
+index 6e4c290..450162f 100644
 --- a/src/modules/project-workspace/WorkspaceTabs.tsx
 +++ b/src/modules/project-workspace/WorkspaceTabs.tsx
 @@ -3,9 +3,9 @@ import { Fragment } from 'react';
@@ -228,7 +228,7 @@ index 6e4c290..4996ba7 100644
  
  type WorkspaceTabsProps = {
    activeTab: AppTab;
-@@ -52,6 +52,41 @@ const TASKS_TAB: BuiltInTab = {
+@@ -52,6 +52,45 @@ const TASKS_TAB: BuiltInTab = {
    icon: ClipboardCheck,
  };
  
@@ -237,8 +237,12 @@ index 6e4c290..4996ba7 100644
 +  'claude-usage',
 +  'codex-usage',
 +  'glm-usage',
++  'ponytail-controls',
 +  'project-stats',
++  'session-manager',
++  'task-queue',
 +  'token-cost-calculator',
++  'workspace-scheduled-prompts',
 +]);
 +
 +/** Used by WorkspaceMain to open enabled information dashboards from the chat composer. */
@@ -270,7 +274,7 @@ index 6e4c290..4996ba7 100644
  /** Rendered by WorkspaceHeader to show the built-in workspace tabs plus any enabled plugin tabs. */
  export default function WorkspaceTabs({
    activeTab,
-@@ -69,7 +104,7 @@ export default function WorkspaceTabs({
+@@ -69,7 +108,7 @@ export default function WorkspaceTabs({
    ];
  
    const pluginTabs: PluginTab[] = plugins
@@ -279,7 +283,7 @@ index 6e4c290..4996ba7 100644
      .map((p) => ({
        kind: 'plugin',
        id: `plugin:${p.name}` as AppTab,
-@@ -79,6 +114,7 @@ export default function WorkspaceTabs({
+@@ -79,6 +118,7 @@ export default function WorkspaceTabs({
      }));
  
    const tabs: TabDefinition[] = [...builtInTabs, ...pluginTabs];
@@ -287,7 +291,7 @@ index 6e4c290..4996ba7 100644
  
    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
      const tabList = event.currentTarget.closest('[role="tablist"]');
-@@ -119,7 +155,7 @@ export default function WorkspaceTabs({
+@@ -119,7 +159,7 @@ export default function WorkspaceTabs({
                  role="tab"
                  aria-label={displayLabel}
                  aria-selected={isActive}
