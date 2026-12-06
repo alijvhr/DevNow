@@ -1,0 +1,233 @@
+diff --git a/src/modules/auth/context/AuthContext.tsx b/src/modules/auth/context/AuthContext.tsx
+index 743551d..54c0c6f 100644
+--- a/src/modules/auth/context/AuthContext.tsx
++++ b/src/modules/auth/context/AuthContext.tsx
+@@ -219,6 +219,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
+ 
+       const userResponse = await api.auth.user();
+       if (!userResponse.ok) {
++        // A restarting server answers 502/503: keep the session and its drafts.
++        if (userResponse.status !== 401 && userResponse.status !== 403) {
++          throw new Error(`Auth check returned HTTP ${userResponse.status}`);
++        }
+         clearSession();
+         return;
+       }
+diff --git a/src/modules/chat/hooks/useChatProviderState.ts b/src/modules/chat/hooks/useChatProviderState.ts
+index 64c1cb1..8f44ea1 100644
+--- a/src/modules/chat/hooks/useChatProviderState.ts
++++ b/src/modules/chat/hooks/useChatProviderState.ts
+@@ -165,6 +165,31 @@ type ProjectProviderSelection = {
+ 
+ type ProjectSelectionField = 'model' | 'effort' | 'permissionMode';
+ 
++/** A new chat's unsent picks per project, kept until that chat is sent so a reload keeps them. */
++const newChatPicksKey = (projectPath: string) => `new-chat-picks:${projectPath}`;
++function readNewChatPicks(projectPath: string | null): Map<string, string | null> {
++  if (!projectPath) return new Map();
++  try {
++    const parsed: unknown = JSON.parse(localStorage.getItem(newChatPicksKey(projectPath)) ?? '{}');
++    return new Map(parsed && typeof parsed === 'object' && !Array.isArray(parsed)
++      ? Object.entries(parsed).filter((entry): entry is [string, string | null] => (
++        typeof entry[1] === 'string' || entry[1] === null
++      ))
++      : []);
++  } catch {
++    return new Map();
++  }
++}
++function writeNewChatPicks(projectPath: string | null, picks: Map<string, string | null> | null): void {
++  if (!projectPath) return;
++  try {
++    if (picks?.size) localStorage.setItem(newChatPicksKey(projectPath), JSON.stringify(Object.fromEntries(picks)));
++    else localStorage.removeItem(newChatPicksKey(projectPath));
++  } catch {
++    // The picks still apply to this page.
++  }
++}
++
+ type ProjectSelectionApiResponse = {
+   success?: boolean;
+   data?: Partial<Pick<ProjectProviderSelection, ProjectSelectionField>>;
+@@ -232,10 +257,13 @@ export function useChatProviderState({
+   // `provider:field` pairs the user picked in this new chat, with the picked
+   // value (null: cleared), which a project selection arriving afterwards keeps.
+   const pickedProjectFieldsRef = useRef(new Map<string, string | null>());
++  // The new chat's project the picks above belong to; null while a session is open.
++  const pickedProjectPathRef = useRef<string | null>(null);
+ 
+   /** Drops one project value once the user picks that field themselves. */
+   const clearProjectSelectionField = useCallback((targetProvider: LLMProvider, field: ProjectSelectionField) => {
+     pickedProjectFieldsRef.current.set(`${targetProvider}:${field}`, null);
++    writeNewChatPicks(pickedProjectPathRef.current, pickedProjectFieldsRef.current);
+     setProjectSelection((current) => (
+       current?.provider === targetProvider && current[field] !== null ? { ...current, [field]: null } : current
+     ));
+@@ -660,6 +688,7 @@ export function useChatProviderState({
+     if (!selectedProjectPath) return;
+     pickedProjectFieldsRef.current.set(`${provider}:${field}`, value);
+     if (field === 'model') pickedProjectFieldsRef.current.set(`${provider}:effort`, null);
++    writeNewChatPicks(pickedProjectPathRef.current, pickedProjectFieldsRef.current);
+     setProjectSelection((current) => {
+       const selection = current?.provider === provider && current.projectPath === selectedProjectPath
+         ? current
+@@ -670,9 +699,10 @@ export function useChatProviderState({
+     });
+   }, [provider, selectedProjectPath]);
+ 
+-  // Picks belong to one new chat; a provider switch inside it keeps them.
++  // Picks belong to one new chat; a provider switch or a reload inside it keeps them.
+   useEffect(() => {
+-    pickedProjectFieldsRef.current = new Map();
++    pickedProjectPathRef.current = selectedSessionId ? null : selectedProjectPath;
++    pickedProjectFieldsRef.current = readNewChatPicks(pickedProjectPathRef.current);
+   }, [newSessionTrigger, selectedProjectPath, selectedSessionId]);
+ 
+   // Keep the latest session's permission mode. Model and effort use explicit defaults.
+@@ -1108,6 +1138,8 @@ export function useChatProviderState({
+       return;
+     }
+     const read = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
++    // The session now records the picks; the project's next new chat starts fresh.
++    writeNewChatPicks(normalizedProjectPath, null);
+     // Takes effect with the render that also gives the chat this id.
+     setSeededSession({
+       provider: targetProvider,
+diff --git a/src/shared/chatDrafts.ts b/src/shared/chatDrafts.ts
+index 66078bf..3ab077a 100644
+--- a/src/shared/chatDrafts.ts
++++ b/src/shared/chatDrafts.ts
+@@ -45,6 +45,10 @@ type DraftRecord = {
+ export const CHAT_DRAFTS_CHANGED_EVENT = 'chat-drafts:changed';
+ 
+ const MIRROR_STORAGE_KEY = 'chat-drafts';
++// Scopes whose text the server has not confirmed, so a reload, a restart or a
++// failed save re-sends it instead of letting the older server copy win.
++const PENDING_STORAGE_KEY = 'chat-drafts-pending';
++const SERVER_RETRY_MS = 5_000;
+ 
+ /**
+  * Longer than the preference debounce: this fires on every keystroke, and a
+@@ -118,6 +122,23 @@ function writeMirror(): void {
+   }
+ }
+ 
++function readPendingScopes(): string[] {
++  try {
++    const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_STORAGE_KEY) ?? '[]');
++    return Array.isArray(parsed) ? parsed.filter((scope): scope is string => typeof scope === 'string') : [];
++  } catch {
++    return [];
++  }
++}
++
++function writePendingScopes(): void {
++  try {
++    localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify([...pendingScopes]));
++  } catch {
++    // Unsaved text is still re-sent from this page; only a reload loses the marker.
++  }
++}
++
+ function notifyListeners(): void {
+   for (const listener of listeners) {
+     listener();
+@@ -129,10 +150,8 @@ function notifyListeners(): void {
+ 
+ function flushServerWrites(): void {
+   serverWriteTimer = null;
+-  const scopes = [...pendingScopes];
+-  pendingScopes.clear();
+ 
+-  for (const scope of scopes) {
++  for (const scope of [...pendingScopes]) {
+     // Text only: the server keeps the scope's queued message as it is, and
+     // drops the row itself once neither text nor a queued message is left.
+     // Deleting the row from here would also delete a message queued from
+@@ -142,18 +161,35 @@ function flushServerWrites(): void {
+     // A save that fails must never surface as an unhandled rejection out of a
+     // timer callback: the mirror already holds the draft, and the next
+     // keystroke re-sends it.
++    // A scope stays pending until the server confirms the text it still shows;
++    // a failed save (offline, restarting server) is retried.
++    const settle = (saved: boolean) => {
++      if (!saved) {
++        if (serverWriteTimer === null) {
++          serverWriteTimer = setTimeout(flushServerWrites, SERVER_RETRY_MS);
++        }
++        return;
++      }
++      if (pendingScopes.has(scope) && (drafts.get(scope)?.text ?? '') === text) {
++        pendingScopes.delete(scope);
++        writePendingScopes();
++      }
++    };
+     try {
+-      void api.user.saveDraft(scope, { text }).catch((error: unknown) => {
++      void api.user.saveDraft(scope, { text }).then((response) => settle(response.ok), (error: unknown) => {
+         console.error('Failed to save chat draft:', error);
++        settle(false);
+       });
+     } catch (error) {
+       console.error('Failed to save chat draft:', error);
++      settle(false);
+     }
+   }
+ }
+ 
+ function queueServerWrite(scope: string): void {
+   pendingScopes.add(scope);
++  writePendingScopes();
+ 
+   if (serverWriteTimer !== null) {
+     clearTimeout(serverWriteTimer);
+@@ -336,8 +372,14 @@ export function subscribeToChatDrafts(listener: () => void): () => void {
+  * staler server copy would delete what they are in the middle of writing.
+  */
+ export async function hydrateChatDrafts(): Promise<void> {
++  // Text this browser kept but the server never confirmed, from before a reload.
++  if (pendingScopes.size > 0 && serverWriteTimer === null) {
++    serverWriteTimer = setTimeout(flushServerWrites, 0);
++  }
+   let serverDrafts: Array<{ scope?: unknown; text?: unknown; queuedMessage?: unknown }> = [];
+   const queueRevisionsAtRequest = new Map(queueRevisions);
++  // Text saved while this request was out is newer than its answer.
++  const pendingAtRequest = new Set(pendingScopes);
+ 
+   try {
+     const response = await api.user.drafts();
+@@ -380,15 +422,17 @@ export async function hydrateChatDrafts(): Promise<void> {
+   const queueChangedDuringRequest = (scope: string) => (
+     (queueRevisions.get(scope) ?? 0) !== (queueRevisionsAtRequest.get(scope) ?? 0)
+   );
++  const hasLocalText = (scope: string) => pendingScopes.has(scope) || pendingAtRequest.has(scope);
+   const locallyChangedScopes = new Set([
+     ...pendingScopes,
++    ...pendingAtRequest,
+     ...[...queueRevisions.keys()].filter(queueChangedDuringRequest),
+   ]);
+   for (const scope of locallyChangedScopes) {
+     const local = drafts.get(scope) ?? EMPTY_DRAFT;
+     const server = merged.get(scope) ?? EMPTY_DRAFT;
+     const next: DraftRecord = {
+-      text: pendingScopes.has(scope) ? local.text : server.text,
++      text: hasLocalText(scope) ? local.text : server.text,
+       queuedMessage: queueChangedDuringRequest(scope) ? local.queuedMessage : server.queuedMessage,
+     };
+     if (isEmptyDraft(next)) {
+@@ -416,6 +460,7 @@ export function resetChatDrafts(): void {
+   }
+   try {
+     localStorage.removeItem(MIRROR_STORAGE_KEY);
++    localStorage.removeItem(PENDING_STORAGE_KEY);
+   } catch {
+     // The in-memory copy is already cleared, which is what readers use.
+   }
+@@ -426,4 +471,7 @@ export function resetChatDrafts(): void {
+ // input value is a `useState` initializer that runs before any effect.
+ if (typeof localStorage !== 'undefined') {
+   drafts = readMirror();
++  for (const scope of readPendingScopes()) {
++    pendingScopes.add(scope);
++  }
+ }

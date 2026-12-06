@@ -430,6 +430,24 @@ try {
     await jumpToLatest.click();
     await waitForPromptAtTop('$ponytail-audit');
     await page.setViewportSize(desktopViewport);
+    // A small scroll up from the end of an opened chat holds while a reply streams.
+    await page.goto(origin + '/session/' + sessions.codex);
+    const gapToEnd = () => pane.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
+    });
+    const paneBox = await pane.boundingBox();
+    await page.mouse.move(paneBox.x + paneBox.width - 8, paneBox.y + paneBox.height / 2);
+    await page.mouse.wheel(0, -20);
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >= 15;
+    });
+    streamCodexReply(Array.from({ length: 10 }, (_, index) => `Streamed while reading ${index + 1}.\n\n`).join(''));
+    await pane.getByText('Streamed while reading 10.', { exact: true }).waitFor();
+    await delay(300);
+    assert.ok(await gapToEnd() >= 15, 'The streamed reply pulled the view back to the end.');
     console.log('Sticky prompt handoff across four turns, chat information and export, sidebar, and Scheduled Prompt icon verified in Chromium.');
 
     await page.goto(origin + '/session/' + sessions.claude);
@@ -497,6 +515,12 @@ try {
     assert.equal(outbound.at(-1)?.sessionId, sessions.claude);
     assert.equal(await draft.innerText(), 'Keep this draft');
     await page.getByRole('button', { name: 'lite', pressed: true, exact: true }).waitFor();
+    // A reload right after typing, before the save debounce, keeps the draft.
+    await draft.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' now');
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('form .cm-content')?.innerText === 'Keep this draft now');
     await rm(claudeMode);
     await page.getByRole('button', { name: 'off', pressed: true, exact: true }).waitFor();
     console.log('Chat panel verified in Chromium for both providers, including task isolation and native command routing.');

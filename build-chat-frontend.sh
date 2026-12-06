@@ -14,7 +14,7 @@ for dir in . "${2:-dist}"; do
         exit 1
     fi
 done
-for patch in "$project_dir/chat-panel/"{composer,composer-markdown,task-transcript,conversation-scroll,chat-information-menu,project-wizard,appearance,devnow-branding,sidebar-plugin-polish,workspace,quick-settings,markdown,editor-dependencies,editor-highlighting}.patch; do
+for patch in "$project_dir/chat-panel/"{composer,composer-markdown,task-transcript,conversation-scroll,chat-information-menu,project-wizard,appearance,devnow-branding,sidebar-plugin-polish,workspace,quick-settings,markdown,editor-dependencies,editor-highlighting,drafts}.patch; do
     if ! git apply --reverse --check "$patch" 2>/dev/null; then
         git apply --check "$patch"
         git apply "$patch"
