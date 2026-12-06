@@ -11,6 +11,27 @@ const cache = new Map<UsageProvider, CacheEntry>();
 const TTL: Record<UsageProvider, number> = { claude: 300_000, codex: 60_000 };
 const ERROR_TTL = 30_000;
 
+const resetTime = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true,
+});
+
+export function formatUsageReset(resetsAt: string | null, now: number): string | null {
+    if (!resetsAt) return null;
+    const reset = Date.parse(resetsAt);
+    if (!Number.isFinite(reset)) return null;
+
+    const minutes = Math.max(0, Math.ceil((reset - now) / 60_000));
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor(minutes / 60) % 24;
+    const duration = days
+        ? [`${days}d`, hours && `${hours}h`].filter(Boolean).join(' ')
+        : [hours && `${hours}h`, minutes % 60 && `${minutes % 60}m`].filter(Boolean).join(' ');
+    const parts = resetTime.formatToParts(reset);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? '';
+    const localTime = `${part('weekday')} ${part('hour')}:${part('minute')}${part('dayPeriod').toLowerCase()}`;
+    return `${duration || 'now'}, ${localTime}`;
+}
+
 const windowData = (label: UsageWindow['label'], percent: unknown, resetsAt: unknown): UsageWindow | null => {
     if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0) return null;
     return { label, percent: Math.min(percent, 100), resetsAt: typeof resetsAt === 'string' && Number.isFinite(Date.parse(resetsAt)) ? resetsAt : null };

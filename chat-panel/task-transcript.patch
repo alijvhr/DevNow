@@ -1,0 +1,153 @@
+diff --git a/src/modules/chat/tools/SubagentPanel.tsx b/src/modules/chat/tools/SubagentPanel.tsx
+index 0df4cc7..1126fb8 100644
+--- a/src/modules/chat/tools/SubagentPanel.tsx
++++ b/src/modules/chat/tools/SubagentPanel.tsx
+@@ -12,4 +12,5 @@ type SubagentPanelProps = {
+   /** Raw tool input of the call that spawned the agent, used for the prompt. */
+   toolInput: unknown;
++  standalone?: boolean;
+   toolResult?: ToolResult | null;
+   subagent?: SubagentInfo;
+@@ -76,4 +77,5 @@ const STATUS_STYLES: Record<SubagentInfo['status'], string> = {
+ export const SubagentPanel = memo(({
+   toolInput,
++  standalone = false,
+   toolResult,
+   subagent,
+@@ -88,5 +90,5 @@ export const SubagentPanel = memo(({
+   const isExporting = useIsExportingTranscript();
+   const [isOpen, setIsOpen] = useState(false);
+-  const showTimeline = isOpen || isExporting;
++  const showTimeline = standalone || isOpen || isExporting;
+
+   const parsedInput = useMemo(() => parseToolInput(toolInput), [toolInput]);
+@@ -116,5 +118,5 @@ export const SubagentPanel = memo(({
+   return (
+     <div className="my-1 border-l-2 border-l-purple-500 py-0.5 pl-3 dark:border-l-purple-400">
+-      <button
++      {!standalone && <button
+         type="button"
+         aria-expanded={isOpen}
+@@ -159,5 +161,5 @@ export const SubagentPanel = memo(({
+           )}
+         </span>
+-      </button>
++      </button>}
+
+       {showTimeline && (
+@@ -170,5 +172,5 @@ export const SubagentPanel = memo(({
+             <div className="rounded border border-border/40 bg-muted/40 p-2 text-xs text-muted-foreground">
+               <div className="mb-1 text-[10px] uppercase tracking-wide text-muted-foreground/60">Task</div>
+-              <div className="line-clamp-6 whitespace-pre-wrap break-words">{prompt}</div>
++              <div className={cn("whitespace-pre-wrap break-words", !standalone && "line-clamp-6")}>{prompt}</div>
+             </div>
+           )}
+diff --git a/src/modules/chat/hooks/useChatMessages.ts b/src/modules/chat/hooks/useChatMessages.ts
+index 030e923..4e1bd3e 100644
+--- a/src/modules/chat/hooks/useChatMessages.ts
++++ b/src/modules/chat/hooks/useChatMessages.ts
+@@ -215,16 +215,16 @@ function foldTaskStatus(
+   // must not wipe the last one that named them.
+   const agents = msg.agents?.length ? msg.agents : previous?.agents;
+   liveTasksByToolUseId.set(toolUseId, {
+-    // A settled status is final. Short of one, `started` and `progress` mean
+-    // the task is running, while an `updated` patch that does not change the
+-    // status (an end time, say) leaves it where it was.
+-    status: settled ?? (msg.event === 'started' || msg.event === 'progress' ? 'running' : previous?.status ?? 'running'),
++    // Preserve a terminal status when a later progress update has no status.
++    status: settled ?? previous?.status ?? 'running',
+     taskId: msg.taskId ?? previous?.taskId,
+     taskType: msg.taskType ?? previous?.taskType,
+     workflowName: msg.workflowName ?? previous?.workflowName,
+     description: msg.description ?? previous?.description,
+     summary: msg.summary ?? previous?.summary,
+     usage: msg.usage ?? previous?.usage,
++    startedAt: previous?.startedAt ?? (msg.event === 'started' ? msg.timestamp : undefined),
++    endedAt: previous?.endedAt ?? (settled ? msg.timestamp : undefined),
+     ...(agents ? { agents } : {}),
+   });
+   lastTaskSourceByToolUseId.set(toolUseId, msg);
+@@ -352,6 +352,7 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
+     const subagentActivitySource = msg.kind === 'tool_use' && msg.toolId
+       ? lastSubagentSourceByParent.get(msg.toolId) ?? null
+       : null;
++    const taskStatus = msg.kind === 'tool_use' && msg.toolId ? liveTasksByToolUseId.get(msg.toolId) : undefined;
+     const taskStatusSource = msg.kind === 'tool_use' && msg.toolId
+       ? lastTaskSourceByToolUseId.get(msg.toolId) ?? null
+       : null;
+@@ -365,6 +366,8 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
+       cachedProjection?.toolResultSource === toolResultSource
+       && cachedProjection.subagentActivitySource === subagentActivitySource
+       && cachedProjection.taskStatusSource === taskStatusSource
++      && cachedProjection.messages[0]?.taskStatus?.startedAt === taskStatus?.startedAt
++      && cachedProjection.messages[0]?.taskStatus?.endedAt === taskStatus?.endedAt
+     ) {
+       converted.push(...cachedProjection.messages);
+       continue;
+@@ -463,6 +466,7 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
+               content: formatToolResultContent(tr.content),
+               isError: Boolean(tr.isError),
+               toolUseResult: tr.toolUseResult,
++              ...(msg.subagent && tr.timestamp ? { timestamp: tr.timestamp } : {}),
+             }
+           : null;
+
+@@ -490,7 +494,7 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
+           subagent: msg.subagent,
+           subagentActivity,
+           workflow: msg.workflow,
+-          taskStatus: msg.toolId ? liveTasksByToolUseId.get(msg.toolId) : undefined,
++          taskStatus,
+           memoryCitations: msg.memoryCitations,
+           ...sharedMetadata,
+         });
+diff --git a/src/modules/chat/tests/useChatMessages.test.ts b/src/modules/chat/tests/useChatMessages.test.ts
+index 9b311d9..87d2664 100644
+--- a/src/modules/chat/tests/useChatMessages.test.ts
++++ b/src/modules/chat/tests/useChatMessages.test.ts
+@@ -170,6 +170,8 @@ test('folds the live task events of a background launch onto the tool row that l
+     description: 'Audit the frontend',
+     summary: 'Verify 3/6',
+     usage: { totalTokens: 1_000, toolUses: 12, durationMs: 65_000 },
++    startedAt: started.timestamp,
++    endedAt: undefined,
+   });
+
+   // A newer event must rebuild the row's cached projection, or the card keeps
+@@ -195,10 +197,14 @@ test('folds the live task events of a background launch onto the tool row that l
+   });
+   const afterFinish = normalizedToChatMessages([workflowCall, started, progress, finished]);
+   assert.equal(afterFinish[0]?.taskStatus?.status, 'completed');
++  assert.equal(afterFinish[0]?.taskStatus?.endedAt, finished.timestamp);
+   assert.equal(afterFinish[0]?.taskStatus?.summary, 'Dynamic workflow "audit" completed');
+
+   // Unchanged events leave the row's identity alone, like any other source.
+   assert.strictEqual(normalizedToChatMessages([workflowCall, started, progress, finished])[0], afterFinish[0]);
++  const [afterLateProgress] = normalizedToChatMessages([workflowCall, started, finished, progress]);
++  assert.equal(afterLateProgress?.taskStatus?.status, 'completed');
++  assert.equal(afterLateProgress?.taskStatus?.endedAt, finished.timestamp);
+ });
+
+ test('keeps the last agent list a workflow\'s progress named through events that name none', () => {
+diff --git a/src/shared/types.ts b/src/shared/types.ts
+index 91c6248..dc57797 100644
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -622,7 +622,7 @@ export type NormalizedMessage = {
+   toolName?: string;
+   toolInput?: unknown;
+   toolId?: string;
+-  toolResult?: { content: string; isError: boolean; toolUseResult?: unknown } | null;
++  toolResult?: { content: string; isError: boolean; toolUseResult?: unknown; timestamp?: string } | null;
+   /** A `tool_result` row's structured output — a launch acknowledgement's task id and metadata, a search's file list. */
+   toolUseResult?: unknown;
+   isError?: boolean;
+@@ -704,6 +704,8 @@ export type WorkflowInfo = {
+  */
+ export type LiveTaskStatus = {
+   status: BackgroundTaskStatus;
++  startedAt?: string;
++  endedAt?: string;
+   /** The id the events name the task by, which is what stopping it addresses. */
+   taskId?: string;
+   taskType?: string;

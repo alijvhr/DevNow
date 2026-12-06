@@ -1,0 +1,298 @@
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index 5dd9c80..6aa1d59 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -1,6 +1,8 @@
+-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
++import React, { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
+ import { useTranslation } from 'react-i18next';
+-import { ArrowDownIcon } from 'lucide-react';
++import { LocateFixed } from 'lucide-react';
++
++import ChatInformationMenu from '@/modules/chat/composer/ChatInformationMenu';
+ 
+ import { useTasksSettings } from '@/modules/task-master';
+ import { usePaletteOpsRegister } from '@/modules/command-palette';
+@@ -35,6 +37,7 @@ import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
+ 
+ type ChatInterfaceProps = {
+   isActive: boolean;
++  informationViews?: ReactNode;
+   selectedProject: Project | null;
+   selectedSession: ProjectSession | null;
+   ws: WebSocket | null;
+@@ -59,6 +62,7 @@ type ChatInterfaceProps = {
+  */
+ function ChatInterface({
+   isActive,
++  informationViews,
+   selectedProject,
+   selectedSession,
+   ws,
+@@ -122,6 +126,7 @@ function ChatInterface({
+     setTokenBudget,
+     visibleMessageCount,
+     visibleMessages,
++    latestUserMessage,
+     loadEarlierMessages,
+     revealMessage,
+     loadAllMessages,
+@@ -133,7 +138,7 @@ function ChatInterface({
+     createDiff,
+     scrollContainerRef,
+     scrollToBottom,
+-    scrollToBottomAndReset,
++    jumpToLatestPrompt,
+     handleScroll,
+     requestLatestMessages,
+   } = useChatSessionState({
+@@ -550,6 +555,7 @@ function ChatInterface({
+               sessionMessagesCount={chatMessages.length}
+               visibleMessageCount={visibleMessageCount}
+               visibleMessages={visibleMessages}
++              latestUserMessage={latestUserMessage}
+               loadEarlierMessages={loadEarlierMessages}
+               revealMessage={revealMessage}
+               backgroundTasks={sessionActivity?.tasks}
+@@ -581,12 +587,12 @@ function ChatInterface({
+             <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
+               <button
+                 type="button"
+-                onClick={scrollToBottomAndReset}
+-                aria-label={t('input.scrollToBottom', { defaultValue: 'Scroll to bottom' })}
++                onClick={jumpToLatestPrompt}
++                aria-label={t('input.jumpToLatestPrompt', { defaultValue: 'Jump to latest prompt' })}
+                 className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-card text-muted-foreground shadow-sm transition-all duration-200 hover:bg-accent hover:text-foreground"
+-                title={t('input.scrollToBottom', { defaultValue: 'Scroll to bottom' })}
++                title={t('input.jumpToLatestPrompt', { defaultValue: 'Jump to latest prompt' })}
+               >
+-                <ArrowDownIcon className="h-4 w-4" aria-hidden />
++                <LocateFixed className="h-4 w-4" aria-hidden />
+               </button>
+             </div>
+           )}
+@@ -686,6 +692,9 @@ function ChatInterface({
+           isTextareaExpanded={isTextareaExpanded}
+           sendByCtrlEnter={sendByCtrlEnter}
+           supportsSideQuestions={supportsSideQuestions}
++          informationMenu={isActive && informationViews && (
++            <ChatInformationMenu>{informationViews}</ChatInformationMenu>
++          )}
+         />
+         </div>
+       </div>
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index 2513b5e..630db49 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -139,6 +139,7 @@ type ChatComposerProps = {
+   placeholder: string;
+   isTextareaExpanded: boolean;
+   sendByCtrlEnter?: boolean;
++  informationMenu?: ReactNode;
+ };
+ 
+ /**
+@@ -222,6 +223,7 @@ export default function ChatComposer({
+   placeholder,
+   isTextareaExpanded,
+   sendByCtrlEnter,
++  informationMenu,
+ }: ChatComposerProps) {
+   const { t } = useTranslation('chat');
+   const fileDropdownRef = useRef<HTMLDivElement | null>(null);
+@@ -540,6 +542,7 @@ export default function ChatComposer({
+               disabled={!input.trim()}
+               onSchedule={onScheduleMessage}
+             />
++            {informationMenu}
+ 
+             <ComposerModelMenu
+               effort={effort}
+diff --git a/src/modules/chat/composer/ChatInformationMenu.tsx b/src/modules/chat/composer/ChatInformationMenu.tsx
+new file mode 100644
+index 0000000..bab6d89
+--- /dev/null
++++ b/src/modules/chat/composer/ChatInformationMenu.tsx
+@@ -0,0 +1,59 @@
++import { useCallback, useEffect, useId, useState } from 'react';
++import type { ReactNode } from 'react';
++import { createPortal } from 'react-dom';
++import { useTranslation } from 'react-i18next';
++import { Info } from 'lucide-react';
++
++import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
++
++/** Opens the workspace's information views from the composer toolbar. */
++export default function ChatInformationMenu({ children }: { children: ReactNode }) {
++  const { t } = useTranslation('chat');
++  const id = useId();
++  // Keep the controls open while the user works in the panel.
++  const [open, setOpen] = useState(false);
++  const close = useCallback(() => setOpen(false), []);
++  const { triggerRef, menuRef, anchor, updateAnchor } = useComposerMenuAnchor(open, close, 240);
++  const label = t('input.chatInformation', { defaultValue: 'Chat information' });
++
++  useEffect(() => {
++    if (open) menuRef.current?.querySelector('button')?.focus({ preventScroll: true });
++  }, [open, menuRef]);
++
++  return (
++    <>
++      <button
++        ref={triggerRef}
++        type="button"
++        aria-expanded={open}
++        aria-controls={open ? id : undefined}
++        aria-label={label}
++        title={label}
++        onClick={() => {
++          updateAnchor();
++          setOpen(!open);
++        }}
++        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-expanded:text-foreground"
++      >
++        <Info aria-hidden="true" className="size-4" />
++      </button>
++      {createPortal(
++        <div
++          ref={menuRef}
++          id={id}
++          role="region"
++          aria-label={label}
++          data-escape-layer={open ? '' : undefined}
++          hidden={!open || !anchor}
++          className="fixed z-[100] rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
++          style={anchor ? { right: anchor.right, bottom: anchor.bottom, width: anchor.maxWidth } : undefined}
++        >
++          <div className="flex flex-col overflow-y-auto overscroll-contain p-1" style={anchor ? { maxHeight: anchor.maxHeight } : undefined}>
++            {open && children}
++          </div>
++        </div>,
++        document.body,
++      )}
++    </>
++  );
++}
+diff --git a/src/modules/project-workspace/WorkspaceMain.tsx b/src/modules/project-workspace/WorkspaceMain.tsx
+index df230bc..839f2c1 100644
+--- a/src/modules/project-workspace/WorkspaceMain.tsx
++++ b/src/modules/project-workspace/WorkspaceMain.tsx
+@@ -1,4 +1,4 @@
+-import React, { useCallback, useEffect, type Dispatch, type SetStateAction, useState } from 'react';
++import React, { useCallback, useEffect, useMemo, type Dispatch, type SetStateAction, useState } from 'react';
+ 
+ import { ChatInterface } from '@/modules/chat';
+ import { FileTree } from '@/modules/file-tree';
+@@ -13,6 +13,7 @@ import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+ import { useFileOpenResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
+ import { EditorSidebar, useEditorSidebar } from '@/modules/code-editor';
+ import WorkspaceHeader from '@/modules/project-workspace/WorkspaceHeader';
++import { WorkspaceInformationLinks } from '@/modules/project-workspace/WorkspaceTabs';
+ import WorkspaceStateView from '@/modules/project-workspace/WorkspaceStateView';
+ import WorkspaceErrorBoundary from '@/modules/project-workspace/WorkspaceErrorBoundary';
+ 
+@@ -129,6 +130,11 @@ function WorkspaceMain({
+     setRevealDirectory({ path: directoryPath });
+   }, [setActiveTab]);
+ 
++  const informationViews = useMemo(
++    () => <WorkspaceInformationLinks onSelect={setActiveTab} />,
++    [setActiveTab],
++  );
++
+   // Stable arguments keep usePaletteOpsRegister's effect from tearing down and
+   // rewriting the whole palette registry on every render.
+   usePaletteOpsRegister({ openFile, openFileInEditor, openDirectory });
+@@ -161,6 +167,7 @@ function WorkspaceMain({
+             <WorkspaceErrorBoundary showDetails>
+               <ChatInterface
+                 isActive={activeTab === 'chat'}
++                informationViews={informationViews}
+                 selectedProject={selectedProject}
+                 selectedSession={selectedSession}
+                 ws={ws}
+diff --git a/src/modules/project-workspace/WorkspaceTabs.tsx b/src/modules/project-workspace/WorkspaceTabs.tsx
+index 6e4c290..4996ba7 100644
+--- a/src/modules/project-workspace/WorkspaceTabs.tsx
++++ b/src/modules/project-workspace/WorkspaceTabs.tsx
+@@ -3,9 +3,9 @@ import { Fragment } from 'react';
+ import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+-import { Tooltip, PillBar, Pill } from '@/shared/ui';
++import { Button, Tooltip, PillBar, Pill } from '@/shared/ui';
+ import type { AppTab } from '@/shared/types';
+-import { usePlugins,PluginIcon } from '@/modules/plugins';
++import { PluginIcon, usePlugins } from '@/modules/plugins';
+ 
+ type WorkspaceTabsProps = {
+   activeTab: AppTab;
+@@ -52,6 +52,41 @@ const TASKS_TAB: BuiltInTab = {
+   icon: ClipboardCheck,
+ };
+ 
++const INFORMATION_PLUGINS = new Set([
++  'agent-monitor',
++  'claude-usage',
++  'codex-usage',
++  'glm-usage',
++  'project-stats',
++  'token-cost-calculator',
++]);
++
++/** Used by WorkspaceMain to open enabled information dashboards from the chat composer. */
++export function WorkspaceInformationLinks({ onSelect }: { onSelect: (tab: AppTab) => void }) {
++  const { plugins } = usePlugins();
++  return (
++    <div className="grid gap-1">
++      {plugins.filter((plugin) => plugin.enabled && INFORMATION_PLUGINS.has(plugin.name)).map((plugin) => (
++        <Button
++          key={plugin.name}
++          type="button"
++          size="sm"
++          variant="ghost"
++          onClick={() => onSelect(`plugin:${plugin.name}`)}
++          className="justify-start gap-2"
++        >
++          <PluginIcon
++            pluginName={plugin.name}
++            iconFile={plugin.icon}
++            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
++          />
++          {plugin.displayName}
++        </Button>
++      ))}
++    </div>
++  );
++}
++
+ /** Rendered by WorkspaceHeader to show the built-in workspace tabs plus any enabled plugin tabs. */
+ export default function WorkspaceTabs({
+   activeTab,
+@@ -69,7 +104,7 @@ export default function WorkspaceTabs({
+   ];
+ 
+   const pluginTabs: PluginTab[] = plugins
+-    .filter((p) => p.enabled)
++    .filter((p) => p.enabled && !INFORMATION_PLUGINS.has(p.name))
+     .map((p) => ({
+       kind: 'plugin',
+       id: `plugin:${p.name}` as AppTab,
+@@ -79,6 +114,7 @@ export default function WorkspaceTabs({
+     }));
+ 
+   const tabs: TabDefinition[] = [...builtInTabs, ...pluginTabs];
++  const activeTabVisible = tabs.some((tab) => tab.id === activeTab);
+ 
+   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+     const tabList = event.currentTarget.closest('[role="tablist"]');
+@@ -119,7 +155,7 @@ export default function WorkspaceTabs({
+                 role="tab"
+                 aria-label={displayLabel}
+                 aria-selected={isActive}
+-                tabIndex={isActive ? 0 : -1}
++                tabIndex={isActive || (!activeTabVisible && tab.id === 'chat') ? 0 : -1}
+                 isActive={isActive}
+                 onClick={() => setActiveTab(tab.id)}
+                 onKeyDown={handleTabKeyDown}

@@ -1,5 +1,5 @@
 diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
-index 7e04bf1..52b5211 100644
+index 7e04bf1..5dd9c80 100644
 --- a/src/modules/chat/ChatInterface.tsx
 +++ b/src/modules/chat/ChatInterface.tsx
 @@ -30,6 +30,7 @@ import {
@@ -18,7 +18,7 @@ index 7e04bf1..52b5211 100644
      handleSendMenuChoice,
      backgroundSendPrompt,
      resolveBackgroundSendPrompt,
-@@ -590,6 +592,21 @@ function ChatInterface({
+@@ -590,6 +592,22 @@ function ChatInterface({
            )}
  
            <ChatComposer
@@ -29,6 +29,7 @@ index 7e04bf1..52b5211 100644
 +              sessionId={selectedSession?.id || currentSessionId}
 +              messages={isLoadingSessionMessages ? [] : chatMessages}
 +              liveTasks={sessionActivity?.tasks}
++              activeTurnStartedAt={isProcessing ? sessionActivity?.startedAt ?? null : null}
 +              historyIncomplete={hasMoreMessages}
 +              loadFullTranscript={loadFullTranscript}
 +              commandsDisabled={isProcessing || Boolean(sessionActivity?.background) || Boolean(editingAnchorId)

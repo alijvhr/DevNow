@@ -1,0 +1,529 @@
+diff --git a/src/modules/chat/hooks/useChatSessionState.ts b/src/modules/chat/hooks/useChatSessionState.ts
+index 5e56816..43e43a5 100644
+--- a/src/modules/chat/hooks/useChatSessionState.ts
++++ b/src/modules/chat/hooks/useChatSessionState.ts
+@@ -120,7 +120,8 @@ type ScrollRestoreState = {
+ function captureScrollRestoreState(container: HTMLDivElement): ScrollRestoreState {
+   const containerBounds = container.getBoundingClientRect();
+   const anchor = Array.from(container.querySelectorAll<HTMLElement>('.chat-message'))
+-    .find((element) => element.getBoundingClientRect().bottom >= containerBounds.top)
++    .find((element) => !element.closest('[data-chat-turn-prompt]')
++      && element.getBoundingClientRect().bottom >= containerBounds.top)
+     ?? null;
+ 
+   return {
+@@ -459,26 +460,42 @@ export function useChatSessionState({
+     isUserScrolledUpRef.current = isUserScrolledUp;
+   }, [isUserScrolledUp]);
+ 
+-  const scrollToBottom = useCallback(() => {
++  const positionLatestPrompt = useCallback((align = true) => {
+     const container = scrollContainerRef.current;
+     if (!container) return;
+-    container.scrollTop = container.scrollHeight;
++    const row = container.querySelector<HTMLElement>('[data-latest-user-anchor]');
++    const spacer = container.querySelector<HTMLElement>('[data-latest-user-spacer]');
++    if (!row || !spacer) {
++      if (spacer) spacer.style.height = '';
++      if (align) container.scrollTop = container.scrollHeight;
++      return;
++    }
++    // Leave enough room below a short answer to align the latest prompt with
++    // the top of the viewport. Recompute as streamed content grows.
++    const remaining = spacer.getBoundingClientRect().top - row.getBoundingClientRect().top;
++    const height = `${Math.max(0, container.clientHeight - remaining)}px`;
++    if (spacer.style.height !== height) spacer.style.height = height;
++    if (align) {
++      container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top;
++    }
+   }, []);
+ 
+-  const scrollToBottomAndReset = useCallback(() => {
+-    scrollToBottom();
++  const jumpToLatestPrompt = useCallback(() => {
++    positionLatestPrompt();
+     if (allMessagesLoaded) {
+       setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES);
+       setAllMessagesLoaded(false);
+       allMessagesLoadedRef.current = false;
+     }
+-  }, [allMessagesLoaded, scrollToBottom]);
++  }, [allMessagesLoaded, positionLatestPrompt]);
+ 
+-  const isNearBottom = useCallback(() => {
++  const isNearLatestPrompt = useCallback(() => {
+     const container = scrollContainerRef.current;
+     if (!container) return false;
+     const { scrollTop, scrollHeight, clientHeight } = container;
+-    return scrollHeight - scrollTop - clientHeight < 50;
++    const row = container.querySelector<HTMLElement>('[data-latest-user-anchor]');
++    if (!row) return scrollHeight - scrollTop - clientHeight < 50;
++    return Math.abs(row.getBoundingClientRect().top - container.getBoundingClientRect().top) <= 2;
+   }, []);
+ 
+   const loadOlderMessages = useCallback(
+@@ -546,8 +563,9 @@ export function useChatSessionState({
+     const container = scrollContainerRef.current;
+     if (!container) return;
+ 
+-    const nearBottom = isNearBottom();
+-    setIsUserScrolledUp(!nearBottom);
++    const scrolledAway = !isNearLatestPrompt();
++    isUserScrolledUpRef.current = scrolledAway;
++    setIsUserScrolledUp(scrolledAway);
+     scrollPositionRef.current = {
+       height: container.scrollHeight,
+       top: container.scrollTop,
+@@ -580,7 +598,7 @@ export function useChatSessionState({
+       const didLoad = await loadOlderMessages(container);
+       if (didLoad) topLoadLockRef.current = true;
+     }
+-  }, [hasMoreMessages, isActive, isNearBottom, loadOlderMessages]);
++  }, [hasMoreMessages, isActive, isNearLatestPrompt, loadOlderMessages]);
+ 
+   const wasChatActiveRef = useRef(isActive);
+   useLayoutEffect(() => {
+@@ -605,11 +623,13 @@ export function useChatSessionState({
+     }
+ 
+     if (becameActive) {
+-      container.scrollTop = isUserScrolledUp
+-        ? scrollPositionRef.current.top
+-        : container.scrollHeight;
++      if (isUserScrolledUp) {
++        container.scrollTop = scrollPositionRef.current.top;
++      } else {
++        positionLatestPrompt();
++      }
+     }
+-  }, [chatMessages.length, isActive, isUserScrolledUp]);
++  }, [chatMessages.length, isActive, isUserScrolledUp, positionLatestPrompt]);
+ 
+   // Reset scroll/pagination state on session change
+   useEffect(() => {
+@@ -638,16 +658,8 @@ export function useChatSessionState({
+     setIsUserScrolledUp(false);
+   }, [selectedProject?.projectId, selectedSession?.id]);
+ 
+-  // Initial scroll to bottom — robust to lazy content reflow.
+-  // The previous implementation fired one scrollToBottom() at +200ms and
+-  // cleared the pending flag. When markdown blocks, code highlighting, or
+-  // images finished rendering after that window, scrollHeight grew but
+-  // nothing re-anchored the viewport, leaving the chat tab visually
+-  // "scrolled way up" with the latest assistant message off-screen.
+-  //
+-  // This version re-scrolls every animation frame while scrollHeight is
+-  // still growing, capped at ~1s (60 frames) or 3 consecutive stable
+-  // frames. Cancels cleanly on session change via the pending flag.
++  // Keep the latest prompt aligned while lazy rows settle during the first
++  // render, up to 60 frames or three consecutive stable frames.
+   useEffect(() => {
+     if (!isActive) return;
+     if (!pendingInitialScrollRef.current || !scrollContainerRef.current || isLoadingSessionMessages) return;
+@@ -662,7 +674,7 @@ export function useChatSessionState({
+ 
+     const tick = () => {
+       if (!pendingInitialScrollRef.current || !scrollContainerRef.current) return;
+-      container.scrollTop = container.scrollHeight;
++      positionLatestPrompt();
+       if (container.scrollHeight === lastHeight) {
+         stableCount++;
+       } else {
+@@ -680,7 +692,7 @@ export function useChatSessionState({
+     return () => {
+       if (rafId) cancelAnimationFrame(rafId);
+     };
+-  }, [chatMessages.length, isActive, isLoadingSessionMessages, scrollToBottom]);
++  }, [chatMessages.length, isActive, isLoadingSessionMessages, positionLatestPrompt]);
+ 
+   // Session replay/subscription remains active regardless of which main tab is
+   // visible. Only persisted-history HTTP traffic is visibility-gated below.
+@@ -780,14 +792,23 @@ export function useChatSessionState({
+ 
+     // Fetch from server → store updates → chatMessages re-derives automatically
+     setIsLoadingSessionMessages(true);
++    const canRequest = () => isActiveRef.current && activeSessionIdRef.current === selectedSessionId;
+     sessionStore.fetchFromServer(selectedSessionId, {
+       limit: SESSION_MESSAGES_PAGE_SIZE,
+       offset: 0,
+-      canRequest: () => (
+-        isActiveRef.current
+-        && activeSessionIdRef.current === selectedSessionId
+-      ),
+-    }).then(slot => {
++      canRequest,
++    }).then(async (slot) => {
++      // A long reply can fill the newest page on its own. Fetch only as
++      // far back as the page containing the latest user prompt.
++      while (canRequest() && slot?.hasMore && !slot.merged.some((message) => message.role === 'user')) {
++        const offset = slot.offset;
++        ({ slot } = await sessionStore.fetchMore(selectedSessionId, {
++          limit: SESSION_MESSAGES_PAGE_SIZE,
++          canRequest,
++        }));
++        if (slot.offset <= offset) break;
++      }
++      if (!canRequest()) return;
+       if (slot) {
+         setHasMoreMessages(slot.hasMore);
+         setTotalMessages(slot.total);
+@@ -798,7 +819,7 @@ export function useChatSessionState({
+       }
+       setIsLoadingSessionMessages(false);
+     }).catch(() => {
+-      setIsLoadingSessionMessages(false);
++      if (canRequest()) setIsLoadingSessionMessages(false);
+     });
+   }, [
+     isActive,
+@@ -832,13 +853,13 @@ export function useChatSessionState({
+       try {
+         // Skip store refresh during active streaming
+         if (!isProcessing) {
+-          const shouldStickToBottom = isActiveRef.current && isNearBottom();
++          const shouldStickToBottom = isActiveRef.current && isNearLatestPrompt();
+           await requestLatestMessages(selectedSession.id);
+ 
+           if (shouldStickToBottom) {
+             setTimeout(() => {
+               if (!isUserScrolledUpRef.current) {
+-                scrollToBottom();
++                positionLatestPrompt();
+               }
+             }, 200);
+           }
+@@ -852,7 +873,7 @@ export function useChatSessionState({
+   }, [
+     externalMessageUpdate,
+     requestLatestMessages,
+-    scrollToBottom,
++    positionLatestPrompt,
+     selectedProject,
+     selectedSession,
+     isProcessing,
+@@ -947,9 +968,13 @@ export function useChatSessionState({
+         );
+ 
+         if (targetElement) {
+-          targetElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+-          targetElement.classList.add('search-highlight-flash');
+-          setTimeout(() => targetElement.classList.remove('search-highlight-flash'), 4000);
++          const isTurn = targetElement.hasAttribute('data-chat-turn');
++          targetElement.scrollIntoView({ block: isTurn ? 'start' : 'center', behavior: 'smooth' });
++          const highlight = isTurn
++            ? targetElement.querySelector('[data-chat-turn-prompt]') ?? targetElement
++            : targetElement;
++          highlight.classList.add('search-highlight-flash');
++          setTimeout(() => highlight.classList.remove('search-highlight-flash'), 4000);
+           searchScrollTimerRef.current = null;
+           searchScrollActiveRef.current = false;
+           return;
+@@ -1000,10 +1025,45 @@ export function useChatSessionState({
+     fetchInitialTokenUsage();
+   }, [selectedSession?.id]);
+ 
++  const latestUserMessageIndex = useMemo(() => {
++    for (let index = chatMessages.length - 1; index >= 0; index--) {
++      if (chatMessages[index].type === 'user' && !chatMessages[index].sideQuestion) return index;
++    }
++    return -1;
++  }, [chatMessages]);
++
+   const visibleMessages = useMemo(() => {
+-    if (chatMessages.length <= visibleMessageCount) return chatMessages;
+-    return chatMessages.slice(-visibleMessageCount);
+-  }, [chatMessages, visibleMessageCount]);
++    const tail = Math.max(0, chatMessages.length - visibleMessageCount);
++    let start = latestUserMessageIndex < 0 ? tail : Math.min(tail, latestUserMessageIndex);
++    if (start === 0) return chatMessages;
++    // If a window boundary falls inside a loaded turn, keep its prompt too.
++    for (let index = start; index >= 0; index--) {
++      const message = chatMessages[index];
++      if (message.type === 'user' && !message.sideQuestion) {
++        start = index;
++        break;
++      }
++    }
++    return start === 0 ? chatMessages : chatMessages.slice(start);
++  }, [chatMessages, latestUserMessageIndex, visibleMessageCount]);
++
++  const hasMessages = chatMessages.length > 0;
++  useEffect(() => {
++    const pane = scrollContainerRef.current;
++    const content = pane?.firstElementChild;
++    if (!isActive || !hasMessages || !pane || !content) return;
++
++    // Streaming text, images, and viewport changes can resize the turn
++    // without adding a message. Recompute the space below a short reply.
++    const observer = new ResizeObserver(() => {
++      if (isLoadingMoreRef.current || pendingScrollRestoreRef.current || pendingInitialScrollRef.current) return;
++      const align = !isUserScrolledUpRef.current && !searchScrollActiveRef.current;
++      positionLatestPrompt(align);
++    });
++    observer.observe(pane);
++    observer.observe(content);
++    return () => observer.disconnect();
++  }, [hasMessages, isActive, positionLatestPrompt]);
+ 
+   useEffect(() => {
+     if (!isActive) return;
+@@ -1018,14 +1078,14 @@ export function useChatSessionState({
+     if (isLoadingMoreRef.current || isLoadingMoreMessages || pendingScrollRestoreRef.current) return;
+     if (searchScrollActiveRef.current) return;
+ 
+-    if (!isUserScrolledUp) {
+-      setTimeout(() => {
+-        if (!isUserScrolledUpRef.current) {
+-          scrollToBottom();
+-        }
+-      }, 50);
+-    }
+-  }, [chatMessages.length, isActive, isLoadingMoreMessages, isUserScrolledUp, scrollToBottom]);
++    if (isUserScrolledUp) return;
++    const timer = setTimeout(() => {
++      if (!isUserScrolledUpRef.current && !searchScrollActiveRef.current) {
++        positionLatestPrompt();
++      }
++    }, 50);
++    return () => clearTimeout(timer);
++  }, [chatMessages.length, isActive, isLoadingMoreMessages, isUserScrolledUp, positionLatestPrompt]);
+ 
+   useEffect(() => {
+     const container = scrollContainerRef.current;
+@@ -1179,6 +1239,7 @@ export function useChatSessionState({
+     setTokenBudget,
+     visibleMessageCount,
+     visibleMessages,
++    latestUserMessage: chatMessages[latestUserMessageIndex] ?? null,
+     loadEarlierMessages,
+     revealMessage,
+     loadAllMessages,
+@@ -1189,8 +1250,8 @@ export function useChatSessionState({
+     showLoadAllOverlay,
+     createDiff,
+     scrollContainerRef,
+-    scrollToBottom,
+-    scrollToBottomAndReset,
++    scrollToBottom: positionLatestPrompt,
++    jumpToLatestPrompt,
+     handleScroll,
+     requestLatestMessages,
+   };
+diff --git a/src/modules/chat/transcript/ChatMessagesPane.tsx b/src/modules/chat/transcript/ChatMessagesPane.tsx
+index 164bc97..58efbff 100644
+--- a/src/modules/chat/transcript/ChatMessagesPane.tsx
++++ b/src/modules/chat/transcript/ChatMessagesPane.tsx
+@@ -1,6 +1,6 @@
+ import { useTranslation } from 'react-i18next';
+-import { memo, useCallback, useMemo } from 'react';
+-import type { Dispatch, RefObject, SetStateAction } from 'react';
++import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
++import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react';
+ 
+ import type { BackgroundTaskSummary,
+   ChatMessage,
+@@ -27,6 +27,75 @@ import { BackgroundTasksStrip } from '@/modules/chat/transcript/BackgroundTasksS
+  */
+ const INITIAL_MOUNTED_TAIL_ROWS = 30;
+ 
++type TranscriptTurn = {
++  prompt: ChatMessage | null;
++  rows: ReactNode[];
++};
++
++// Pinned prompts clamp their text to seven lines instead of scrolling.
++// Expanding unpins the prompt so a tall one reads in normal flow.
++function PinnedPrompt({ label, children }: { label: string; children: ReactNode }) {
++  const { t } = useTranslation('chat');
++  const ref = useRef<HTMLElement>(null);
++  const [expanded, setExpanded] = useState(false);
++  const [overflows, setOverflows] = useState(false);
++
++  useLayoutEffect(() => {
++    const aside = ref.current;
++    if (!aside || expanded) return;
++    // Lazy rows swap their text in and out without re-rendering this wrapper.
++    const measure = () => {
++      const text = aside.querySelector<HTMLElement>('.prose');
++      if (text) setOverflows(text.scrollHeight > text.clientHeight + 1);
++    };
++    measure();
++    const resize = new ResizeObserver(measure);
++    resize.observe(aside);
++    const mutation = new MutationObserver(measure);
++    mutation.observe(aside, { childList: true, subtree: true, characterData: true });
++    return () => {
++      resize.disconnect();
++      mutation.disconnect();
++    };
++  }, [expanded]);
++
++  const scrollToTurn = () => ref.current?.closest('[data-chat-turn]')
++    ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
++
++  return (
++    <aside
++      ref={ref}
++      aria-label={label}
++      data-chat-turn-prompt
++      data-expanded={expanded || undefined}
++      onClick={(event) => {
++        if ((event.target as Element).closest('button, a') || window.getSelection()?.toString()) return;
++        scrollToTurn();
++      }}
++      className={`${expanded ? '' : 'sticky top-0 [&_.prose]:max-h-[calc(7lh)] [&_.prose]:overflow-hidden'} z-10 cursor-pointer border-b border-border bg-background py-2`}
++    >
++      {children}
++      {(overflows || expanded) && (
++        <div className="flex justify-end px-3 sm:px-0">
++          <button
++            type="button"
++            aria-expanded={expanded}
++            onClick={() => {
++              setExpanded(!expanded);
++              requestAnimationFrame(scrollToTurn);
++            }}
++            className="rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
++          >
++            {expanded
++              ? t('session.messages.showLess', { defaultValue: 'Show less' })
++              : t('session.messages.showMore', { defaultValue: 'Show more' })}
++          </button>
++        </div>
++      )}
++    </aside>
++  );
++}
++
+ type ChatMessagesPaneProps = {
+   scrollContainerRef: RefObject<HTMLDivElement>;
+   onWheel: () => void;
+@@ -57,6 +126,7 @@ type ChatMessagesPaneProps = {
+   sessionMessagesCount: number;
+   visibleMessageCount: number;
+   visibleMessages: ChatMessage[];
++  latestUserMessage?: ChatMessage | null;
+   loadEarlierMessages: () => void;
+   revealMessage: (message: ChatMessage) => void;
+   /** The session's running background tasks from the activity map, for the strip to list ones whose rows are not loaded. */
+@@ -126,6 +196,7 @@ function ChatMessagesPane({
+   sessionMessagesCount,
+   visibleMessageCount,
+   visibleMessages,
++  latestUserMessage,
+   loadEarlierMessages,
+   revealMessage,
+   backgroundTasks,
+@@ -190,7 +261,7 @@ function ChatMessagesPane({
+       ref={scrollContainerRef}
+       onWheel={onWheel}
+       onTouchMove={onTouchMove}
+-      className={`chat-messages-pane relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pt-3 sm:pt-4 ${
++      className={`chat-messages-pane relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${
+         hasActivityIndicator ? 'pb-12 sm:pb-14' : 'pb-3 sm:pb-4'
+       }`}
+     >
+@@ -219,7 +290,7 @@ function ChatMessagesPane({
+           </div>
+         </div>
+       )}
+-      <div className="mx-auto w-full chat-content-width space-y-3 px-2 sm:space-y-4 sm:px-4">
++      <div className="mx-auto w-full chat-content-width space-y-3 px-2 pt-3 sm:space-y-4 sm:px-4 sm:pt-4">
+       {(isLoadingSessionMessages || isProcessing) && chatMessages.length === 0 ? (
+         <div className="mt-8 text-center text-gray-500 dark:text-gray-400">
+           <div className="flex items-center justify-center space-x-2">
+@@ -294,10 +365,12 @@ function ChatMessagesPane({
+           )}
+ 
+           {(() => {
++            const turns: TranscriptTurn[] = [];
++            let turn: TranscriptTurn = { prompt: null, rows: [] };
+             let prevMessage: ChatMessage | null = null;
+             const rowCount = groupedVisibleMessages.length;
+ 
+-            return groupedVisibleMessages.map((item, index) => {
++            groupedVisibleMessages.forEach((item, index) => {
+               // Rows near the tail mount their content on first commit so the
+               // initial scroll-to-bottom measures real heights; older rows
+               // start as placeholders and mount when scrolled toward.
+@@ -307,7 +380,7 @@ function ChatMessagesPane({
+                 const groupPrevMessage = prevMessage;
+                 prevMessage = item.messages[item.messages.length - 1] || prevMessage;
+ 
+-                return (
++                turn.rows.push(
+                   <LazyMessageRow
+                     key={`tool-group-${getMessageKey(item.messages[0])}`}
+                     lazyRows={lazyRows}
+@@ -329,19 +402,25 @@ function ChatMessagesPane({
+                     />
+                   </LazyMessageRow>
+                 );
++                return;
+               }
+ 
+               const messagePrevMessage = prevMessage;
+               prevMessage = item;
+ 
+-              return (
++              const isPrompt = item.type === 'user' && !item.sideQuestion;
++              if (isPrompt) {
++                if (turn.rows.length) turns.push(turn);
++                turn = { prompt: item, rows: [] };
++              }
++
++              const messageRow = (
+                 <LazyMessageRow
+                   key={getMessageKey(item)}
+                   lazyRows={lazyRows}
+-                  timestamp={item.timestamp}
+-                  initiallyNearViewport={initiallyNearViewport}
+-                  // A side question's answer is the bottom half of the aside
+-                  // its question row starts, so the list's gap goes.
++                  timestamp={isPrompt ? undefined : item.timestamp}
++                  initiallyNearViewport={initiallyNearViewport || item === latestUserMessage}
++                  // Keep the side question and its answer joined.
+                   className={item.sideQuestion && item.type === 'assistant' ? '!mt-0' : undefined}
+                 >
+                   <MessageComponent
+@@ -360,7 +439,40 @@ function ChatMessagesPane({
+                   />
+                 </LazyMessageRow>
+               );
++
++              turn.rows.push(isPrompt ? (
++                <PinnedPrompt
++                  key={getMessageKey(item)}
++                  label={t('session.messages.userPrompt', { defaultValue: 'User prompt' })}
++                >
++                  {messageRow}
++                </PinnedPrompt>
++              ) : messageRow);
+             });
++
++            if (turn.rows.length) turns.push(turn);
++
++            // A sticky prompt is constrained by its turn, so prompts hand off
++            // as the scroller crosses the normal-flow start of each turn.
++            return (
++              <div>
++                {turns.map(({ prompt, rows }) => {
++                  const isLatest = prompt !== null && prompt === latestUserMessage;
++                  return (
++                    <div
++                      key={prompt ? getMessageKey(prompt) : 'before-first-prompt'}
++                      data-message-timestamp={prompt?.timestamp || undefined}
++                      data-latest-user-anchor={isLatest || undefined}
++                      data-chat-turn
++                      className="flow-root space-y-3 pb-3 sm:space-y-4"
++                    >
++                      {rows}
++                      {isLatest && <div data-latest-user-spacer aria-hidden="true" className="!mt-0" />}
++                    </div>
++                  );
++                })}
++              </div>
++            );
+           })()}
+         </>
+       )}
