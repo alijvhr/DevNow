@@ -39,6 +39,9 @@ async function compile(source, destination) {
 await mkdir(runtime, { recursive: true });
 await Promise.all(['dist-server', 'package.json', 'LICENSE', 'public'].map((entry) =>
   cp(path.join(upstream, entry), path.join(runtime, entry), { recursive: true })));
+const apiDocsPath = path.join(runtime, 'public', 'api-docs.html');
+const apiDocs = await readFile(apiDocsPath, 'utf8');
+await writeFile(apiDocsPath, apiDocs.replaceAll('CloudCLI', 'DevNow'));
 await Promise.all(['node_modules', 'dist'].map(async (entry) => {
   try {
     await symlink(path.join(upstream, entry), path.join(runtime, entry), 'dir');
