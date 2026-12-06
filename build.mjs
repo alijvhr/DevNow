@@ -66,6 +66,7 @@ const sourceFiles = [
   'modules/plugins/plugin-process.service.ts',
   'modules/providers/list/codex/codex-app-server.client.ts',
   'modules/providers/services/provider-capabilities.service.ts',
+  'modules/providers/services/sessions.service.ts',
   'shared/types.ts',
   'shared/utils.ts',
 ];
@@ -83,6 +84,7 @@ try {
     path.join(root, 'patches', 'lazy-file-tree.patch'),
     path.join(root, 'patches', 'ponytail-environment.patch'),
     path.join(root, 'patches', 'codex-app-server-steering.patch'),
+    path.join(root, 'patches', 'background-follow-up.patch'),
   ], { cwd: sourceDir, stdio: 'inherit' });
   await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>
     compile(path.join(sourceDir, 'server', source), source.replace(/\.ts$/, '.js'))));
