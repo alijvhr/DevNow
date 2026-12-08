@@ -1,0 +1,356 @@
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index 630db49..b96c3d3 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -613,7 +613,7 @@ export default function ChatComposer({
+                         : !hasAnyInput
+                 }
+                 aria-label={submitAriaLabel}
+-                title={submitAriaLabel}
++                title={submitHint}
+                 className="h-10 w-10 sm:h-10 sm:w-10"
+               >
+                 {isTranscribing ? (
+@@ -623,13 +623,6 @@ export default function ChatComposer({
+             )}
+           </div>
+ 
+-          <div
+-            className={`order-last hidden basis-full px-2 text-center text-xs leading-4 text-muted-foreground/50 transition-opacity duration-200 lg:block ${
+-              input.trim() && !canQueueDraft ? 'opacity-0' : 'opacity-100'
+-            }`}
+-          >
+-            {submitHint}
+-          </div>
+         </PromptInputFooter>
+       </PromptInput>
+       </div>}
+diff --git a/src/modules/chat/composer/TokenUsageSummary.tsx b/src/modules/chat/composer/TokenUsageSummary.tsx
+index c85e5a0..4eb4d9d 100644
+--- a/src/modules/chat/composer/TokenUsageSummary.tsx
++++ b/src/modules/chat/composer/TokenUsageSummary.tsx
+@@ -59,7 +59,7 @@ function TokenUsageSummary({ usage, onClick }: TokenUsageSummaryProps) {
+         <ActivityIcon className="h-3.5 w-3.5" />
+       </span>
+       <span className="font-medium text-foreground">{formatTokenCount(usedTokens)}</span>
+-      <span className="hidden text-muted-foreground/70 sm:inline">
++      <span className="sr-only">
+         {t('chat:misc.tokensLabel', { count: usedTokens })}
+       </span>
+     </button>
+diff --git a/src/modules/chat/context/PromptClampContext.ts b/src/modules/chat/context/PromptClampContext.ts
+new file mode 100644
+index 0000000..d16dd82
+--- /dev/null
++++ b/src/modules/chat/context/PromptClampContext.ts
+@@ -0,0 +1,5 @@
++import { createContext } from 'react';
++import type { ReactNode } from 'react';
++
++/** The pinned prompt's Show more/less toggle, drawn inside the prompt bubble's footer. */
++export const PromptClampContext = createContext<ReactNode>(null);
+diff --git a/src/modules/chat/hooks/useChatSessionState.ts b/src/modules/chat/hooks/useChatSessionState.ts
+index 5fdcd95..8bd8b3d 100644
+--- a/src/modules/chat/hooks/useChatSessionState.ts
++++ b/src/modules/chat/hooks/useChatSessionState.ts
+@@ -14,6 +14,7 @@ import { readSelectedProvider } from '@/shared/selectedProvider';
+ import type { SearchTarget } from '@/modules/chat/utils/searchTargetLocator';
+ import { sideQuestionStore, useSideQuestions } from '@/modules/chat/hooks/useSideQuestions';
+ import { mergeSideQuestions } from '@/modules/chat/utils/sideQuestions';
++import { getIntrinsicMessageKey } from '@/modules/chat/utils/messageKeys';
+ 
+ const INITIAL_VISIBLE_MESSAGES = 100;
+ 
+@@ -259,9 +260,10 @@ export function useChatSessionState({
+   };
+   const messagesOffsetRef = useRef(0);
+   const scrollPositionRef = useRef({ height: 0, top: 0 });
+-  // When the user last scrolled up by hand, and whether that left the end: an
+-  // upward move inside the 50px follow zone must not snap back on the next resize.
+-  const userScrollAtRef = useRef(0);
++  // When the user last scrolled down by hand, and whether a hand scroll took the view off the
++  // followed position. Set on the input event itself, before the scroll event,
++  // so a resize from streamed output cannot snap back a scroll still in motion.
++  const userScrollAtRef = useRef(-Infinity);
+   const userLeftEndRef = useRef(false);
+   const loadAllFinishedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+   const loadAllOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+@@ -474,9 +476,15 @@ export function useChatSessionState({
+   // can re-read it at fire time. An effect rather than assignments next to each
+   // `setIsUserScrolledUp` call, because the setter is also returned from this
+   // hook and driven from the composer.
++  const hasTranscript = chatMessages.length > 0;
+   useEffect(() => {
+     isUserScrolledUpRef.current = isUserScrolledUp;
+-  }, [isUserScrolledUp]);
++    // While this hook follows the end or pins the latest prompt, browser scroll
++    // anchoring fights it: with no reply yet it anchors on the empty spacer and
++    // shifts the view by every streamed chunk. Keep it for reading elsewhere.
++    const pane = scrollContainerRef.current;
++    if (pane) pane.style.overflowAnchor = isUserScrolledUp ? '' : 'none';
++  }, [isUserScrolledUp, hasTranscript]);
+ 
+   const positionLatestPrompt = useCallback((align = true) => {
+     const container = scrollContainerRef.current;
+@@ -500,6 +508,7 @@ export function useChatSessionState({
+ 
+   const jumpToLatestPrompt = useCallback(() => {
+     stickToEndRef.current = false;
++    userLeftEndRef.current = false;
+     positionLatestPrompt();
+     if (allMessagesLoaded) {
+       setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES);
+@@ -587,13 +596,18 @@ export function useChatSessionState({
+       lock.offset = lock.anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
+     }
+ 
+-    const previous = scrollPositionRef.current;
+-    if (performance.now() - userScrollAtRef.current < 300 && container.scrollTop < previous.top - 1) {
+-      userLeftEndRef.current = true;
+-    } else if (container.scrollHeight - container.scrollTop - container.clientHeight <= 2) {
++    // A hand scroll down to the end follows the end again, once the reply
++    // has outgrown the space kept below the latest prompt.
++    const spacer = container.querySelector<HTMLElement>('[data-latest-user-spacer]');
++    if (performance.now() - userScrollAtRef.current < 1000
++      && container.scrollHeight - container.scrollTop - container.clientHeight <= 2
++      && !(spacer && parseFloat(spacer.style.height) > 0)) {
++      userLeftEndRef.current = false;
++      stickToEndRef.current = true;
++    } else if (!stickToEndRef.current && userLeftEndRef.current && isNearLatestPrompt()) {
+       userLeftEndRef.current = false;
+     }
+-    const scrolledAway = (stickToEndRef.current && userLeftEndRef.current) || !isNearLatestPrompt();
++    const scrolledAway = userLeftEndRef.current || !isNearLatestPrompt();
+     isUserScrolledUpRef.current = scrolledAway;
+     setIsUserScrolledUp(scrolledAway);
+     scrollPositionRef.current = {
+@@ -707,6 +721,7 @@ export function useChatSessionState({
+ 
+     const tick = () => {
+       if (!pendingInitialScrollRef.current || !scrollContainerRef.current) return;
++      if (userLeftEndRef.current) { pendingInitialScrollRef.current = false; return; }
+       positionLatestPrompt();
+       if (container.scrollHeight === lastHeight) {
+         stableCount++;
+@@ -1065,7 +1080,9 @@ export function useChatSessionState({
+     return -1;
+   }, [chatMessages]);
+ 
+-  const latestUserMessageKey = latestUserMessageIndex < 0 ? null : String(chatMessages[latestUserMessageIndex].id ?? latestUserMessageIndex);
++  // Not the index: loading older pages shifts it, which read as a newly sent prompt.
++  const latestUserMessageKey = latestUserMessageIndex < 0 ? null
++    : getIntrinsicMessageKey(chatMessages[latestUserMessageIndex]) ?? String(latestUserMessageIndex);
+   const sessionKey = `${selectedProject?.projectId ?? ''}:${selectedSession?.id ?? ''}`;
+   const openedPromptRef = useRef<{ session: string; prompt: string | null } | null>(null);
+   useEffect(() => {
+@@ -1074,7 +1091,10 @@ export function useChatSessionState({
+     // was sent from here and takes over the top of the viewport.
+     const opening = !opened || opened.session !== sessionKey || opened.prompt === null
+       || isLoadingSessionMessages || pendingInitialScrollRef.current;
+-    if (!opening && opened.prompt !== latestUserMessageKey) stickToEndRef.current = false;
++    if (!opening && opened.prompt !== latestUserMessageKey) {
++      stickToEndRef.current = false;
++      userLeftEndRef.current = false;
++    }
+     openedPromptRef.current = { session: sessionKey, prompt: latestUserMessageKey };
+   }, [isLoadingSessionMessages, latestUserMessageKey, sessionKey]);
+ 
+@@ -1142,14 +1162,45 @@ export function useChatSessionState({
+   useEffect(() => {
+     const container = scrollContainerRef.current;
+     if (!container) return;
+-    // Wheel, touch, keys, or the scrollbar (a pointerdown on the pane itself).
++    // Wheel, touch, keys, or a drag on the scrollbar.
++    let touchY = 0;
+     const markUserScroll = (event: Event) => {
+-      const upward = event instanceof WheelEvent ? event.deltaY < 0
+-        : event instanceof KeyboardEvent ? ['ArrowUp', 'PageUp', 'Home'].includes(event.key)
+-          : event.type === 'touchmove' || event.target === container;
+-      if (upward) userScrollAtRef.current = performance.now();
++      let up = false;
++      let down = false;
++      if (event instanceof WheelEvent) {
++        up = event.deltaY < 0;
++        down = event.deltaY > 0;
++      } else if (event instanceof KeyboardEvent) {
++        if ((event.target as Element).closest('input, textarea, [contenteditable="true"]')) return;
++        up = ['ArrowUp', 'PageUp', 'Home'].includes(event.key);
++        down = ['ArrowDown', 'PageDown', 'End', ' '].includes(event.key);
++      } else if (event.type.startsWith('touch')) {
++        // Desktop Firefox has no TouchEvent global.
++        const y = (event as TouchEvent).touches[0]?.clientY ?? touchY;
++        // A finger moving down scrolls the content up.
++        if (event.type === 'touchmove') {
++          up = y > touchY;
++          down = y < touchY;
++        }
++        touchY = y;
++      } else if (event instanceof PointerEvent) {
++        up = event.target === container && event.offsetX >= container.clientWidth;
++        down = up;
++      }
++      if (!up && !down) return;
++      if (down) userScrollAtRef.current = performance.now();
++      if (container.scrollHeight <= container.clientHeight + 2) return;
++      const atEnd = container.scrollHeight - container.scrollTop - container.clientHeight <= 2;
++      // Moving down only leaves a followed end, or the prompt pinned at the top.
++      if (up || !atEnd) {
++        userLeftEndRef.current = true;
++        if (!isUserScrolledUpRef.current) {
++          isUserScrolledUpRef.current = true;
++          setIsUserScrolledUp(true);
++        }
++      }
+     };
+-    const inputs = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
++    const inputs = ['wheel', 'touchstart', 'touchmove', 'keydown', 'pointerdown'];
+     container.addEventListener('scroll', handleScroll);
+     for (const type of inputs) container.addEventListener(type, markUserScroll, { passive: true });
+     return () => {
+diff --git a/src/modules/chat/transcript/ChatMessagesPane.tsx b/src/modules/chat/transcript/ChatMessagesPane.tsx
+index cd19796..a3106f5 100644
+--- a/src/modules/chat/transcript/ChatMessagesPane.tsx
++++ b/src/modules/chat/transcript/ChatMessagesPane.tsx
+@@ -19,6 +19,7 @@ import ToolGroupContainer from '@/modules/chat/transcript/ToolGroupContainer';
+ import LoadAllMessagesOverlay from '@/modules/chat/transcript/LoadAllMessagesOverlay';
+ import ChatExportMenu from '@/modules/chat/transcript/ChatExportMenu';
+ import { BackgroundTasksStrip } from '@/modules/chat/transcript/BackgroundTasksStrip';
++import { PromptClampContext } from '@/modules/chat/context/PromptClampContext';
+ 
+ /**
+  * How many of the newest rows mount with real content on the first commit,
+@@ -72,26 +73,25 @@ function PinnedPrompt({ label, children }: { label: string; children: ReactNode
+         if ((event.target as Element).closest('button, a') || window.getSelection()?.toString()) return;
+         scrollToTurn();
+       }}
+-      className={`${expanded ? '' : 'sticky top-0 [&_.prose]:max-h-[calc(7lh)] [&_.prose]:overflow-hidden'} z-10 cursor-pointer border-b border-border bg-background py-2 [overflow-anchor:none]`}
++      className={`${expanded ? '' : 'sticky top-0 [&_.prose]:max-h-[calc(7lh)] [&_.prose]:overflow-hidden'} z-10 cursor-pointer bg-background py-2 [overflow-anchor:none]`}
+     >
+-      {children}
+-      {(overflows || expanded) && (
+-        <div className="flex justify-end px-3 sm:px-0">
+-          <button
+-            type="button"
+-            aria-expanded={expanded}
+-            onClick={() => {
+-              setExpanded(!expanded);
+-              requestAnimationFrame(scrollToTurn);
+-            }}
+-            className="rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+-          >
+-            {expanded
+-              ? t('session.messages.showLess', { defaultValue: 'Show less' })
+-              : t('session.messages.showMore', { defaultValue: 'Show more' })}
+-          </button>
+-        </div>
+-      )}
++      <PromptClampContext.Provider value={(overflows || expanded) && (
++        <button
++          type="button"
++          aria-expanded={expanded}
++          onClick={() => {
++            setExpanded(!expanded);
++            requestAnimationFrame(scrollToTurn);
++          }}
++          className="me-auto rounded px-1.5 py-0.5 font-medium text-primary hover:bg-muted"
++        >
++          {expanded
++            ? t('session.messages.showLess', { defaultValue: 'Show less' })
++            : t('session.messages.showMore', { defaultValue: 'Show more' })}
++        </button>
++      )}>
++        {children}
++      </PromptClampContext.Provider>
+     </aside>
+   );
+ }
+diff --git a/src/modules/chat/transcript/MessageComponent.tsx b/src/modules/chat/transcript/MessageComponent.tsx
+index 8d65a51..332fbc5 100644
+--- a/src/modules/chat/transcript/MessageComponent.tsx
++++ b/src/modules/chat/transcript/MessageComponent.tsx
+@@ -1,4 +1,4 @@
+-import { memo, useCallback, useMemo, useRef } from 'react';
++import { memo, useCallback, useContext, useMemo, useRef } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { Bot, GitBranchIcon, PencilIcon, XIcon } from 'lucide-react';
+ 
+@@ -15,6 +15,7 @@ import MessageCopyControl from '@/modules/chat/transcript/MessageCopyControl';
+ import MessageModelLabel from '@/modules/chat/transcript/MessageModelLabel';
+ import MessageSpeakControl from '@/modules/chat/transcript/MessageSpeakControl';
+ import { useIsExportingTranscript } from '@/modules/chat/context/TranscriptRenderContext';
++import { PromptClampContext } from '@/modules/chat/context/PromptClampContext';
+ import { MemoryCitations } from '@/modules/chat/transcript/MemoryCitations';
+ import { useDismissSideQuestion } from '@/modules/chat/hooks/useSideQuestions';
+ 
+@@ -104,6 +105,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
+   // provider for.
+   const isExporting = useIsExportingTranscript();
+   const shouldShowUserCopyControl = !isExporting && message.type === 'user' && userCopyContent.trim().length > 0;
++  const clampToggle = useContext(PromptClampContext);
+   const shouldShowAssistantCopyControl = !isExporting &&
+     message.type === 'assistant' &&
+     assistantCopyContent.trim().length > 0 &&
+@@ -180,7 +182,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
+     >
+       {message.type === 'user' ? (
+         /* User turn on the right: claude.ai-style attachment cards above the bubble */
+-        <div className="flex w-full items-end space-x-0 sm:w-auto sm:max-w-[85%] sm:space-x-3 md:max-w-md lg:max-w-lg xl:max-w-xl">
++        <div className="flex w-full items-end sm:w-auto sm:max-w-[85%] md:max-w-md lg:max-w-lg xl:max-w-xl">
+           <div className="flex min-w-0 flex-1 flex-col items-end gap-2 sm:flex-initial">
+             {message.images && message.images.length > 0 && (
+               <ChatMessageImages
+@@ -202,6 +204,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
+                   </Markdown>
+                 </div>
+                 <div className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
++                  {clampToggle}
+                   {onEditMessage && message.transcriptAnchorId && (
+                     <button
+                       type="button"
+@@ -237,11 +240,6 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
+               </div>
+             )}
+           </div>
+-          {!isGrouped && (
+-            <div className="hidden h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm text-white sm:flex">
+-              U
+-            </div>
+-          )}
+         </div>
+       ) : message.contextCleared ? (
+         /* Where the context was cleared: the model remembers nothing above this line */
+diff --git a/src/modules/project-workspace/WorkspaceHeader.tsx b/src/modules/project-workspace/WorkspaceHeader.tsx
+index a73c95b..b8c9b88 100644
+--- a/src/modules/project-workspace/WorkspaceHeader.tsx
++++ b/src/modules/project-workspace/WorkspaceHeader.tsx
+@@ -96,7 +96,7 @@ export default function WorkspaceHeader({
+   };
+ 
+   return (
+-    <header className="pwa-header-safe flex-shrink-0 border-b border-border/60 bg-background/95 px-3 py-1.5 backdrop-blur-sm sm:px-4 sm:py-2">
++    <header className="pwa-header-safe flex-shrink-0 border-b border-border/60 bg-background/95 px-3 py-1.5 backdrop-blur-sm sm:px-4">
+       <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+         <div className="flex min-w-0 items-center gap-2 sm:max-w-[min(34%,24rem)] sm:flex-[1_1_18rem]">
+           {isMobile && <MobileMenuButton onMenuClick={onMenuClick} />}
+diff --git a/src/modules/project-workspace/WorkspaceTabs.tsx b/src/modules/project-workspace/WorkspaceTabs.tsx
+index 450162f..21c7b11 100644
+--- a/src/modules/project-workspace/WorkspaceTabs.tsx
++++ b/src/modules/project-workspace/WorkspaceTabs.tsx
+@@ -163,7 +163,7 @@ export default function WorkspaceTabs({
+                 isActive={isActive}
+                 onClick={() => setActiveTab(tab.id)}
+                 onKeyDown={handleTabKeyDown}
+-                className="h-8 max-w-44 px-2.5 py-[5px]"
++                className="h-7 max-w-44 px-2.5 py-1"
+               >
+                 {tab.kind === 'builtin' ? (
+                   <tab.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={isActive ? 2.2 : 1.8} />
+@@ -174,7 +174,7 @@ export default function WorkspaceTabs({
+                     className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
+                   />
+                 )}
+-                <span className={`${isActive ? 'inline max-w-28' : 'hidden'} truncate sm:max-w-36 lg:inline`}>
++                <span className={`${isActive ? 'inline max-w-28' : 'hidden'} truncate sm:max-w-36`}>
+                   {displayLabel}
+                 </span>
+               </Pill>

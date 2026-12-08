@@ -31,9 +31,15 @@ class ListBullet extends WidgetType {
 
 const hiddenMarker = Decoration.replace({});
 const listBullet = Decoration.replace({ widget: new ListBullet() });
-const markdownMarkers = EditorView.decorations.compute(['doc'], (state) => {
+// Markers stay visible on the lines being edited, and on a whole fenced block
+// while the caret is inside it, so typing `code` or ``` never hides the text.
+const markdownMarkers = EditorView.decorations.compute(['doc', 'selection'], (state) => {
   const ranges: ReturnType<typeof hiddenMarker.range>[] = [];
+  const editing = (from: number, to: number) => state.selection.ranges.some((range) =>
+    range.from <= state.doc.lineAt(to).to && range.to >= state.doc.lineAt(from).from);
   syntaxTree(state).iterate({ enter(node) {
+    if (node.name === 'FencedCode' && editing(node.from, node.to)) return false;
+    if (node.name !== 'ListMark' && editing(node.from, node.to)) return;
     if (node.name === 'HeaderMark') {
       const rest = state.doc.sliceString(node.to, state.doc.lineAt(node.to).to);
       const spaces = rest.match(/^[ \t]*/)?.[0].length ?? 0;

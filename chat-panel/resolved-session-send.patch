@@ -1,0 +1,1289 @@
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index 6aa1d59..fc69043 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -40,6 +40,7 @@ type ChatInterfaceProps = {
+   informationViews?: ReactNode;
+   selectedProject: Project | null;
+   selectedSession: ProjectSession | null;
++  routeSessionId?: string | null;
+   ws: WebSocket | null;
+   sendMessage: (message: unknown) => void;
+   onFileOpen?: (filePath: string, diffInfo?: any) => void;
+@@ -65,6 +66,7 @@ function ChatInterface({
+   informationViews,
+   selectedProject,
+   selectedSession,
++  routeSessionId = null,
+   ws,
+   sendMessage,
+   onFileOpen,
+@@ -212,7 +214,8 @@ function ChatInterface({
+    * a divider where the clear happened, and the next message starts fresh.
+    */
+   const handleClearContext = useCallback(async () => {
+-    const sessionId = currentSessionId || selectedSession?.id;
++    const sessionId = selectedSession?.id || currentSessionId;
++    if (routeSessionId && routeSessionId !== sessionId) return;
+     if (!supportsContextClearing) {
+       addMessage({ type: 'assistant', content: t('misc.clearContextUnsupported'), timestamp: Date.now() });
+       return;
+@@ -241,7 +244,7 @@ function ChatInterface({
+       const message = error instanceof Error ? error.message : String(error);
+       addMessage({ type: 'error', content: t('misc.clearContextFailed', { message }), timestamp: Date.now() });
+     }
+-  }, [addMessage, currentSessionId, requestLatestMessages, selectedSession?.id, setTokenBudget, supportsContextClearing, t]);
++  }, [addMessage, currentSessionId, requestLatestMessages, routeSessionId, selectedSession?.id, setTokenBudget, supportsContextClearing, t]);
+ 
+   // The button asks first: unlike a typed `/clear`, a click can be a slip.
+   const handleClearContextClick = useCallback(() => {
+@@ -253,6 +256,7 @@ function ChatInterface({
+   const {
+     input,
+     setInput,
++    submitDraftAction,
+     textareaRef,
+     inputHighlightRef,
+     isTextareaExpanded,
+@@ -336,6 +340,7 @@ function ChatInterface({
+     setPendingPermissionRequests,
+     resolvePermissionModeForProvider,
+     supportsSideQuestions,
++    routeSessionId,
+   });
+ 
+   // On WebSocket reconnect, request a bounded persisted-tail sync (deferred
+@@ -433,26 +438,23 @@ function ChatInterface({
+     }
+   }, [onNavigateToSession, selectedSession?.id]);
+ 
++  const boundScheduleSessionId = selectedSession?.id || currentSessionId || null;
++  const scheduledSessionId = routeSessionId && routeSessionId !== boundScheduleSessionId ? null : boundScheduleSessionId;
+   const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage } =
+-    useScheduledMessages(selectedSession?.id || currentSessionId || null, subscribe);
++    useScheduledMessages(scheduledSessionId, subscribe);
+ 
+   /**
+    * Hands the composer's current text to the server to send later, and clears
+    * the box as a send would — the message has left the composer either way.
+    */
+   const handleScheduleMessage = useCallback(async (scheduledFor: Date) => {
+-    const content = input.trim();
+-    if (!content) return;
+-
+-    const scheduled = await scheduleMessage({
++    if (!scheduledSessionId || (routeSessionId && routeSessionId !== scheduledSessionId)) return;
++    await submitDraftAction(async (content) => Boolean(await scheduleMessage({
+       content,
+       scheduledFor,
+       options: { model: currentProviderModel, effort: currentProviderEffort, permissionMode },
+-    });
+-    if (scheduled) {
+-      setInput('');
+-    }
+-  }, [currentProviderEffort, currentProviderModel, input, permissionMode, scheduleMessage, setInput]);
++    })));
++  }, [currentProviderEffort, currentProviderModel, permissionMode, routeSessionId, scheduledSessionId, scheduleMessage, submitDraftAction]);
+ 
+   const permissionContextValue = useMemo(() => ({
+     pendingPermissionRequests,
+diff --git a/src/modules/chat/hooks/useChatComposerState.ts b/src/modules/chat/hooks/useChatComposerState.ts
+index 7f17362..7a4cfe6 100644
+--- a/src/modules/chat/hooks/useChatComposerState.ts
++++ b/src/modules/chat/hooks/useChatComposerState.ts
+@@ -73,6 +73,17 @@ type UseChatComposerStateArgs = {
+    * /session/:id and records it as the current session.
+    */
+   onSessionEstablished?: (sessionId: string, context: SessionEstablishedContext) => void;
++  /**
++   * The session id the route names, when there is one.
++   *
++   * A `/session/<id>` URL is the user saying which conversation this is. Until
++   * that id is resolved into `selectedSession`, the composer has no session to
++   * send to, and treating that gap as "brand-new chat" allocated a second
++   * session and sent the same message into it, leaving the conversation the
++   * user was looking at untouched (two sessions, one task). Sending is refused
++   * while the route names a session this view has not bound yet.
++   */
++  routeSessionId?: string | null;
+   onFileOpen?: (filePath: string, diffInfo?: unknown) => void;
+   onShowSettings?: () => void;
+   /** Runs the `/clear` command: clears the open session's context. */
+@@ -264,6 +275,7 @@ export function useChatComposerState({
+   addMessage,
+   setIsUserScrolledUp,
+   setPendingPermissionRequests,
++  routeSessionId = null,
+ }: UseChatComposerStateArgs) {
+   const { t } = useTranslation('chat');
+   // The composer text together with the chat scope it belongs to. They are one
+@@ -289,7 +301,7 @@ export function useChatComposerState({
+     if (typeof window === 'undefined') {
+       return { scope: null, value: '' };
+     }
+-    const initialScope = selectedSession?.id || currentSessionId
++    const initialScope = routeSessionId || selectedSession?.id || currentSessionId
+       || (selectedProject ? `project:${selectedProject.projectId}` : null);
+     return {
+       scope: initialScope,
+@@ -335,9 +347,14 @@ export function useChatComposerState({
+   // The chat scope a draft belongs to: the open session, or the project for a
+   // chat that has not been sent yet and so has no session id. Drafts used to be
+   // keyed by project alone, so every session in a project shared one draft.
+-  const draftScope = sessionKey ?? (selectedProjectId ? `project:${selectedProjectId}` : null);
++  const draftScope = routeSessionId ?? sessionKey ?? (selectedProjectId ? `project:${selectedProjectId}` : null);
+   const draftScopeRef = useRef(draftScope);
+   draftScopeRef.current = draftScope;
++  // Edits made while a submit is in progress are counted per draft scope.
++  const inputRevisionRef = useRef(new Map<string | null, number>());
++  const readInputRevision = useCallback((scope = draftScopeRef.current) => inputRevisionRef.current.get(scope) ?? 0, []);
++  const commandTargetRef = useRef({ routeSessionId, boundSessionId: sessionKey });
++  commandTargetRef.current = { routeSessionId, boundSessionId: sessionKey };
+   // Composition is tracked on `window` in the capture phase rather than on the textarea, so a
+   // composition that starts in one field and ends after focus moves still closes cleanly.
+   const isComposingRef = useRef(false);
+@@ -367,11 +384,29 @@ export function useChatComposerState({
+   }, []);
+ 
+   const setInput = useCallback<Dispatch<SetStateAction<string>>>((next) => {
++    const scope = draftScopeRef.current;
++    inputRevisionRef.current.set(scope, readInputRevision(scope) + 1);
++    if (typeof next === 'string') inputValueRef.current = next;
+     setInputState((previous) => ({
+-      scope: draftScopeRef.current,
++      scope,
+       value: typeof next === 'function' ? next(previous.value) : next,
+     }));
+-  }, []);
++  }, [readInputRevision]);
++  const submitDraftAction = useCallback(async (action: (text: string) => Promise<boolean>) => {
++    const scope = draftScopeRef.current;
++    const revision = readInputRevision();
++    const text = inputValueRef.current;
++    if (!text.trim() || !(await action(text.trim()))) return;
++
++    if (draftScopeRef.current !== scope) {
++      if (scope && readInputRevision(scope) === revision && readDraftText(scope) === text) writeDraftText(scope, '');
++      return;
++    }
++    if (readInputRevision() === revision && inputValueRef.current === text) {
++      if (scope) writeDraftText(scope, '');
++      setInput('');
++    }
++  }, [readInputRevision, setInput]);
+   const sessionKeyRef = useRef(sessionKey);
+   sessionKeyRef.current = sessionKey;
+ 
+@@ -410,6 +445,26 @@ export function useChatComposerState({
+   // Written only through `updatePendingSteers` below, with the state.
+   const pendingSteersRef = useRef(pendingSteers);
+ 
++  // The route names a conversation this view has not bound yet, or names one
++  // while the view still holds another. Shared by normal submits, `/btw`, the
++  // send menu's side-question row, and Alt+Enter so no path can deliver into
++  // the wrong conversation or lose what the user typed once the route binds.
++  const refuseUnresolvedRouteSession = useCallback(
++    (): boolean => {
++      const { routeSessionId, boundSessionId } = commandTargetRef.current;
++      if (!routeSessionId || boundSessionId === routeSessionId) {
++        return false;
++      }
++      addMessage({
++        type: 'error',
++        content: t('input.routeSessionUnresolved'),
++        timestamp: new Date(),
++      });
++      return true;
++    },
++    [addMessage, t],
++  );
++
+   const handleBuiltInCommand = useCallback(
+     (result: CommandExecutionResult) => {
+       const { action, data } = result;
+@@ -482,7 +537,10 @@ export function useChatComposerState({
+     setCommandModalPayload(null);
+   }, []);
+ 
+-  const handleCustomCommand = useCallback(async (result: CommandExecutionResult) => {
++  const handleCustomCommand = useCallback(async (
++    result: CommandExecutionResult,
++    isCurrentTarget: () => boolean,
++  ) => {
+     const { content, hasBashCommands } = result;
+ 
+     if (hasBashCommands) {
+@@ -506,7 +564,7 @@ export function useChatComposerState({
+     // Defer submit to next tick so the command text is reflected in UI before dispatching.
+     // The expanded body is the message itself: it skips slash-command interception.
+     setTimeout(() => {
+-      if (handleSubmitRef.current) {
++      if (isCurrentTarget() && inputValueRef.current === commandContent && handleSubmitRef.current) {
+         handleSubmitRef.current(createFakeSubmitEvent(), undefined, { skipCommandInterception: true });
+       }
+     }, 0);
+@@ -514,12 +572,17 @@ export function useChatComposerState({
+ 
+   const executeCommand = useCallback(
+     async (command: SlashCommand, rawInput?: string, options?: { preserveInput?: boolean }) => {
+-      if (!command || !selectedProject) {
++      const effectiveInput = rawInput ?? input;
++      if (!command || !selectedProject || refuseUnresolvedRouteSession()) {
+         return;
+       }
++      const scope = draftScopeRef.current;
++      const originalInput = inputValueRef.current;
++      const route = commandTargetRef.current.routeSessionId;
++      const isCurrentTarget = () => draftScopeRef.current === scope
++        && commandTargetRef.current.routeSessionId === route;
+ 
+       try {
+-        const effectiveInput = rawInput ?? input;
+         // Everything typed after the command name is its argument text, line
+         // breaks included (`[\s\S]`, unlike `.`), trimmed as the Claude Code CLI
+         // does. `$ARGUMENTS` gets it verbatim; `$1`, `$2`, … get its tokens.
+@@ -564,6 +627,13 @@ export function useChatComposerState({
+         }
+ 
+         const result = (await response.json()) as CommandExecutionResult;
++        if (!isCurrentTarget()) {
++          if (scope && result.type === 'custom') {
++            const saved = readDraftText(scope);
++            if (!saved || saved === originalInput) writeDraftText(scope, result.content || '');
++          }
++          return;
++        }
+         if (result.type === 'builtin') {
+           handleBuiltInCommand(result);
+           if (!options?.preserveInput) {
+@@ -571,7 +641,7 @@ export function useChatComposerState({
+             inputValueRef.current = '';
+           }
+         } else if (result.type === 'custom') {
+-          await handleCustomCommand(result);
++          await handleCustomCommand(result, isCurrentTarget);
+         }
+       } catch (error) {
+         const message = error instanceof Error ? error.message : 'Unknown error';
+@@ -590,6 +660,7 @@ export function useChatComposerState({
+       handleCustomCommand,
+       input,
+       provider,
++      refuseUnresolvedRouteSession,
+       selectedProject,
+       selectedSession?.id,
+       addMessage,
+@@ -858,6 +929,9 @@ export function useChatComposerState({
+   // each needing its own copy of the check.
+   const askSideQuestionAndClear = useCallback(
+     (sessionId: string | null, text: string, scope?: string | null) => {
++      if (refuseUnresolvedRouteSession()) {
++        return;
++      }
+       if (!supportsSideQuestions) {
+         addMessage({
+           type: 'error',
+@@ -878,7 +952,7 @@ export function useChatComposerState({
+         clearComposerAfterSideQuestion(text, scope);
+       }
+     },
+-    [addMessage, askSideQuestion, clearComposerAfterSideQuestion, currentProviderModel, isConnected, supportsSideQuestions, t],
++    [addMessage, askSideQuestion, clearComposerAfterSideQuestion, currentProviderModel, isConnected, refuseUnresolvedRouteSession, supportsSideQuestions, t],
+   );
+ 
+   // Persist a message to send "when this finishes" and show it as the queued
+@@ -902,15 +976,21 @@ export function useChatComposerState({
+   // steered message refused because its turn had ended — so whatever the user
+   // has typed since stays where it is.
+   const queueMessage = useCallback(
+-    async (durableDraft: QueuedDraft, queuedSessionKey: string | null, { fromComposer = true } = {}) => {
+-      const queuedFromOpenComposer = fromComposer
+-        && (!queuedSessionKey || sessionKeyRef.current === queuedSessionKey);
++    async (durableDraft: QueuedDraft, queuedSessionKey: string | null, {
++      fromComposer = true,
++      submittedScope = fromComposer ? draftScopeRef.current : queuedSessionKey,
++      submittedRevision = readInputRevision(submittedScope),
++    }: { fromComposer?: boolean; submittedScope?: string | null; submittedRevision?: number } = {}) => {
++      const queuedFromOpenComposer = fromComposer && draftScopeRef.current === submittedScope;
++      let clearedSubmittedText = false;
+       // Attachments are not kept per chat: the queued ones leave even when another chat is
+       // open now, or a send from there would take them along.
+       if (fromComposer) {
+         setAttachedFiles((files) => files.filter((file) => !durableDraft.attachments.includes(file)));
+       }
+-      if (queuedFromOpenComposer) {
++      if (queuedFromOpenComposer && readInputRevision(submittedScope) === submittedRevision
++        && inputValueRef.current === durableDraft.content) {
++        clearedSubmittedText = true;
+         setInput('');
+         inputValueRef.current = '';
+         setAttachmentRejections([]);
+@@ -922,11 +1002,13 @@ export function useChatComposerState({
+         if (draftScopeRef.current) {
+           writeDraftText(draftScopeRef.current, '');
+         }
+-      } else if (fromComposer && queuedSessionKey && readDraftText(queuedSessionKey) === durableDraft.content) {
+-        // The user changed sessions during the upload. The composer they left
+-        // still holds the text as its draft: clear it, or going back and
+-        // pressing Enter would queue the same message a second time.
+-        writeDraftText(queuedSessionKey, '');
++      } else if (fromComposer && !queuedFromOpenComposer && submittedScope
++        && readInputRevision(submittedScope) === submittedRevision
++        && readDraftText(submittedScope) === durableDraft.content) {
++        // The route can change during an upload before the bound session does, so
++        // only the draft that was submitted is cleared.
++        clearedSubmittedText = true;
++        writeDraftText(submittedScope, '');
+       }
+ 
+       let queuedCard = durableDraft;
+@@ -960,19 +1042,21 @@ export function useChatComposerState({
+           const withTypedSince = (typedSince: string) => (
+             [durableDraft.content, typedSince].filter((part) => part.trim()).join('\n\n')
+           );
+-          if (sessionKeyRef.current === queuedSessionKey) {
+-            const restored = withTypedSince(inputValueRef.current);
++          if (draftScopeRef.current === submittedScope) {
++            const restored = clearedSubmittedText || !fromComposer
++              ? withTypedSince(inputValueRef.current) : inputValueRef.current;
+             setInput(restored);
+             inputValueRef.current = restored;
+             // The message's files come back with it, also after a switch away and back
+             // and for a refused steer: all were taken from this composer.
+-            setAttachedFiles((current) => [...durableDraft.attachments, ...current]);
++            setAttachedFiles((files) => [...durableDraft.attachments, ...files]);
+             if (draftScopeRef.current) {
+               writeDraftText(draftScopeRef.current, restored);
+             }
+           } else {
+-            // Browser files cannot follow it into a composer that is not open.
+-            writeDraftText(queuedSessionKey, withTypedSince(readDraftText(queuedSessionKey)));
++            if (submittedScope && (clearedSubmittedText || !fromComposer)) {
++              writeDraftText(submittedScope, withTypedSince(readDraftText(submittedScope)));
++            }
+           }
+           return;
+         }
+@@ -1001,7 +1085,7 @@ export function useChatComposerState({
+           : queuedCard.attachments,
+       }));
+     },
+-    [addMessage, recordSentMessage, resetCommandMenuState, setInput, t],
++    [addMessage, readInputRevision, recordSentMessage, resetCommandMenuState, setInput, t],
+   );
+ 
+   // Every change to the pending steers goes through here so the ref the
+@@ -1017,7 +1101,7 @@ export function useChatComposerState({
+   // composer at once, as a sent message does, and waits as a card until the
+   // agent reads it. Attachments must already be uploaded.
+   const steerIntoRunningTurn = useCallback(
+-    (message: { content: string; attachments: File[]; uploadedAttachments: unknown[] }, steerSessionKey: string) => {
++    (message: { content: string; attachments: File[]; uploadedAttachments: unknown[] }, steerSessionKey: string, submittedScope: string | null, submittedRevision: number) => {
+       const messageId = createSteerMessageId();
+       updatePendingSteers((current) => [...current, {
+         messageId,
+@@ -1038,7 +1122,8 @@ export function useChatComposerState({
+       // Attachments are not kept per chat: the steered ones leave even when another chat is open now.
+       setAttachedFiles((files) => files.filter((file) => !message.attachments.includes(file)));
+ 
+-      if (sessionKeyRef.current === steerSessionKey) {
++      if (draftScopeRef.current === submittedScope && readInputRevision(submittedScope) === submittedRevision
++        && inputValueRef.current === message.content) {
+         setInput('');
+         inputValueRef.current = '';
+         setAttachmentRejections([]);
+@@ -1050,13 +1135,12 @@ export function useChatComposerState({
+         if (draftScopeRef.current) {
+           writeDraftText(draftScopeRef.current, '');
+         }
+-      } else if (readDraftText(steerSessionKey) === message.content) {
+-        // The user changed sessions during the upload; the composer they left
+-        // must not still hold the message as its draft.
+-        writeDraftText(steerSessionKey, '');
++      } else if (draftScopeRef.current !== submittedScope && submittedScope
++        && readInputRevision(submittedScope) === submittedRevision && readDraftText(submittedScope) === message.content) {
++        writeDraftText(submittedScope, '');
+       }
+     },
+-    [recordSentMessage, resetCommandMenuState, sendMessage, setInput, updatePendingSteers],
++    [readInputRevision, recordSentMessage, resetCommandMenuState, sendMessage, setInput, updatePendingSteers],
+   );
+ 
+   /**
+@@ -1167,6 +1251,14 @@ export function useChatComposerState({
+       // The chat this send belongs to: the upload and session allocation below can outlast a
+       // chat switch, and the cleanup at the end must not empty whichever chat is open by then.
+       const submittedScope = draftScopeRef.current;
++      const submittedRevision = readInputRevision(submittedScope);
++
++      // Check route binding before `/btw`, queue, steer, and normal send so
++      // neither side questions nor turn submissions can land in a stale chat
++      // or allocate a duplicate session while the routed session resolves.
++      if (refuseUnresolvedRouteSession()) {
++        return;
++      }
+ 
+       // `/btw <question>` never becomes a turn: checked before the in-flight
+       // queue below, since that branch runs before slash-command
+@@ -1226,7 +1318,7 @@ export function useChatComposerState({
+             content: currentInput,
+             attachments: currentAttachments,
+             uploadedAttachments,
+-          }, queuedSessionKey);
++          }, queuedSessionKey, submittedScope, submittedRevision);
+           return;
+         }
+ 
+@@ -1235,7 +1327,7 @@ export function useChatComposerState({
+           attachments: currentAttachments,
+           uploadedAttachments,
+           options: queuedOptions,
+-        }, queuedSessionKey);
++        }, queuedSessionKey, { submittedScope, submittedRevision });
+         return;
+       }
+ 
+@@ -1391,7 +1483,7 @@ export function useChatComposerState({
+             attachments: currentAttachments,
+             uploadedAttachments,
+             options: sendOptions,
+-          }, targetSessionId);
++          }, targetSessionId, { submittedScope, submittedRevision });
+           return;
+         }
+       }
+@@ -1484,6 +1576,7 @@ export function useChatComposerState({
+       onSessionEstablished,
+       provider,
+       queueMessage,
++      readInputRevision,
+       recordSentMessage,
+       resetCommandMenuState,
+       scrollToBottom,
+@@ -1495,6 +1588,7 @@ export function useChatComposerState({
+       slashCommands,
+       steerIntoRunningTurn,
+       supportsSteering,
++      refuseUnresolvedRouteSession,
+       t,
+     ],
+   );
+@@ -1914,6 +2008,7 @@ export function useChatComposerState({
+   return {
+     input,
+     setInput,
++    submitDraftAction,
+     editingAnchorId,
+     beginEditMessage,
+     cancelEditMessage,
+diff --git a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+index d32c198..617a122 100644
+--- a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
++++ b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict';
+ 
+-import { render } from '@testing-library/react';
++import { act, render } from '@testing-library/react';
+ import { test, vi } from 'vitest';
+ 
+ import '@/modules/i18n';
+@@ -17,11 +17,13 @@ import type { Project, ProjectSession, ServerEvent } from '@/shared/types';
+ 
+ const harness = vi.hoisted(() => ({
+   sessionId: 'session-a',
++  schedule: vi.fn(async () => true),
++  onSchedule: undefined as ((date: Date) => Promise<void>) | undefined,
+   // The websocket context's own function; ChatInterface must pass this one on, not a stand-in.
+   subscribe: (_listener: (event: ServerEvent) => void) => () => {},
+   useScheduledMessages: vi.fn((_sessionId: string | null, _subscribe?: unknown) => ({
+     scheduledMessages: [],
+-    schedule: async () => null,
++    schedule: harness.schedule,
+     cancel: async () => false,
+   })),
+ }));
+@@ -58,11 +60,18 @@ vi.mock('@/modules/chat/hooks/useChatSessionState', () => ({
+ }));
+ vi.mock('@/modules/chat/hooks/useChatRealtimeHandlers', () => ({ useChatRealtimeHandlers: () => {} }));
+ vi.mock('@/modules/chat/hooks/useChatComposerState', () => ({
+-  useChatComposerState: () => ({ input: '', setInput: () => {}, textareaRef: { current: null } }),
++  useChatComposerState: () => ({ input: 'for the routed chat', setInput: () => {}, textareaRef: { current: null },
++    submitDraftAction: (action: (text: string) => Promise<boolean>) => action('for the routed chat'),
++  }),
+ }));
+ vi.mock('@/modules/chat/hooks/useSessionStore', () => ({ useSessionStore: () => ({}) }));
+ vi.mock('@/modules/chat/transcript/ChatMessagesPane', () => ({ default: () => null }));
+-vi.mock('@/modules/chat/composer/ChatComposer', () => ({ default: () => null }));
++vi.mock('@/modules/chat/composer/ChatComposer', () => ({
++  default: ({ onScheduleMessage }: { onScheduleMessage: (date: Date) => Promise<void> }) => {
++    harness.onSchedule = onScheduleMessage;
++    return null;
++  },
++}));
+ vi.mock('@/modules/chat/modals/CommandResultModal', () => ({ default: () => null }));
+ 
+ const { default: ChatInterface } = await import('@/modules/chat/ChatInterface');
+@@ -92,3 +101,18 @@ test('ChatInterface gives useScheduledMessages the websocket subscribe, so the b
+     );
+   }
+ });
++
++
++test('scheduling during a route switch cannot use the previous chat', async () => {
++  harness.schedule.mockClear();
++  const { rerender } = render(<ChatInterface isActive selectedProject={project}
++    selectedSession={session} routeSessionId="session-b" ws={null} sendMessage={() => {}} />);
++  assert.equal(harness.useScheduledMessages.mock.calls.at(-1)?.[0], null);
++  await act(async () => { await harness.onSchedule!(new Date('2030-01-01')); });
++  assert.equal(harness.schedule.mock.calls.length, 0);
++  rerender(<ChatInterface isActive selectedProject={project}
++    selectedSession={{ ...session, id: 'session-b' }} routeSessionId="session-b" ws={null} sendMessage={() => {}} />);
++  await act(async () => { await harness.onSchedule!(new Date('2030-01-01')); });
++  assert.equal(harness.schedule.mock.calls.length, 1);
++  assert.equal(harness.useScheduledMessages.mock.calls.at(-1)?.[0], 'session-b');
++});
+diff --git a/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts b/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts
+new file mode 100644
+index 0000000..2f67f29
+--- /dev/null
++++ b/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts
+@@ -0,0 +1,117 @@
++import assert from 'node:assert/strict';
++import { act, renderHook } from '@testing-library/react';
++import { afterEach, beforeEach, test, vi } from 'vitest';
++import '@/modules/i18n';
++import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
++import { readDraftText, resetChatDrafts, writeDraftText } from '@/shared/chatDrafts';
++
++const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
++  status, headers: { 'Content-Type': 'application/json' },
++});
++const deferred = <T,>() => {
++  let resolve!: (value: T) => void;
++  const promise = new Promise<T>((done) => { resolve = done; });
++  return { promise, resolve };
++};
++let fetchMock: ReturnType<typeof vi.fn>;
++const renderComposer = (steering = false) => {
++  const sent: { type: string; sessionId: string; messageId?: string }[] = [];
++  const args = {
++    selectedProject: { projectId: 'project', displayName: 'Project', fullPath: '/test' },
++    selectedSession: { id: 'A' }, currentSessionId: 'A',
++    provider: 'claude' as const, permissionMode: 'default', cyclePermissionMode() {},
++    resolvePermissionModeForProvider: () => 'default' as const,
++    currentProviderModel: 'test', currentProviderEffort: 'medium', isLoading: true,
++    canAbortSession: false, tokenBudget: null, supportsSteering: steering,
++    sendMessage: (frame: unknown) => { sent.push(frame as typeof sent[number]); return true; },
++    scrollToBottom() {}, addMessage() {}, setIsUserScrolledUp() {}, setPendingPermissionRequests() {},
++  };
++  const view = renderHook(({ route }: { route: string }) => useChatComposerState({
++    ...args, routeSessionId: route,
++  }), { initialProps: { route: 'A' } });
++  return { view, sent };
++};
++
++beforeEach(() => {
++  resetChatDrafts(); localStorage.clear();
++  fetchMock = vi.fn(async () => json([]));
++  vi.stubGlobal('fetch', fetchMock);
++});
++afterEach(() => { resetChatDrafts(); localStorage.clear(); vi.unstubAllGlobals(); });
++
++for (const steering of [false, true]) {
++  test(`a ${steering ? 'steer' : 'queue'} upload finishing on route B while A is still bound keeps B's identical draft`, async () => {
++    const upload = deferred<Response>();
++    fetchMock.mockImplementation(async (url: RequestInfo | URL) => String(url) === '/api/assets/files'
++      ? upload.promise : String(url).endsWith('/drafts/queued-message')
++        ? json({ queuedMessage: { content: 'same text', attachments: [] } }) : json([]));
++    const { view, sent } = renderComposer(steering);
++    await act(async () => {
++      view.result.current.setInput('same text');
++      view.result.current.setAttachedFiles([new File(['a'], 'a.png', { type: 'image/png' })]);
++    });
++    let sending!: Promise<void>;
++    await act(async () => { sending = view.result.current.handleSendMenuChoice(steering ? 'steer' : 'queue'); });
++    writeDraftText('B', 'same text');
++    await act(async () => { view.rerender({ route: 'B' }); });
++    await act(async () => { view.result.current.setInput('same text'); });
++    await act(async () => { upload.resolve(json({ attachments: [{ path: '/assets/a.png', mimeType: 'image/png' }] })); await sending; });
++    assert.equal(view.result.current.input, 'same text');
++    assert.equal(readDraftText('B'), 'same text');
++    assert.equal(readDraftText('A'), '');
++    if (steering) assert.equal(sent.find((frame) => frame.type === 'chat.steer')?.sessionId, 'A');
++    else assert.ok(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/drafts/queued-message')));
++  });
++}
++
++test("a failed queue restores only A's text and leaves route B's draft unchanged", async () => {
++  const queue = deferred<Response>();
++  fetchMock.mockImplementation(async (url: RequestInfo | URL) => String(url) === '/api/assets/files'
++    ? json({ attachments: [{ path: '/assets/a.png', mimeType: 'image/png' }] }) : String(url).endsWith('/drafts/queued-message') ? queue.promise : json([]));
++  const { view } = renderComposer();
++  const file = new File(['a'], 'a.png', { type: 'image/png' });
++  await act(async () => { view.result.current.setInput('A message'); view.result.current.setAttachedFiles([file]); });
++  let sending!: Promise<void>;
++  await act(async () => { sending = view.result.current.handleSubmit({ preventDefault() {} } as never); });
++  writeDraftText('B', 'B message');
++  await act(async () => { view.rerender({ route: 'B' }); });
++  await act(async () => { queue.resolve(json({ message: 'refused' }, 500)); await sending; });
++  assert.equal(view.result.current.input, 'B message');
++  assert.equal(readDraftText('B'), 'B message');
++  assert.equal(readDraftText('A'), 'A message');
++  await act(async () => { view.rerender({ route: 'A' }); });
++  assert.equal(view.result.current.input, 'A message');
++});
++
++test("a failed queue does not append the old text again when A's draft changed during the upload", async () => {
++  const upload = deferred<Response>();
++  fetchMock.mockImplementation(async (url: RequestInfo | URL) => String(url) === '/api/assets/files'
++    ? upload.promise : String(url).endsWith('/queued-message') ? json({}, 500) : json([]));
++  const { view } = renderComposer();
++  await act(async () => {
++    view.result.current.setInput('original');
++    view.result.current.setAttachedFiles([new File(['a'], 'a.png', { type: 'image/png' })]);
++  });
++  let sending!: Promise<void>;
++  await act(async () => { sending = view.result.current.handleSubmit({ preventDefault() {} } as never); });
++  await act(async () => { view.result.current.setInput('edited'); });
++  await act(async () => { upload.resolve(json({ attachments: [{ path: '/assets/a.png', mimeType: 'image/png' }] })); await sending; });
++  assert.equal(view.result.current.input, 'edited');
++});
++
++for (const switchRoute of [false, true]) {
++  test(`a successful schedule request keeps the ${switchRoute ? 'draft of the new route B' : 'newer edit in the original session'}`, async () => {
++    const scheduled = deferred<boolean>();
++    const { view } = renderComposer();
++    await act(async () => { view.result.current.setInput('schedule A'); });
++    let scheduling!: Promise<void>;
++    await act(async () => { scheduling = view.result.current.submitDraftAction(() => scheduled.promise); });
++    if (switchRoute) {
++      writeDraftText('B', 'new draft');
++      await act(async () => { view.rerender({ route: 'B' }); });
++    } else await act(async () => { view.result.current.setInput('new draft'); });
++    await act(async () => { scheduled.resolve(true); await scheduling; });
++    assert.equal(view.result.current.input, 'new draft');
++    if (switchRoute) assert.equal(readDraftText('A'), '');
++  });
++}
+diff --git a/src/modules/chat/tests/composerRouteSessionGuard.test.tsx b/src/modules/chat/tests/composerRouteSessionGuard.test.tsx
+new file mode 100644
+index 0000000..0eeb378
+--- /dev/null
++++ b/src/modules/chat/tests/composerRouteSessionGuard.test.tsx
+@@ -0,0 +1,333 @@
++import assert from 'node:assert/strict';
++
++import { act, renderHook } from '@testing-library/react';
++import { afterEach, beforeEach, test, vi } from 'vitest';
++
++import '@/modules/i18n';
++import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
++import type { PermissionMode, Project, ProjectSession } from '@/shared/types';
++import { readDraftText, resetChatDrafts, writeDraftText } from '@/shared/chatDrafts';
++
++/**
++ * A `/session/<id>` URL names a conversation. Between the navigation and the
++ * moment that id resolves into `selectedSession` there is a window where the
++ * composer has no session — and that window used to be read as "brand-new
++ * chat": the first send allocated a *second* session and sent the message into
++ * it, so the conversation on screen stayed untouched and one task ended up
++ * split across two sessions.
++ *
++ * The route id is passed down for exactly this: while it is set and unresolved,
++ * sending is refused and the text stays in the composer.
++ */
++
++const PROJECT: Project = { projectId: 'project-1', displayName: 'Project One', fullPath: '/tmp/project-one' };
++const ROUTE_SESSION = 'route-session-1';
++
++type PendingCreate = { resolve: (response: Response) => void };
++
++let pendingCreates: PendingCreate[] = [];
++let createdCount = 0;
++
++const jsonResponse = (body: unknown, status = 200) =>
++  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
++
++const createRequests = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls
++  .filter(([url, init]) => String(url) === '/api/providers/sessions' && (init as RequestInit | undefined)?.method === 'POST');
++
++type RenderArgs = {
++  session: ProjectSession | null;
++  routeSessionId?: string | null;
++  isLoading?: boolean;
++  supportsSideQuestions?: boolean;
++};
++
++const renderComposer = (initial: RenderArgs) => {
++  const sent: Array<{ type: string; sessionId?: string; content?: string; question?: string }> = [];
++  const established: string[] = [];
++  const messages: Array<{ type: string; content: unknown }> = [];
++  const view = renderHook(({ session, routeSessionId, isLoading, supportsSideQuestions }: RenderArgs) =>
++    useChatComposerState({
++      selectedProject: PROJECT,
++      selectedSession: session,
++      currentSessionId: session?.id ?? null,
++      routeSessionId,
++      provider: 'claude',
++      permissionMode: 'default',
++      cyclePermissionMode: () => undefined,
++      resolvePermissionModeForProvider: () => 'default' as PermissionMode,
++      currentProviderModel: 'test-model',
++      currentProviderEffort: 'medium',
++      isLoading: isLoading ?? false,
++      canAbortSession: false,
++      tokenBudget: null,
++      supportsSideQuestions: supportsSideQuestions ?? true,
++      isConnected: true,
++      sendMessage: (message) => { sent.push(message as { type: string }); },
++      onSessionEstablished: (sessionId) => { established.push(sessionId); },
++      scrollToBottom: () => undefined,
++      addMessage: (message) => { messages.push(message as { type: string; content: unknown }); },
++      setIsUserScrolledUp: () => undefined,
++      setPendingPermissionRequests: () => undefined,
++    }),
++  { initialProps: initial });
++  return {
++    view,
++    established,
++    messages,
++    sent,
++    chatSends: () => sent.filter((message) => message.type === 'chat.send'),
++    sideQuestions: () => sent.filter((message) => message.type === 'chat.side_question'),
++  };
++};
++
++let fetchMock: ReturnType<typeof vi.fn>;
++
++beforeEach(() => {
++  pendingCreates = [];
++  createdCount = 0;
++  fetchMock = vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
++    if (String(url) === '/api/providers/sessions' && init?.method === 'POST') {
++      return new Promise<Response>((resolve) => { pendingCreates.push({ resolve }); });
++    }
++    return Promise.resolve(jsonResponse([]));
++  });
++  vi.stubGlobal('fetch', fetchMock);
++  localStorage.clear();
++  resetChatDrafts();
++});
++
++afterEach(() => {
++  vi.unstubAllGlobals();
++  localStorage.clear();
++  resetChatDrafts();
++});
++
++test('the routed draft stays current while the view is still bound to another session', async () => {
++  writeDraftText('previous-session', 'draft for A');
++  writeDraftText(ROUTE_SESSION, 'older draft for B');
++  const { view } = renderComposer({ session: { id: 'previous-session' }, routeSessionId: ROUTE_SESSION });
++  await act(async () => { view.result.current.setInput('new draft for B'); });
++  await act(async () => { await view.result.current.handleSubmit({ preventDefault() {} } as never); });
++  await act(async () => { view.rerender({ session: { id: ROUTE_SESSION }, routeSessionId: ROUTE_SESSION }); });
++  assert.equal(view.result.current.input, 'new draft for B');
++  assert.equal(readDraftText('previous-session'), 'draft for A');
++});
++
++test('editing after a refused send does not restore a stale parked copy on binding', async () => {
++  const { view } = renderComposer({ session: null, routeSessionId: ROUTE_SESSION });
++  await act(async () => { view.result.current.setInput('hello'); });
++  await act(async () => { await view.result.current.handleSubmit({ preventDefault() {} } as never); });
++  await act(async () => { view.result.current.setInput('hello revised'); });
++  await act(async () => { view.rerender({ session: { id: ROUTE_SESSION }, routeSessionId: ROUTE_SESSION }); });
++  assert.equal(view.result.current.input, 'hello revised');
++});
++
++test('sending while the route names an unresolved session allocates nothing and keeps the text', async () => {
++  const { view, established, messages, chatSends } = renderComposer({
++    session: null,
++    routeSessionId: ROUTE_SESSION,
++  });
++  await act(async () => { view.result.current.setInput('hello'); });
++
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
++
++  assert.equal(createRequests(fetchMock).length, 0, 'no second session may be created');
++  assert.deepEqual(established, []);
++  assert.equal(chatSends().length, 0);
++  assert.equal(view.result.current.input, 'hello', 'the text stays for the retry');
++  assert.ok(
++    messages.some((message) => message.type === 'error'),
++    'the refusal is explained instead of failing silently',
++  );
++});
++
++test('sending is refused while the view still holds a different session than the route names', async () => {
++  // The user navigated to another conversation and its details request has not
++  // landed: the previous conversation is still the bound one. Sending here
++  // delivered the message into that previous conversation, not the one the URL
++  // names — a task filed into the wrong chat.
++  const { view, messages, chatSends } = renderComposer({
++    session: { id: 'previous-session' } as ProjectSession,
++    routeSessionId: ROUTE_SESSION,
++  });
++  await act(async () => { view.result.current.setInput('hello'); });
++
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
++
++  assert.equal(chatSends().length, 0, 'nothing may be delivered into the previous conversation');
++  assert.equal(view.result.current.input, 'hello', 'the text stays for the retry');
++  assert.ok(messages.some((message) => message.type === 'error'));
++});
++
++test('a running turn does not take a message meant for the routed conversation', async () => {
++  // The view still holds the previous conversation while the route names the
++  // next one. With a turn running, a send would be steered into (or queued for)
++  // the previous conversation before any route check ran — the wrong-chat
++  // outcome again, just through the queue/steer path.
++  const { view, messages, sent } = renderComposer({
++    session: { id: 'previous-session' } as ProjectSession,
++    routeSessionId: ROUTE_SESSION,
++    isLoading: true,
++  });
++  await act(async () => { view.result.current.setInput('hello'); });
++
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
++
++  assert.deepEqual(sent, [], 'nothing is steered or queued into the previous conversation');
++  assert.equal(view.result.current.input, 'hello');
++  assert.ok(messages.some((message) => message.type === 'error'));
++});
++
++test('a chat whose route names the bound session still sends normally', async () => {
++  const { view, chatSends } = renderComposer({
++    session: { id: ROUTE_SESSION } as ProjectSession,
++    routeSessionId: ROUTE_SESSION,
++  });
++  await act(async () => { view.result.current.setInput('hello'); });
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++
++  assert.deepEqual(
++    chatSends().map((message) => [message.sessionId, message.content]),
++    [[ROUTE_SESSION, 'hello']],
++  );
++});
++
++test('a brand-new chat with no route session still allocates its session', async () => {
++  const { view, established, chatSends } = renderComposer({ session: null, routeSessionId: null });
++  await act(async () => { view.result.current.setInput('hello'); });
++
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  await act(async () => {
++    for (const pending of pendingCreates) {
++      createdCount += 1;
++      pending.resolve(jsonResponse({ success: true, data: { sessionId: 'session-1', sessionName: 'hello' } }, 201));
++    }
++    await new Promise((resolve) => setTimeout(resolve, 0));
++  });
++
++  assert.equal(createRequests(fetchMock).length, 1);
++  assert.deepEqual(established, ['session-1']);
++  assert.deepEqual(chatSends().map((message) => [message.sessionId, message.content]), [['session-1', 'hello']]);
++});
++
++test('once the route session resolves, sending goes to that session', async () => {
++  const { view, established, chatSends } = renderComposer({
++    session: null,
++    routeSessionId: ROUTE_SESSION,
++  });
++  await act(async () => { view.result.current.setInput('hello'); });
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
++  assert.equal(chatSends().length, 0);
++
++  // The details request lands: the route id is now bound to a session. The
++  // composer swaps to that session's scope, and the refused text must be there
++  // already — retyping it here would hide a refusal that ate the user's draft.
++  await act(async () => {
++    view.rerender({ session: { id: ROUTE_SESSION } as ProjectSession, routeSessionId: ROUTE_SESSION });
++  });
++  assert.equal(view.result.current.input, 'hello', 'the refused draft follows the session it was meant for');
++  await act(async () => {
++    void view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++
++  assert.equal(createRequests(fetchMock).length, 0, 'the existing session is used, never a new one');
++  assert.deepEqual(established, []);
++  assert.deepEqual(chatSends().map((message) => [message.sessionId, message.content]), [[ROUTE_SESSION, 'hello']]);
++});
++
++test('side-question submissions (/btw, send menu, Alt+Enter) refuse a mismatched or unresolved route without clearing text', async () => {
++  const { view, messages, sideQuestions } = renderComposer({
++    session: { id: 'previous-session' } as ProjectSession,
++    routeSessionId: ROUTE_SESSION,
++  });
++
++  // 1. /btw command while bound session differs from the route.
++  await act(async () => { view.result.current.setInput('/btw explain this'); });
++  await act(async () => {
++    await view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  assert.equal(sideQuestions().length, 0, '/btw must not hit the previous session');
++  assert.equal(view.result.current.input, '/btw explain this');
++
++  // 2. Send menu side-question action.
++  await act(async () => { view.result.current.setInput('explain via menu'); });
++  await act(async () => {
++    await view.result.current.handleSendMenuChoice('sideQuestion');
++  });
++  assert.equal(sideQuestions().length, 0, 'send menu sideQuestion must not hit the previous session');
++  assert.equal(view.result.current.input, 'explain via menu');
++
++  // 3. Option/Alt+Enter shortcut.
++  await act(async () => {
++    view.result.current.handleKeyDown({
++      key: 'Enter',
++      altKey: true,
++      shiftKey: false,
++      ctrlKey: false,
++      metaKey: false,
++      preventDefault: () => undefined,
++      nativeEvent: { isComposing: false },
++    } as unknown as Parameters<typeof view.result.current.handleKeyDown>[0]);
++  });
++  assert.equal(sideQuestions().length, 0, 'Alt+Enter must not hit the previous session');
++  assert.equal(view.result.current.input, 'explain via menu');
++  assert.equal(messages.filter((message) => message.type === 'error').length, 3);
++
++  // Matching route sends the side question normally.
++  await act(async () => {
++    view.rerender({ session: { id: ROUTE_SESSION } as ProjectSession, routeSessionId: ROUTE_SESSION });
++  });
++  await act(async () => {
++    view.result.current.setInput('/btw explain on target');
++  });
++  await act(async () => {
++    await view.result.current.handleSubmit({ preventDefault: () => undefined } as never);
++  });
++  assert.deepEqual(
++    sideQuestions().map((message) => [message.sessionId, message.question]),
++    [[ROUTE_SESSION, 'explain on target']],
++  );
++  assert.equal(view.result.current.input, '');
++});
++
++test('a side question refused while the route session is unresolved stays parked until binding', async () => {
++  const { view, sideQuestions } = renderComposer({
++    session: null,
++    routeSessionId: ROUTE_SESSION,
++  });
++
++  await act(async () => { view.result.current.setInput('what broke?'); });
++  await act(async () => {
++    await view.result.current.handleSendMenuChoice('sideQuestion');
++  });
++  assert.equal(sideQuestions().length, 0);
++
++  await act(async () => {
++    view.rerender({ session: { id: ROUTE_SESSION } as ProjectSession, routeSessionId: ROUTE_SESSION });
++  });
++  assert.equal(view.result.current.input, 'what broke?');
++
++  await act(async () => {
++    await view.result.current.handleSendMenuChoice('sideQuestion');
++  });
++  assert.deepEqual(
++    sideQuestions().map((message) => [message.sessionId, message.question]),
++    [[ROUTE_SESSION, 'what broke?']],
++  );
++});
+diff --git a/src/modules/i18n/locales/cs/chat.json b/src/modules/i18n/locales/cs/chat.json
+index 440b260..8290f4a 100644
+--- a/src/modules/i18n/locales/cs/chat.json
++++ b/src/modules/i18n/locales/cs/chat.json
+@@ -185,7 +185,8 @@
+       "willSend": "Odešle se po dokončení",
+       "edit": "Upravit zprávu ve frontě",
+       "delete": "Smazat zprávu ve frontě"
+-    }
++    },
++    "routeSessionUnresolved": "Tato konverzace se ještě načítá. Chvíli počkejte, nebo ji znovu otevřete v postranním panelu a odešlete znovu."
+   },
+   "composer": {
+     "reasoning": "Uvažování",
+diff --git a/src/modules/i18n/locales/de/chat.json b/src/modules/i18n/locales/de/chat.json
+index b800e0d..c8aaa4b 100644
+--- a/src/modules/i18n/locales/de/chat.json
++++ b/src/modules/i18n/locales/de/chat.json
+@@ -150,7 +150,8 @@
+       "willRead": "{{provider}} liest es beim nächsten Tool-Aufruf",
+       "attachments_one": "{{count}} Datei angehängt",
+       "attachments_other": "{{count}} Dateien angehängt"
+-    }
++    },
++    "routeSessionUnresolved": "Diese Unterhaltung wird noch geladen. Bitte kurz warten oder sie in der Seitenleiste erneut öffnen und dann senden."
+   },
+   "providerSelection": {
+     "title": "KI-Assistent wählen",
+diff --git a/src/modules/i18n/locales/en/chat.json b/src/modules/i18n/locales/en/chat.json
+index 6377cfa..657ba8d 100644
+--- a/src/modules/i18n/locales/en/chat.json
++++ b/src/modules/i18n/locales/en/chat.json
+@@ -204,7 +204,8 @@
+       "willRead": "{{provider}} reads it at its next tool call",
+       "attachments_one": "{{count}} file attached",
+       "attachments_other": "{{count}} files attached"
+-    }
++    },
++    "routeSessionUnresolved": "This conversation is still loading. Please wait a moment, or reopen it from the sidebar, then send again."
+   },
+   "composer": {
+     "reasoning": "Reasoning",
+diff --git a/src/modules/i18n/locales/es/chat.json b/src/modules/i18n/locales/es/chat.json
+index 2cb2cb1..bf4859c 100644
+--- a/src/modules/i18n/locales/es/chat.json
++++ b/src/modules/i18n/locales/es/chat.json
+@@ -176,7 +176,8 @@
+       "willSend": "Se enviará cuando esto termine",
+       "edit": "Editar mensaje en cola",
+       "delete": "Eliminar mensaje en cola"
+-    }
++    },
++    "routeSessionUnresolved": "Esta conversación todavía se está cargando. Espera un momento o vuelve a abrirla desde la barra lateral y envía de nuevo."
+   },
+   "composer": {
+     "reasoning": "Razonamiento",
+diff --git a/src/modules/i18n/locales/fr/chat.json b/src/modules/i18n/locales/fr/chat.json
+index 896188b..40b636d 100644
+--- a/src/modules/i18n/locales/fr/chat.json
++++ b/src/modules/i18n/locales/fr/chat.json
+@@ -144,7 +144,8 @@
+     "queue": {
+       "append": "Ajouter au message en file d'attente",
+       "notCombinable": "Impossible de mettre le message en file d'attente : une commande slash s'exécute à part et ne peut donc pas être combinée avec le message en file d'attente. Envoyez-la une fois le message en file d'attente envoyé."
+-    }
++    },
++    "routeSessionUnresolved": "Cette conversation est encore en cours de chargement. Patientez un instant ou rouvrez-la depuis la barre latérale, puis renvoyez."
+   },
+   "providerSelection": {
+     "title": "Choisissez votre assistant IA",
+diff --git a/src/modules/i18n/locales/he/chat.json b/src/modules/i18n/locales/he/chat.json
+index b3da5e8..c18e7c4 100644
+--- a/src/modules/i18n/locales/he/chat.json
++++ b/src/modules/i18n/locales/he/chat.json
+@@ -149,7 +149,8 @@
+       "willSend": "תישלח כשזה יסתיים",
+       "edit": "עריכת ההודעה שבתור",
+       "delete": "מחיקת ההודעה שבתור"
+-    }
++    },
++    "routeSessionUnresolved": "השיחה הזו עדיין נטענת. המתינו רגע או פתחו אותה מחדש מסרגל הצד ואז שלחו שוב."
+   },
+   "composer": {
+     "reasoning": "חשיבה",
+diff --git a/src/modules/i18n/locales/id/chat.json b/src/modules/i18n/locales/id/chat.json
+index ed53460..3cdb072 100644
+--- a/src/modules/i18n/locales/id/chat.json
++++ b/src/modules/i18n/locales/id/chat.json
+@@ -159,7 +159,8 @@
+       "willSend": "Akan dikirim setelah proses ini selesai",
+       "edit": "Edit pesan antrean",
+       "delete": "Hapus pesan antrean"
+-    }
++    },
++    "routeSessionUnresolved": "Percakapan ini masih dimuat. Tunggu sebentar atau buka lagi dari bilah samping, lalu kirim ulang."
+   },
+   "composer": {
+     "reasoning": "Penalaran",
+diff --git a/src/modules/i18n/locales/it/chat.json b/src/modules/i18n/locales/it/chat.json
+index 075bf75..71f8f93 100644
+--- a/src/modules/i18n/locales/it/chat.json
++++ b/src/modules/i18n/locales/it/chat.json
+@@ -143,7 +143,8 @@
+     "queue": {
+       "append": "Aggiungi al messaggio in coda",
+       "notCombinable": "Impossibile mettere in coda il messaggio: un comando con / viene eseguito da solo, quindi non può essere unito al messaggio in coda. Invialo dopo che il messaggio in coda è stato inviato."
+-    }
++    },
++    "routeSessionUnresolved": "Questa conversazione è ancora in caricamento. Attendi un momento o riaprila dalla barra laterale, poi invia di nuovo."
+   },
+   "providerSelection": {
+     "title": "Scegli il tuo assistente AI",
+diff --git a/src/modules/i18n/locales/ja/chat.json b/src/modules/i18n/locales/ja/chat.json
+index d28f802..25749f1 100644
+--- a/src/modules/i18n/locales/ja/chat.json
++++ b/src/modules/i18n/locales/ja/chat.json
+@@ -135,7 +135,8 @@
+     "queue": {
+       "append": "キュー内のメッセージに追加",
+       "notCombinable": "メッセージをキューに追加できませんでした: スラッシュコマンドは単独で実行されるため、キュー内のメッセージと結合できません。キュー内のメッセージが送信された後に送信してください。"
+-    }
++    },
++    "routeSessionUnresolved": "この会話はまだ読み込み中です。少し待つか、サイドバーから開き直してから送信してください。"
+   },
+   "providerSelection": {
+     "title": "AIアシスタントを選択",
+diff --git a/src/modules/i18n/locales/ko/chat.json b/src/modules/i18n/locales/ko/chat.json
+index 7d67e22..aec34ba 100644
+--- a/src/modules/i18n/locales/ko/chat.json
++++ b/src/modules/i18n/locales/ko/chat.json
+@@ -127,6 +127,7 @@
+     "loading": "로딩 중…"
+   },
+   "input": {
++    "routeSessionUnresolved": "이 대화는 아직 불러오는 중입니다. 잠시 기다리거나 사이드바에서 다시 연 뒤 전송하세요.",
+     "placeholder": "/를 입력하여 명령어, @를 입력하여 파일, 또는 {{provider}}에게 무엇이든 물어보세요...",
+     "placeholderDefault": "메시지를 입력하세요...",
+     "disabled": "입력 비활성화",
+diff --git a/src/modules/i18n/locales/pt-BR/chat.json b/src/modules/i18n/locales/pt-BR/chat.json
+index 4c7dbca..73c9925 100644
+--- a/src/modules/i18n/locales/pt-BR/chat.json
++++ b/src/modules/i18n/locales/pt-BR/chat.json
+@@ -171,7 +171,8 @@
+       "willSend": "Enviará quando isto terminar",
+       "edit": "Editar mensagem enfileirada",
+       "delete": "Excluir mensagem enfileirada"
+-    }
++    },
++    "routeSessionUnresolved": "Esta conversa ainda está carregando. Aguarde um momento ou reabra-a na barra lateral e envie novamente."
+   },
+   "composer": {
+     "reasoning": "Raciocínio",
+diff --git a/src/modules/i18n/locales/ru/chat.json b/src/modules/i18n/locales/ru/chat.json
+index bec3682..60529be 100644
+--- a/src/modules/i18n/locales/ru/chat.json
++++ b/src/modules/i18n/locales/ru/chat.json
+@@ -155,7 +155,8 @@
+     "queue": {
+       "append": "Добавить к сообщению в очереди",
+       "notCombinable": "Не удалось поставить сообщение в очередь: команда с / выполняется отдельно, поэтому её нельзя объединить с сообщением в очереди. Отправьте её после того, как сообщение в очереди будет отправлено."
+-    }
++    },
++    "routeSessionUnresolved": "Этот диалог ещё загружается. Подождите немного или откройте его заново на боковой панели и отправьте сообщение снова."
+   },
+   "providerSelection": {
+     "title": "Выберите вашего AI-ассистента",
+diff --git a/src/modules/i18n/locales/tr/chat.json b/src/modules/i18n/locales/tr/chat.json
+index 2630183..0bd303b 100644
+--- a/src/modules/i18n/locales/tr/chat.json
++++ b/src/modules/i18n/locales/tr/chat.json
+@@ -195,7 +195,8 @@
+       "willRead": "{{provider}} bunu bir sonraki araç çağrısında okuyacak",
+       "attachments_one": "{{count}} dosya eklendi",
+       "attachments_other": "{{count}} dosya eklendi"
+-    }
++    },
++    "routeSessionUnresolved": "Bu konuşma hâlâ yükleniyor. Kısa bir süre bekleyin veya kenar çubuğundan yeniden açıp tekrar gönderin."
+   },
+   "composer": {
+     "reasoning": "Düşünme",
+diff --git a/src/modules/i18n/locales/zh-CN/chat.json b/src/modules/i18n/locales/zh-CN/chat.json
+index 016eb42..67dc869 100644
+--- a/src/modules/i18n/locales/zh-CN/chat.json
++++ b/src/modules/i18n/locales/zh-CN/chat.json
+@@ -161,6 +161,7 @@
+       "edit": "编辑排队消息",
+       "delete": "删除排队消息"
+     },
++    "routeSessionUnresolved": "这个对话还在加载中。请稍等一下，或从侧边栏重新打开它，然后再发送。",
+     "attachmentRejected": {
+       "title_one": "{{count}} 个文件无法添加为附件",
+       "title_other": "{{count}} 个文件无法添加为附件",
+diff --git a/src/modules/i18n/locales/zh-TW/chat.json b/src/modules/i18n/locales/zh-TW/chat.json
+index f0e140c..b4766ad 100644
+--- a/src/modules/i18n/locales/zh-TW/chat.json
++++ b/src/modules/i18n/locales/zh-TW/chat.json
+@@ -137,7 +137,8 @@
+     "queue": {
+       "append": "加入排隊訊息",
+       "notCombinable": "無法將訊息加入排隊：斜線指令會單獨執行，因此無法與排隊訊息合併。請在排隊訊息送出後再傳送。"
+-    }
++    },
++    "routeSessionUnresolved": "這個對話還在載入中。請稍等一下，或從側邊欄重新開啟它，然後再傳送。"
+   },
+   "thinkingMode": {
+     "selector": {
+diff --git a/src/modules/project-workspace/ProjectMainRegion.tsx b/src/modules/project-workspace/ProjectMainRegion.tsx
+index e253e52..8540ac6 100644
+--- a/src/modules/project-workspace/ProjectMainRegion.tsx
++++ b/src/modules/project-workspace/ProjectMainRegion.tsx
+@@ -25,6 +25,7 @@ function ProjectMainRegion({
+     handleProjectSelect,
+     refreshProjectsSilently,
+     renameSession,
++    routeSessionId,
+   } = useProjectMainState();
+ 
+   const handleOpenSidebar = useCallback(() => {
+@@ -53,6 +54,7 @@ function ProjectMainRegion({
+     <WorkspaceMain
+       selectedProject={selectedProject}
+       selectedSession={selectedSession}
++      routeSessionId={routeSessionId}
+       activeTab={activeTab}
+       setActiveTab={setActiveTab}
+       ws={ws}
+diff --git a/src/modules/project-workspace/WorkspaceMain.tsx b/src/modules/project-workspace/WorkspaceMain.tsx
+index 839f2c1..29c6246 100644
+--- a/src/modules/project-workspace/WorkspaceMain.tsx
++++ b/src/modules/project-workspace/WorkspaceMain.tsx
+@@ -20,6 +20,8 @@ import WorkspaceErrorBoundary from '@/modules/project-workspace/WorkspaceErrorBo
+ type WorkspaceMainProps = {
+   selectedProject: Project | null;
+   selectedSession: ProjectSession | null;
++  /** The session id the route names, so the composer never mistakes "not resolved yet" for "brand-new chat". */
++  routeSessionId?: string | null;
+   activeTab: AppTab;
+   setActiveTab: Dispatch<SetStateAction<AppTab>>;
+   ws: WebSocket | null;
+@@ -44,6 +46,7 @@ type WorkspaceMainProps = {
+ function WorkspaceMain({
+   selectedProject,
+   selectedSession,
++  routeSessionId = null,
+   activeTab,
+   setActiveTab,
+   ws,
+@@ -170,6 +173,7 @@ function WorkspaceMain({
+                 informationViews={informationViews}
+                 selectedProject={selectedProject}
+                 selectedSession={selectedSession}
++                routeSessionId={routeSessionId}
+                 ws={ws}
+                 sendMessage={sendMessage}
+                 onFileOpen={handleFileOpen}
+diff --git a/src/modules/project-workspace/context/ProjectsStateContext.tsx b/src/modules/project-workspace/context/ProjectsStateContext.tsx
+index b5849e2..b8b05e0 100644
+--- a/src/modules/project-workspace/context/ProjectsStateContext.tsx
++++ b/src/modules/project-workspace/context/ProjectsStateContext.tsx
+@@ -27,7 +27,10 @@ type ProjectMainState = Pick<
+   | 'handleProjectSelect'
+   | 'refreshProjectsSilently'
+   | 'renameSession'
+->;
++> & {
++  /** The session id the route names; null on the project-only route. */
++  routeSessionId: string | null;
++};
+ 
+ type ProjectCommandState = Pick<
+   ProjectsState,
+@@ -99,8 +102,10 @@ export function ProjectsStateProvider({
+       handleProjectSelect: state.handleProjectSelect,
+       refreshProjectsSilently: state.refreshProjectsSilently,
+       renameSession: state.renameSession,
++      routeSessionId: sessionId ?? null,
+     }),
+     [
++      sessionId,
+       state.activeTab,
+       state.externalMessageUpdate,
+       state.handleProjectSelect,
