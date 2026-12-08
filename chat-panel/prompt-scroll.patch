@@ -88,7 +88,11 @@
      [visibleMessages, showThinking],
 --- a/src/modules/chat/hooks/useChatSessionState.ts
 +++ b/src/modules/chat/hooks/useChatSessionState.ts
-@@ -507,6 +507,7 @@
+@@ -504,9 +504,11 @@
+     if (align) {
++      container.dispatchEvent(new Event('devnow:show-prompt'));
+       container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top;
+     }
    }, []);
  
    const jumpToLatestPrompt = useCallback(() => {

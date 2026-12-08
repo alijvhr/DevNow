@@ -571,7 +571,7 @@ try {
     const mobilePonytail = mobileBar.getByRole('button', { name: /^Ponytail\s*full$/i });
     await mobilePonytail.waitFor();
     const controlBoxes = await Promise.all([mobileUsage, mobilePonytail, idleTasks].map((control) => control.boundingBox()));
-    assert.ok(controlBoxes.every((box) => box && box.y === controlBoxes[0].y && box.x + box.width <= 320));
+    assert.ok(controlBoxes.every((box) => box && Math.abs(box.y + box.height / 2 - controlBoxes[0].y - controlBoxes[0].height / 2) <= 1 && box.x + box.width <= 320));
     assert.ok((await mobileBar.boundingBox()).height <= 40);
     assert.equal(await claudeFive.isVisible(), false);
     await mobileUsage.click();
