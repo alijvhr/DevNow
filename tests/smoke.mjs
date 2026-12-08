@@ -122,6 +122,19 @@ try {
         const ponytail = origin + '/api/plugins/ponytail-controls/rpc';
         assert.equal((await fetch(ponytail + '/settings')).status, 401);
         const auth = { Authorization: `Bearer ${token}` };
+        const metadata = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+        assert.equal(metadata.name, 'devnow');
+        assert.equal((await health.json()).version, metadata.version);
+        const update = await fetch(origin + '/api/system/update', { method: 'POST', headers: auth });
+        assert.equal(update.status, 403);
+        assert.match((await update.json()).error, /github\.com\/alijvhr\/DevNow\/releases/);
+        const providerPlugins = origin + '/api/system/provider-plugins';
+        assert.equal((await fetch(providerPlugins + '/claude')).status, 401);
+        assert.equal((await fetch(providerPlugins + '/unknown', { headers: auth })).status, 404);
+        assert.equal((await fetch(providerPlugins + '/codex', {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'install', id: '../sample@fixture' }),
+        })).status, 400);
         assert.equal((await fetch(ponytail + '/mode?value=invalid', { method: 'POST', headers: auth })).status, 400);
         const pluginList = await fetch(origin + '/api/plugins', { headers: auth }).then((response) => response.json());
         assert.ok(pluginList.plugins.some(({ name, enabled }) => name === 'ponytail-controls' && enabled));

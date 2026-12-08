@@ -1,6 +1,6 @@
 # DevNow
 
-DevNow is a modified build of **CloudCLI UI** based on upstream version `1.37.11` (`@cloudcli-ai/cloudcli`). The systemd override selects the local server build and keeps the existing database, provider sign-ins, projects, and configured plugins. The chat panel is built from the matching upstream frontend source. [CloudCLI UI](https://github.com/siteboon/claudecodeui)
+DevNow is an independently released fork of CloudCLI UI. Its build baseline is pinned to upstream version `1.37.11`. DevNow checks its own GitHub releases and administrators install those releases manually. The local server keeps existing databases, provider sign-ins, projects, and plugins. [DevNow releases](https://github.com/alijvhr/DevNow/releases)
 
 The source includes server replacements, the chat composer patch, the Ponytail controls plugin, and build and test scripts. The usage and background-task panels can read from the separately installed Codex Usage, Claude Usage, and Agent Monitor plugins. See the [implementation notes](docs/implementation.md) and [upstream license and notices](LICENSE).
 
@@ -8,34 +8,39 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 
 - Use **Open/Create Project** with the folder icon. Enter or browse to a directory and leave the clone URL blank to open it or create it if missing. An existing project keeps its name and sessions.
 - Select **GPT-6.2 Sol** in a Codex chat. The catalog comes from the installed Codex CLI and refreshes after 60 seconds. A CLI catalog lists known models. A successful turn confirms access with the configured account.
-- The message editor follows the workspace theme and formats Markdown headings, lists, and code as you type. It hides the formatting markers in rendered text. Press Enter within a list to continue it, or Ctrl+Enter (Cmd+Enter on macOS) to send.
+- The message editor follows the workspace theme and formats Markdown headings, lists, and code as you type. It shows the formatting markers on the line you are editing, and on a whole code block while the cursor is inside it, and hides them elsewhere. Press Enter within a list to continue it, or Ctrl+Enter (Cmd+Enter on macOS) to send.
 - Unsent text in a session's composer, or in a new chat's composer, is saved for that chat and survives a page refresh or a service restart. A new chat also keeps its model and reasoning picks until you send it, and a session keeps its own model, reasoning, and permission mode.
-- Opening a chat scrolls to the end of its transcript. Scrolling up, even slightly, stops following new output until you scroll back to the bottom. After you send a prompt, it moves to the top of the view while the reply streams. The user prompt for the turn you’re reading stays pinned at the top. Scroll into an earlier or later turn to see its prompt, or use **Jump to latest prompt** to return to the newest turn. Long prompts show up to seven lines; select **Show more** to read the rest. Click a pinned prompt to scroll to the start of its turn.
+- A chat opened by session URL waits for that session to resolve before it accepts a send. Its draft stays associated with that session.
+- Opening a chat scrolls to the end of its transcript. Scrolling up, even slightly, stops following new output until you scroll back to the bottom. After you send a prompt, it moves to the top of the view while the reply streams. Scrolling while a reply streams leaves the view where you put it. Scroll down to the end to follow new output. The current turn’s prompt pins to the top and slides out of view as you scroll toward the end. It slides back when you scroll toward older messages. Scroll into an earlier or later turn to see its prompt, or use **Jump to latest prompt** to return to the newest turn. Long prompts show up to seven lines; select **Show more** at the bottom of the prompt to read the rest. Click a pinned prompt to scroll to the start of its turn.
 - The chat composer highlights the current Ponytail mode. Choose a mode to switch it, or open **Ponytail** from **Chat information** to set the host default and interactive Claude Code band preference.
 - Open **Chat information** for **Codex Usage**, **Claude Usage**, **Agent Monitor**, **Scheduled Prompt**, **Ponytail**, **Sessions**, and **Task Queue**. Agent Monitor tracks Claude Code processes, background agents, and shells.
 - **Shell** runs the interactive native CLIs. CloudCLI's regular chat uses the Claude Agent SDK or Codex SDK. Use Shell when you need Codex's native approval prompts or interactive commands.
+- A detached Shell stays available while it produces output and expires after 30 minutes with neither a client nor output.
 - Claude approvals remain pending until answered or cancelled. To set an expiry in milliseconds, set `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` in the service environment.
 - Use **Quick Settings → Theme** to select Light, Dark, or System. Select a provider and open the project model defaults in Quick Settings to choose the model and reasoning for new chats. Clearing the project selection restores the global preference.
+- Open **Settings → Agents → Claude or Codex → Plugins** to search installed plugins and plugins from configured marketplaces. Install, enable, or disable user-profile plugins and start a new session to load changes. Claude project and local installations are listed with their scope. Add marketplaces through the provider CLI.
 - **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
 - Set `DEVNOW_CODEX_STEERING=1` in the service environment to enable **Steer current response** for Codex. It uses the running turn's native App Server connection. Start a new turn after enabling the setting.
 
 ## Build and rollback
 
-The maintained source replacements are in `patches/`. The server build expects `@cloudcli-ai/cloudcli@1.37.11` installed at `/usr/lib/node_modules/@cloudcli-ai/cloudcli`. From the DevNow development checkout, run:
+The maintained source replacements are in `patches/`. The server build uses `@cloudcli-ai/cloudcli@1.37.11` at `/usr/lib/node_modules/@cloudcli-ai/cloudcli` as an input and copies its dependencies into the DevNow runtime. Set `DEVNOW_UPSTREAM_DIR` to use a separate unpacked copy of that pinned package with its dependencies installed. Both builds read the DevNow version from the checkout's tag history. For a source archive without Git metadata, set `DEVNOW_VERSION` to the archive's release version for both builds. From the DevNow checkout, run:
 
 ```bash
 node build.mjs
+./devnow version
 ```
 
-For a fresh service installation, run these commands from the selected release's installation directory under the service user's home. Stop the service before rebuilding its active runtime.
+Build and verify the server and frontend from the same DevNow revision before activating the release. For the service installation, run these commands from the selected release's installation directory under the service user's home after agent sessions are idle:
 
 ```bash
 node build.mjs
 node install-ponytail.mjs
+node install-chat-frontend.mjs /path/to/verified/dist
 ./apply-service.sh
 ```
 
-Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script targets an existing Linux `cloudcli` systemd service with its health endpoint on `127.0.0.1:3001` and runtime metadata under `/root/.cloudcli/`. Use Settings → Plugins to disable Ponytail Controls separately. To roll back the server, remove `/etc/systemd/system/cloudcli.service.d/95-local-native.conf`, run `systemctl daemon-reload`, and restart `cloudcli` when agent sessions are idle.
+Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script gives the existing Linux `cloudcli.service` unit the description **DevNow** and starts the matching local build. The unit name, health port, and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
 
 After building the server, run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
@@ -45,11 +50,11 @@ For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_W
 
 ## Chat composer controls
 
-The bar above the composer shows subscription usage and **Agent tasks**. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens installed dashboards and plugin views, such as usage, monitoring, statistics, token cost, Scheduled Prompt, Ponytail, Sessions, and Task Queue. Select the **Chat** tab to return from a dashboard.
+The bar above the composer shows subscription usage, Ponytail controls when installed, and **Agent tasks**. On phones, **Usage** and **Ponytail** open their controls on demand, and **Tasks** shows the running count. The Ponytail button shows the current mode when available. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens installed dashboards and plugin views, such as usage, monitoring, statistics, token cost, Scheduled Prompt, Ponytail, Sessions, and Task Queue. Select the **Chat** tab to return from a dashboard.
 
 Subscription usage loads automatically while the chat is visible and refreshes once a minute. Each quota window shows the time remaining and the reset weekday and time in your browser’s time zone.
 
-**Agent tasks** counts running subagents and confirmed background jobs for the current chat. The popup shows short titles and elapsed time when the task has a recorded start. Open **History** for past tasks and **Load older tasks** for earlier entries. Select a subagent to view its transcript. Ordinary tool calls appear in the chat transcript.
+**Agent tasks** counts running subagents and confirmed background jobs for the current chat, including Codex agents shown above the transcript after their parent turn ends. The popup shows short titles and elapsed time when the task has a recorded start. Open **History** for past tasks and **Load older tasks** for earlier entries. Select a subagent to view its transcript. Ordinary tool calls appear in the chat transcript.
 
 Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason.
 
@@ -63,7 +68,7 @@ node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
 ```
 
-The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. To roll back only the composer frontend, point that runtime’s `dist` link at the upstream npm package’s `dist` directory again.
+The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
 
 ## Project files
 
