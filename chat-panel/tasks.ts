@@ -51,6 +51,7 @@ export type TaskInput = {
     provider: string;
     nativeSessionId?: string | null;
     activeTurnStartedAt?: number | null;
+    runningLaunchToolIds?: ReadonlySet<string>;
     messages?: readonly Message[];
     liveTasks?: readonly LiveTask[];
     runningSessions?: readonly { sessionId: string; tasks?: readonly LiveTask[] }[];
@@ -127,13 +128,14 @@ function transcriptTiming(message: Message, live: LiveTask | undefined, status: 
     return { startedAt, endedAt: endedAt ?? (duration > 0 && Number.isFinite(estimatedEnd) ? estimatedEnd : null) };
 }
 
-function resolveTaskStatus(recorded: string | undefined, message: Message, live: LiveTask | undefined, activeTurnStartedAt: number | null | undefined): string {
+function resolveTaskStatus(recorded: string | undefined, message: Message, live: LiveTask | undefined, input: TaskInput): string {
     const status = recorded && recorded !== 'running' ? recorded : message.taskStatus?.status ?? recorded;
     if (status && status !== 'running') return status;
     if (live) return 'running';
+    if (message.toolId && input.runningLaunchToolIds?.has(message.toolId)) return 'running';
     // A missing completion leaves old transcript rows marked running. Only
     // a launch in the current turn or an independent live source confirms it.
-    return status === 'running' && activeTurnStartedAt != null && time(message.timestamp) >= activeTurnStartedAt
+    return status === 'running' && input.activeTurnStartedAt != null && time(message.timestamp) >= input.activeTurnStartedAt
         ? 'running' : 'unknown';
 }
 
@@ -203,7 +205,7 @@ export async function getTasks(input: TaskInput, rpc: TaskRpc): Promise<TaskResu
         const acknowledgedId = text(record(message.toolResult?.toolUseResult)?.agentId);
         const event = message.taskStatus;
         const live = matchLive(message.toolId, id, event?.taskId, acknowledgedId);
-        const status = resolveTaskStatus(agent.status, message, live, input.activeTurnStartedAt);
+        const status = resolveTaskStatus(message.workflow?.status ?? agent.status, message, live, input);
         const args = toolInput(message.toolInput);
         const activity = list(message.subagentActivity);
         const name = agent.name === id ? null : agent.name;
@@ -229,7 +231,7 @@ export async function getTasks(input: TaskInput, rpc: TaskRpc): Promise<TaskResu
         const type = event?.taskType ?? live?.taskType ?? (shellId ? 'local_bash' : undefined);
         const kind = taskKind(type);
         const args = toolInput(message.toolInput);
-        const status = resolveTaskStatus(workflow?.status, message, live, input.activeTurnStartedAt);
+        const status = resolveTaskStatus(workflow?.status, message, live, input);
         const command = kind === 'shell' ? text(args?.command) : null;
         const descriptions = [args?.description, event?.description, live?.description].filter((value) => text(value) !== command);
         rememberTask({

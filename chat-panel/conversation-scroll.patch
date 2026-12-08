@@ -1,5 +1,5 @@
 diff --git a/src/modules/chat/hooks/useChatSessionState.ts b/src/modules/chat/hooks/useChatSessionState.ts
-index 5e56816..5c865ec 100644
+index 5e56816..5fdcd95 100644
 --- a/src/modules/chat/hooks/useChatSessionState.ts
 +++ b/src/modules/chat/hooks/useChatSessionState.ts
 @@ -120,7 +120,8 @@ type ScrollRestoreState = {
@@ -12,7 +12,7 @@ index 5e56816..5c865ec 100644
      ?? null;
  
    return {
-@@ -245,6 +246,17 @@ export function useChatSessionState({
+@@ -245,8 +246,23 @@ export function useChatSessionState({
    const topLoadLockRef = useRef(false);
    const pendingScrollRestoreRef = useRef<ScrollRestoreState | null>(null);
    const pendingInitialScrollRef = useRef(true);
@@ -29,17 +29,24 @@ index 5e56816..5c865ec 100644
 +  };
    const messagesOffsetRef = useRef(0);
    const scrollPositionRef = useRef({ height: 0, top: 0 });
++  // When the user last scrolled up by hand, and whether that left the end: an
++  // upward move inside the 50px follow zone must not snap back on the next resize.
++  const userScrollAtRef = useRef(0);
++  const userLeftEndRef = useRef(false);
    const loadAllFinishedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-@@ -305,6 +317,8 @@ export function useChatSessionState({
+   const loadAllOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+   const lastLoadedSessionKeyRef = useRef<string | null>(null);
+@@ -305,6 +321,9 @@ export function useChatSessionState({
      topLoadLockRef.current = false;
      pendingScrollRestoreRef.current = null;
      pendingInitialScrollRef.current = true;
 +    stickToEndRef.current = true;
++    userLeftEndRef.current = false;
 +    anchorLockRef.current = null;
      lastLoadedSessionKeyRef.current = null;
  
      if (loadAllOverlayTimerRef.current) {
-@@ -459,26 +473,43 @@ export function useChatSessionState({
+@@ -459,26 +478,43 @@ export function useChatSessionState({
      isUserScrolledUpRef.current = isUserScrolledUp;
    }, [isUserScrolledUp]);
  
@@ -90,7 +97,7 @@ index 5e56816..5c865ec 100644
    }, []);
  
    const loadOlderMessages = useCallback(
-@@ -490,7 +521,6 @@ export function useChatSessionState({
+@@ -490,7 +526,6 @@ export function useChatSessionState({
  
        isLoadingMoreRef.current = true;
        setIsLoadingMoreMessages(true);
@@ -98,7 +105,7 @@ index 5e56816..5c865ec 100644
  
        try {
          const result = await sessionStore.fetchMore(selectedSession.id, {
-@@ -521,7 +551,8 @@ export function useChatSessionState({
+@@ -521,7 +556,8 @@ export function useChatSessionState({
            return false;
          }
  
@@ -108,7 +115,7 @@ index 5e56816..5c865ec 100644
          setVisibleMessageCount((prev) => prev + SESSION_MESSAGES_PAGE_SIZE);
          if (!slot.hasMore) {
            allMessagesLoadedRef.current = true;
-@@ -546,8 +577,14 @@ export function useChatSessionState({
+@@ -546,8 +582,20 @@ export function useChatSessionState({
      const container = scrollContainerRef.current;
      if (!container) return;
  
@@ -119,13 +126,19 @@ index 5e56816..5c865ec 100644
 +      lock.offset = lock.anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
 +    }
 +
-+    const scrolledAway = !isNearLatestPrompt();
++    const previous = scrollPositionRef.current;
++    if (performance.now() - userScrollAtRef.current < 300 && container.scrollTop < previous.top - 1) {
++      userLeftEndRef.current = true;
++    } else if (container.scrollHeight - container.scrollTop - container.clientHeight <= 2) {
++      userLeftEndRef.current = false;
++    }
++    const scrolledAway = (stickToEndRef.current && userLeftEndRef.current) || !isNearLatestPrompt();
 +    isUserScrolledUpRef.current = scrolledAway;
 +    setIsUserScrolledUp(scrolledAway);
      scrollPositionRef.current = {
        height: container.scrollHeight,
        top: container.scrollTop,
-@@ -580,7 +617,7 @@ export function useChatSessionState({
+@@ -580,7 +628,7 @@ export function useChatSessionState({
        const didLoad = await loadOlderMessages(container);
        if (didLoad) topLoadLockRef.current = true;
      }
@@ -134,7 +147,7 @@ index 5e56816..5c865ec 100644
  
    const wasChatActiveRef = useRef(isActive);
    useLayoutEffect(() => {
-@@ -597,6 +634,7 @@ export function useChatSessionState({
+@@ -597,6 +645,7 @@ export function useChatSessionState({
            - container.getBoundingClientRect().top
          );
          container.scrollTop += nextAnchorOffset - anchorOffset;
@@ -142,7 +155,7 @@ index 5e56816..5c865ec 100644
        } else {
          container.scrollTop = top + Math.max(container.scrollHeight - height, 0);
        }
-@@ -605,11 +643,13 @@ export function useChatSessionState({
+@@ -605,11 +654,13 @@ export function useChatSessionState({
      }
  
      if (becameActive) {
@@ -160,15 +173,16 @@ index 5e56816..5c865ec 100644
  
    // Reset scroll/pagination state on session change
    useEffect(() => {
-@@ -631,6 +671,7 @@ export function useChatSessionState({
+@@ -631,6 +682,8 @@ export function useChatSessionState({
      setSearchTarget(null);
  
      pendingInitialScrollRef.current = true;
 +    stickToEndRef.current = true;
++    userLeftEndRef.current = false;
      setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES);
      topLoadLockRef.current = false;
      pendingScrollRestoreRef.current = null;
-@@ -638,16 +679,8 @@ export function useChatSessionState({
+@@ -638,16 +691,8 @@ export function useChatSessionState({
      setIsUserScrolledUp(false);
    }, [selectedProject?.projectId, selectedSession?.id]);
  
@@ -187,7 +201,7 @@ index 5e56816..5c865ec 100644
    useEffect(() => {
      if (!isActive) return;
      if (!pendingInitialScrollRef.current || !scrollContainerRef.current || isLoadingSessionMessages) return;
-@@ -662,7 +695,7 @@ export function useChatSessionState({
+@@ -662,7 +707,7 @@ export function useChatSessionState({
  
      const tick = () => {
        if (!pendingInitialScrollRef.current || !scrollContainerRef.current) return;
@@ -196,7 +210,7 @@ index 5e56816..5c865ec 100644
        if (container.scrollHeight === lastHeight) {
          stableCount++;
        } else {
-@@ -680,7 +713,7 @@ export function useChatSessionState({
+@@ -680,7 +725,7 @@ export function useChatSessionState({
      return () => {
        if (rafId) cancelAnimationFrame(rafId);
      };
@@ -205,7 +219,7 @@ index 5e56816..5c865ec 100644
  
    // Session replay/subscription remains active regardless of which main tab is
    // visible. Only persisted-history HTTP traffic is visibility-gated below.
-@@ -780,14 +813,23 @@ export function useChatSessionState({
+@@ -780,14 +825,23 @@ export function useChatSessionState({
  
      // Fetch from server → store updates → chatMessages re-derives automatically
      setIsLoadingSessionMessages(true);
@@ -234,7 +248,7 @@ index 5e56816..5c865ec 100644
        if (slot) {
          setHasMoreMessages(slot.hasMore);
          setTotalMessages(slot.total);
-@@ -798,7 +840,7 @@ export function useChatSessionState({
+@@ -798,7 +852,7 @@ export function useChatSessionState({
        }
        setIsLoadingSessionMessages(false);
      }).catch(() => {
@@ -243,7 +257,7 @@ index 5e56816..5c865ec 100644
      });
    }, [
      isActive,
-@@ -832,13 +874,13 @@ export function useChatSessionState({
+@@ -832,13 +886,13 @@ export function useChatSessionState({
        try {
          // Skip store refresh during active streaming
          if (!isProcessing) {
@@ -259,7 +273,7 @@ index 5e56816..5c865ec 100644
                }
              }, 200);
            }
-@@ -852,7 +894,7 @@ export function useChatSessionState({
+@@ -852,7 +906,7 @@ export function useChatSessionState({
    }, [
      externalMessageUpdate,
      requestLatestMessages,
@@ -268,7 +282,7 @@ index 5e56816..5c865ec 100644
      selectedProject,
      selectedSession,
      isProcessing,
-@@ -947,9 +989,13 @@ export function useChatSessionState({
+@@ -947,9 +1001,13 @@ export function useChatSessionState({
          );
  
          if (targetElement) {
@@ -285,7 +299,7 @@ index 5e56816..5c865ec 100644
            searchScrollTimerRef.current = null;
            searchScrollActiveRef.current = false;
            return;
-@@ -1000,10 +1046,64 @@ export function useChatSessionState({
+@@ -1000,10 +1058,64 @@ export function useChatSessionState({
      fetchInitialTokenUsage();
    }, [selectedSession?.id]);
  
@@ -353,7 +367,7 @@ index 5e56816..5c865ec 100644
  
    useEffect(() => {
      if (!isActive) return;
-@@ -1018,14 +1118,14 @@ export function useChatSessionState({
+@@ -1018,20 +1130,32 @@ export function useChatSessionState({
      if (isLoadingMoreRef.current || isLoadingMoreMessages || pendingScrollRestoreRef.current) return;
      if (searchScrollActiveRef.current) return;
  
@@ -376,7 +390,26 @@ index 5e56816..5c865ec 100644
  
    useEffect(() => {
      const container = scrollContainerRef.current;
-@@ -1052,7 +1152,6 @@ export function useChatSessionState({
+     if (!container) return;
++    // Wheel, touch, keys, or the scrollbar (a pointerdown on the pane itself).
++    const markUserScroll = (event: Event) => {
++      const upward = event instanceof WheelEvent ? event.deltaY < 0
++        : event instanceof KeyboardEvent ? ['ArrowUp', 'PageUp', 'Home'].includes(event.key)
++          : event.type === 'touchmove' || event.target === container;
++      if (upward) userScrollAtRef.current = performance.now();
++    };
++    const inputs = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+     container.addEventListener('scroll', handleScroll);
+-    return () => container.removeEventListener('scroll', handleScroll);
++    for (const type of inputs) container.addEventListener(type, markUserScroll, { passive: true });
++    return () => {
++      container.removeEventListener('scroll', handleScroll);
++      for (const type of inputs) container.removeEventListener(type, markUserScroll);
++    };
+   }, [handleScroll]);
+ 
+   // "Load all" overlay visibility is driven by scroll-to-top in handleScroll;
+@@ -1052,7 +1176,6 @@ export function useChatSessionState({
      }
  
      const container = scrollContainerRef.current;
@@ -384,7 +417,7 @@ index 5e56816..5c865ec 100644
  
      try {
        const slot = await sessionStore.fetchFromServer(requestSessionId, {
-@@ -1067,8 +1166,9 @@ export function useChatSessionState({
+@@ -1067,8 +1190,9 @@ export function useChatSessionState({
        if (currentSessionId !== requestSessionId) return;
  
        if (slot) {
@@ -396,7 +429,7 @@ index 5e56816..5c865ec 100644
          }
  
          setHasMoreMessages(false);
-@@ -1179,6 +1279,7 @@ export function useChatSessionState({
+@@ -1179,6 +1303,7 @@ export function useChatSessionState({
      setTokenBudget,
      visibleMessageCount,
      visibleMessages,
@@ -404,7 +437,7 @@ index 5e56816..5c865ec 100644
      loadEarlierMessages,
      revealMessage,
      loadAllMessages,
-@@ -1189,8 +1290,8 @@ export function useChatSessionState({
+@@ -1189,8 +1314,8 @@ export function useChatSessionState({
      showLoadAllOverlay,
      createDiff,
      scrollContainerRef,

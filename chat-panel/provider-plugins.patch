@@ -1,0 +1,52 @@
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -1515,7 +1515,7 @@
+ export type AgentProvider = LLMProvider;
+ 
+ /** One category of per-agent configuration in the agents settings tab (account, permissions, MCP servers or skills); use it to key which panel the tab renders. */
+-export type AgentCategory = 'account' | 'permissions' | 'mcp' | 'skills';
++export type AgentCategory = 'account' | 'permissions' | 'mcp' | 'skills' | 'plugins';
+ 
+ /** How much Codex may do without asking, from prompting on every edit to bypassing permission checks entirely; persisted as the Codex agent's permission setting. */
+ export type CodexPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
+--- a/src/modules/settings/tabs/agents-settings/AgentsSettingsTab.tsx
++++ b/src/modules/settings/tabs/agents-settings/AgentsSettingsTab.tsx
+@@ -36,7 +36,9 @@
+   const visibleCategories = useMemo<AgentCategory[]>(() => (
+     selectedAgent === 'opencode'
+       ? ['account', 'permissions', 'mcp']
+-      : ['account', 'permissions', 'mcp', 'skills']
++      : selectedAgent === 'cursor'
++        ? ['account', 'permissions', 'mcp', 'skills']
++        : ['account', 'permissions', 'mcp', 'skills', 'plugins']
+   ), [selectedAgent]);
+ 
+   const visibleAgents = useMemo<AgentProvider[]>(() => {
+--- a/src/modules/settings/tabs/agents-settings/sections/AgentCategoryTabsSection.tsx
++++ b/src/modules/settings/tabs/agents-settings/sections/AgentCategoryTabsSection.tsx
+@@ -38,6 +38,7 @@
+             {category === 'account' && t('tabs.account')}
+             {category === 'permissions' && t('tabs.permissions')}
+             {category === 'mcp' && t('tabs.mcpServers')}
++            {category === 'plugins' && t('tabs.plugins', { defaultValue: 'Plugins' })}
+             {category === 'skills' && t('tabs.skills', {
+               defaultValue: selectedAgent === 'opencode' ? 'Shared Skills' : 'Skills',
+             })}
+--- a/src/modules/settings/tabs/agents-settings/sections/AgentCategoryContentSection.tsx
++++ b/src/modules/settings/tabs/agents-settings/sections/AgentCategoryContentSection.tsx
+@@ -1,3 +1,4 @@
++import ProviderPlugins from './content/ProviderPlugins';
+ import type { AgentCategory, AgentContextByProvider, AgentProvider, AgentSettingsProject, ClaudePermissionsState, CodexPermissionMode, CursorPermissionsState, McpProject, SkillsProject } from '@/shared/types';
+ import { McpServers } from '@/modules/mcp';
+ import { ProviderSkills } from '@/modules/skills';
+@@ -98,6 +99,10 @@
+         />
+       )}
+ 
++      {selectedCategory === 'plugins' && (selectedAgent === 'claude' || selectedAgent === 'codex') && (
++        <ProviderPlugins key={selectedAgent} provider={selectedAgent} />
++      )}
++
+       {selectedCategory === 'skills' && selectedAgent !== 'opencode' && (
+         <ProviderSkills
+           selectedProvider={selectedAgent}

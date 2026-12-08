@@ -1,0 +1,288 @@
+--- a/server/modules/system/system.module.ts
++++ b/server/modules/system/system.module.ts
+@@ -1,62 +1,13 @@
+-import os from 'node:os';
++import express from 'express';
+ 
+-import spawn from 'cross-spawn';
+-import type { Router } from 'express';
+-
+-import { createSystemRouter } from './system.routes.js';
+-import { createSystemUpdateService } from './system.service.js';
+-
+-type SystemModuleOptions = {
+-  appRoot: string;
+-  installMode: 'git' | 'npm';
+-  isPlatform: boolean;
+-};
+-
+-function runShellCommand(
+-  command: string,
+-  workingDirectory: string,
+-  environment: NodeJS.ProcessEnv,
+-  onOutput: (output: string) => void,
+-  onErrorOutput: (errorOutput: string) => void,
+-): Promise<{ exitCode: number | null; output: string; errorOutput: string }> {
+-  return new Promise((resolve, reject) => {
+-    const childProcess = spawn('sh', ['-c', command], {
+-      cwd: workingDirectory,
+-      env: environment,
+-    });
+-    let output = '';
+-    let errorOutput = '';
+-
+-    childProcess.stdout?.on('data', (data: Buffer) => {
+-      const text = data.toString();
+-      output += text;
+-      onOutput(text);
+-    });
+-    childProcess.stderr?.on('data', (data: Buffer) => {
+-      const text = data.toString();
+-      errorOutput += text;
+-      onErrorOutput(text);
+-    });
+-    childProcess.once('error', reject);
+-    childProcess.once('close', (exitCode) => {
+-      resolve({ exitCode, output, errorOutput });
++/** DevNow releases are installed through the project's build and deployment procedure. */
++export function createSystemModule(): express.Router {
++  const router = express.Router();
++  router.post('/update', (_request, response) => {
++    response.status(403).json({
++      success: false,
++      error: 'Install a DevNow release from https://github.com/alijvhr/DevNow/releases.',
+     });
+   });
++  return router;
+ }
+-
+-/**
+- * Builds the authenticated system router for the server entrypoint using the
+- * installation details it already resolves for health and startup metadata.
+- */
+-export function createSystemModule(options: SystemModuleOptions): Router {
+-  const systemUpdateService = createSystemUpdateService({
+-    ...options,
+-    homeDirectory: os.homedir(),
+-    environment: process.env,
+-    runShellCommand,
+-    logInfo: (message, detail) => console.log(message, detail ?? ''),
+-    logError: (message, detail) => console.error(message, detail ?? ''),
+-  });
+-
+-  return createSystemRouter(systemUpdateService);
+-}
+--- a/server/modules/cli/cli.service.ts
++++ b/server/modules/cli/cli.service.ts
+@@ -19,8 +19,6 @@
+   fileSystem: CliFileSystem;
+   output: CliOutput;
+   sandboxService: SandboxCommandService;
+-  getLatestPackageVersion(): Promise<string>;
+-  updateGlobalPackage(): void;
+   startServer(): Promise<void>;
+   startBrowserUseMcp(): Promise<void>;
+ };
+@@ -67,16 +65,6 @@
+   return parsedArguments;
+ }
+ 
+-function isNewerVersion(candidateVersion: string, currentVersion: string): boolean {
+-  const candidateParts = candidateVersion.split('.').map(Number);
+-  const currentParts = currentVersion.split('.').map(Number);
+-  for (let partIndex = 0; partIndex < 3; partIndex += 1) {
+-    if (candidateParts[partIndex] > currentParts[partIndex]) return true;
+-    if (candidateParts[partIndex] < currentParts[partIndex]) return false;
+-  }
+-  return false;
+-}
+-
+ function showStatus(dependencies: CliServiceDependencies): void {
+   const { environment, fileSystem, output } = dependencies;
+   const databasePath = environment.DATABASE_PATH || dependencies.defaultDatabasePath;
+@@ -84,7 +72,7 @@
+   const claudeProjectsPath = path.join(dependencies.homeDirectory, '.claude', 'projects');
+   const environmentFilePath = path.join(dependencies.applicationRoot, '.env');
+ 
+-  output.log(`\n${terminalTextStyles.bright('CloudCLI UI - Status')}\n`);
++  output.log(`\n${terminalTextStyles.bright('DevNow UI - Status')}\n`);
+   output.log(terminalTextStyles.dim('═'.repeat(60)));
+   output.log(`\n${terminalTextStyles.info('[INFO]')} Version: ${terminalTextStyles.bright(dependencies.packageMetadata.version)}`);
+   output.log(`\n${terminalTextStyles.info('[INFO]')} Installation Directory:`);
+@@ -118,28 +106,26 @@
+     : terminalTextStyles.warn('[WARN] Not found (using defaults)')}`);
+   output.log(`\n${terminalTextStyles.dim('═'.repeat(60))}`);
+   output.log(`\n${terminalTextStyles.tip('[TIP]')} Hints:`);
+-  output.log(`      ${terminalTextStyles.dim('>')} Use ${terminalTextStyles.bright('cloudcli --port 8080')} to run on a custom port`);
+-  output.log(`      ${terminalTextStyles.dim('>')} Use ${terminalTextStyles.bright('cloudcli --database-path /path/to/db')} for custom database`);
+-  output.log(`      ${terminalTextStyles.dim('>')} Run ${terminalTextStyles.bright('cloudcli help')} for all options`);
++  output.log(`      ${terminalTextStyles.dim('>')} Use ${terminalTextStyles.bright('devnow --port 8080')} to run on a custom port`);
++  output.log(`      ${terminalTextStyles.dim('>')} Use ${terminalTextStyles.bright('devnow --database-path /path/to/db')} for custom database`);
++  output.log(`      ${terminalTextStyles.dim('>')} Run ${terminalTextStyles.bright('devnow help')} for all options`);
+   output.log(`      ${terminalTextStyles.dim('>')} Access the UI at http://localhost:${environment.SERVER_PORT || environment.PORT || '3001'}\n`);
+ }
+ 
+ function showHelp(dependencies: CliServiceDependencies): void {
+   dependencies.output.log(`
+ ╔═══════════════════════════════════════════════════════════════╗
+-║              CloudCLI - Command Line Tool               ║
++║              DevNow - Command Line Tool               ║
+ ╚═══════════════════════════════════════════════════════════════╝
+ 
+ Usage:
+-  claude-code-ui [command] [options]
+-  cloudcli [command] [options]
++  devnow [command] [options]
+ 
+ Commands:
+-  start            Start the CloudCLI server (default)
++  start            Start the DevNow server (default)
+   sandbox          Manage Docker sandbox environments
+   browser-use-mcp  Run Browser MCP stdio server
+   status           Show configuration and data locations
+-  update           Update to the latest version
+   help             Show this help information
+   version          Show version information
+ 
+@@ -150,10 +136,10 @@
+   -v, --version               Show version information
+ 
+ Examples:
+-  $ cloudcli                        # Start with defaults
+-  $ cloudcli --port 8080            # Start on port 8080
+-  $ cloudcli sandbox ~/my-project   # Run in a Docker sandbox
+-  $ cloudcli status                 # Show configuration
++  $ devnow                        # Start with defaults
++  $ devnow --port 8080            # Start on port 8080
++  $ devnow sandbox ~/my-project   # Run in a Docker sandbox
++  $ devnow status                 # Show configuration
+ 
+ Environment Variables:
+   SERVER_PORT         Set server port (default: 3001)
+@@ -176,46 +162,6 @@
+  * cross-module startup dependency is explicit and required.
+  */
+ export function createCliService(dependencies: CliServiceDependencies): CliApplication {
+-  const checkForUpdates = async (silent = false): Promise<boolean> => {
+-    try {
+-      const latestVersion = await dependencies.getLatestPackageVersion();
+-      const currentVersion = dependencies.packageMetadata.version;
+-      if (isNewerVersion(latestVersion, currentVersion)) {
+-        dependencies.output.log(`\n${terminalTextStyles.warn('[UPDATE]')} New version available: ${terminalTextStyles.bright(latestVersion)} (current: ${currentVersion})`);
+-        dependencies.output.log(`         Run ${terminalTextStyles.bright('cloudcli update')} to update\n`);
+-        return true;
+-      }
+-      if (!silent) {
+-        dependencies.output.log(`${terminalTextStyles.ok('[OK]')} You are on the latest version (${currentVersion})`);
+-      }
+-      return false;
+-    } catch {
+-      if (!silent) {
+-        dependencies.output.log(`${terminalTextStyles.warn('[WARN]')} Could not check for updates`);
+-      }
+-      return false;
+-    }
+-  };
+-
+-  const updatePackage = async (): Promise<void> => {
+-    dependencies.output.log(`${terminalTextStyles.info('[INFO]')} Checking for updates...`);
+-    const hasUpdate = await checkForUpdates(true);
+-    if (!hasUpdate) {
+-      dependencies.output.log(`${terminalTextStyles.ok('[OK]')} Already on the latest version (${dependencies.packageMetadata.version})`);
+-      return;
+-    }
+-
+-    try {
+-      dependencies.output.log(`${terminalTextStyles.info('[INFO]')} Updating ${dependencies.packageMetadata.version}...`);
+-      dependencies.updateGlobalPackage();
+-      dependencies.output.log(`${terminalTextStyles.ok('[OK]')} Update complete! Restart cloudcli to use the new version.`);
+-    } catch (error) {
+-      const message = error instanceof Error ? error.message : String(error);
+-      dependencies.output.error(`${terminalTextStyles.error('[ERROR]')} Update failed: ${message}`);
+-      dependencies.output.log(`${terminalTextStyles.tip('[TIP]')} Try running manually: npm update -g @cloudcli-ai/cloudcli`);
+-    }
+-  };
+-
+   return {
+     async run(argumentsList) {
+       const parsedArguments = parseCliArguments(argumentsList);
+@@ -230,7 +176,6 @@
+ 
+       switch (parsedArguments.command) {
+         case 'start':
+-          void checkForUpdates(true);
+           await dependencies.startServer();
+           return 0;
+         case 'sandbox':
+@@ -249,11 +194,11 @@
+           dependencies.output.log(dependencies.packageMetadata.version);
+           return 0;
+         case 'update':
+-          await updatePackage();
+-          return 0;
++          dependencies.output.error('Install a DevNow release from https://github.com/alijvhr/DevNow/releases.');
++          return 1;
+         default:
+           dependencies.output.error(`\n❌ Unknown command: ${parsedArguments.command}`);
+-          dependencies.output.log('   Run "cloudcli help" for usage information.\n');
++          dependencies.output.log('   Run "devnow help" for usage information.\n');
+           return 1;
+       }
+     },
+--- a/server/modules/cli/cli.module.ts
++++ b/server/modules/cli/cli.module.ts
+@@ -1,4 +1,4 @@
+-import { execFileSync, execSync } from 'node:child_process';
++import { execFileSync } from 'node:child_process';
+ import fs from 'node:fs';
+ import os from 'node:os';
+ import path from 'node:path';
+@@ -69,18 +69,6 @@
+     fileSystem,
+     output,
+     sandboxService,
+-    getLatestPackageVersion: async () => {
+-      // Yield first so the default `start` command can begin loading the server
+-      // before this best-effort npm registry check runs.
+-      await new Promise<void>((resolve) => setImmediate(resolve));
+-      return execSync(
+-        'npm show @cloudcli-ai/cloudcli version',
+-        { encoding: 'utf8' },
+-      ).trim();
+-    },
+-    updateGlobalPackage: () => {
+-      execSync('npm update -g @cloudcli-ai/cloudcli', { stdio: 'inherit' });
+-    },
+     startServer: async () => {
+       // The server executable is an entrypoint rather than a feature module,
+       // so it has no barrel contract to import through.
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -75,11 +75,7 @@
+         return null;
+     }
+ })();
+-const systemRoutes = createSystemModule({
+-    appRoot: APP_ROOT,
+-    installMode,
+-    isPlatform: IS_PLATFORM,
+-});
++const systemRoutes = createSystemModule();
+ console.log('SERVER_PORT from env:', process.env.SERVER_PORT);
+ 
+ const app = express();
+@@ -387,12 +383,12 @@
+ 
+             console.log('');
+             console.log(terminalTextStyles.dim('═'.repeat(63)));
+-            console.log(`  ${terminalTextStyles.bright('CloudCLI Server - Ready')}`);
++            console.log(`  ${terminalTextStyles.bright('DevNow Server - Ready')}`);
+             console.log(terminalTextStyles.dim('═'.repeat(63)));
+             console.log('');
+             console.log(`${terminalTextStyles.info('[INFO]')} Server URL:  ${terminalTextStyles.bright('http://' + DISPLAY_HOST + ':' + SERVER_PORT)}`);
+             console.log(`${terminalTextStyles.info('[INFO]')} Installed at: ${terminalTextStyles.dim(appInstallPath)}`);
+-            console.log(`${terminalTextStyles.tip('[TIP]')}  Run "cloudcli status" for full configuration details`);
++            console.log(`${terminalTextStyles.tip('[TIP]')}  Run "devnow status" for full configuration details`);
+             console.log('');
+ 
+             // OpenCode turn servers a killed CloudCLI process left behind keep

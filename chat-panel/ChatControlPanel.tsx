@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, ListTree, Scissors } from 'lucide-react';
+import { Activity, ChevronDown, ListTree, Scissors } from 'lucide-react';
 
 import type { BackgroundTaskSummary, ChatMessage } from '@/shared/types';
 import { api } from '@/shared/api';
@@ -7,6 +7,7 @@ import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/sha
 import { useOptionalPlugins } from '@/modules/plugins';
 import { SubagentPanel } from '@/modules/chat/tools/SubagentPanel';
 import { createCachedDiffCalculator } from '@/modules/chat/utils/messageTransforms';
+import { listRunningBackgroundLaunches } from '@/modules/chat/utils/backgroundTasks';
 import { getTasks, isActiveTask, taskDuration } from '@/modules/chat/composer/tasks';
 import type { TaskItem, TaskResult } from '@/modules/chat/composer/tasks';
 import { formatUsageReset, getUsage } from '@/modules/chat/composer/usage';
@@ -36,6 +37,7 @@ const MODES = ['off', 'lite', 'full', 'ultra'] as const;
 type PonytailMode = typeof MODES[number];
 const USAGE_REFRESH_MS = 60_000;
 const TASK_REFRESH_MS = 4_000;
+const toolbarButton = 'inline-flex h-9 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring';
 
 function dateTime(value: string | number | Date | null) {
     if (value === null) return null;
@@ -47,6 +49,8 @@ function UsageBars({ provider, active }: { provider: 'claude' | 'codex'; active:
     // These are account-wide subscription windows from the selected provider.
     const [usage, setUsage] = useState<UsageResult | null>(null);
     const [now, setNow] = useState(Date.now);
+    const [open, setOpen] = useState(false);
+    const titleId = useId();
 
     useEffect(() => {
         if (!active) return;
@@ -65,29 +69,50 @@ function UsageBars({ provider, active }: { provider: 'claude' | 'codex'; active:
     }, [provider, active]);
 
     const label = provider === 'claude' ? 'Claude' : 'Codex';
-    return (
-        <section aria-label={`${label} subscription usage`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            <span className="font-medium">{label} usage</span>
+    const usageDetails = (
+        <>
+            <span className="font-medium">{label}</span>
             {!usage && <span role="status" className="text-muted-foreground">Loading…</span>}
             {usage?.windows.map((limit) => {
                 const used = `${Math.round(limit.percent)}%`;
                 const reset = formatUsageReset(limit.resetsAt, now);
                 return (
-                    <div key={limit.label} className="grid min-w-24 flex-1 gap-0.5" title={reset ?? undefined}>
-                        <div className="flex justify-between gap-2">
-                            <span>{limit.label}</span><span className="tabular-nums">{used}</span>
-                        </div>
+                    <div key={limit.label} className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={reset ?? undefined}>
+                        <span className="text-muted-foreground">{limit.label}</span>
                         <div role="progressbar" aria-label={`${label} ${limit.label} usage`} aria-valuemin={0} aria-valuemax={100}
                             aria-valuenow={limit.percent} aria-valuetext={reset ? `${used} used. Resets in ${reset}.` : `${used} used`}
-                            className="h-1.5 overflow-hidden rounded-full bg-muted">
+                            className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-muted sm:w-16">
                             <div className={`h-full rounded-full ${limit.percent >= 90 ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${limit.percent}%` }} />
                         </div>
-                        {reset && <time dateTime={limit.resetsAt ?? undefined} className="text-muted-foreground">{reset}</time>}
+                        <span className="tabular-nums">{used}</span>
+                        {reset && <time dateTime={limit.resetsAt ?? undefined} className="truncate text-muted-foreground">{reset}</time>}
                     </div>
                 );
             })}
             {usage?.error && <span role="status" className="text-muted-foreground">{usage.stale ? 'Cached usage' : usage.error}</span>}
-        </section>
+        </>
+    );
+    return (
+        <>
+            <section aria-label={`${label} subscription usage`} className="hidden min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:flex">
+                {usageDetails}
+            </section>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger type="button" className={`${toolbarButton} sm:hidden`}>
+                    <Activity aria-hidden="true" className="size-3.5" />
+                    Usage
+                </DialogTrigger>
+                <DialogContent aria-labelledby={titleId} className="max-h-[80dvh] w-[calc(100%-2rem)] overflow-auto p-4">
+                    <div className="flex items-center justify-between gap-3">
+                        <DialogTitle id={titleId} className="not-sr-only font-medium">Subscription usage</DialogTitle>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Close</Button>
+                    </div>
+                    <section aria-label={`${label} subscription usage`} className="mt-2 flex flex-col items-start gap-2 text-xs">
+                        {usageDetails}
+                    </section>
+                </DialogContent>
+            </Dialog>
+        </>
     );
 }
 
@@ -199,10 +224,15 @@ function AgentTasks({ provider, sessionId, messages, liveTasks, activeTurnStarte
                 }
             }
             if (!current || !sessionId) return;
+            const currentMessages = [...snapshot.current.messages];
+            const runningLaunchToolIds = provider === 'codex'
+                ? new Set(listRunningBackgroundLaunches(currentMessages).map((message) => message.toolId))
+                : undefined;
             const next = await getTasks({
                 provider, sessionId, nativeSessionId, liveTasks: snapshot.current.liveTasks,
                 activeTurnStartedAt: snapshot.current.activeTurnStartedAt,
-                messages: [...snapshot.current.messages, ...olderMessages.current],
+                runningLaunchToolIds,
+                messages: [...currentMessages, ...olderMessages.current],
             }, api.plugins.rpc);
             if (!current) return;
             setResult(next);
@@ -257,9 +287,11 @@ function AgentTasks({ provider, sessionId, messages, liveTasks, activeTurnStarte
 
     return (
         <Dialog open={open} onOpenChange={changeOpen}>
-            <DialogTrigger className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border px-2 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+            <DialogTrigger type="button" aria-label={`Agent tasks (${activeTasks.length})`}
+                className={`${toolbarButton} ms-auto sm:h-7 sm:border sm:border-border`}>
                 <ListTree aria-hidden="true" className="size-3.5" />
-                Agent tasks ({activeTasks.length})
+                <span className="sm:hidden">Tasks <span className="tabular-nums">{activeTasks.length}</span></span>
+                <span className="hidden sm:inline">Agent tasks ({activeTasks.length})</span>
                 {hasActiveTask && <span role="img" aria-label="Active tasks" className="size-2 rounded-full bg-green-600 motion-safe:animate-pulse dark:bg-green-400" />}
             </DialogTrigger>
             {agent ? (
@@ -319,6 +351,8 @@ function AgentTasks({ provider, sessionId, messages, liveTasks, activeTurnStarte
 
 function PonytailControls({ provider, projectPath, active, sessionId, commandsDisabled, onCommand }: PonytailProps) {
     const [mode, setMode] = useState<PonytailMode | null>();
+    const [open, setOpen] = useState(false);
+    const titleId = useId();
     const modeCommand = provider === 'claude' ? '/ponytail:ponytail' : '$ponytail:ponytail';
     const actionCommand = provider === 'claude' ? '/ponytail:ponytail-' : '$ponytail-';
     const controlsClass = 'h-6 px-2 text-xs capitalize';
@@ -350,29 +384,54 @@ function PonytailControls({ provider, projectPath, active, sessionId, commandsDi
         };
     }, [active, provider, projectPath, sessionId, commandsDisabled]);
 
-    return (
-        <details open className="group min-w-0">
-            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                <Scissors aria-hidden="true" className="size-3.5" /> Ponytail
-                <span className="text-muted-foreground" role="status">
-                    {mode ? `${sessionId ? 'Active' : 'Default'}: ${mode}` : mode === null ? 'Status unavailable' : 'Loading…'}
-                </span>
-                <ChevronDown aria-hidden="true" className="size-3.5 group-open:rotate-180" />
-            </summary>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1" role="group" aria-label="Ponytail actions">
+    function runCommand(command: string) {
+        onCommand(command);
+        setOpen(false);
+    }
+
+    const commands = (
+        <>
+            <span className={mode ? 'sr-only' : 'me-1 text-muted-foreground'} role="status">
+                {mode ? `${sessionId ? 'Active' : 'Default'}: ${mode}` : mode === null ? 'Status unavailable' : 'Loading…'}
+            </span>
+            <span className="inline-flex rounded-md bg-muted p-0.5">
                 {MODES.map((choice) => (
                     <Button key={choice} type="button" size="sm" variant={choice === mode ? 'default' : 'ghost'}
                         aria-pressed={choice === mode} className={controlsClass} disabled={commandsDisabled}
-                        onClick={() => onCommand(`${modeCommand} ${choice}`)}>{choice}</Button>
+                        onClick={() => runCommand(`${modeCommand} ${choice}`)}>{choice}</Button>
                 ))}
-                <span aria-hidden="true" className="mx-1 h-3.5 border-s border-border" />
-                <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
-                    onClick={() => onCommand(`${actionCommand}review`)}>Review</Button>
-                <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
-                    onClick={() => onCommand(`${actionCommand}audit`)}>Audit</Button>
-                {commandsDisabled && <span className="ms-1 text-xs text-muted-foreground">Available when chat is idle</span>}
+            </span>
+            <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
+                onClick={() => runCommand(`${actionCommand}review`)}>Review</Button>
+            <Button type="button" size="sm" variant="outline" className={controlsClass} disabled={commandsDisabled}
+                onClick={() => runCommand(`${actionCommand}audit`)}>Audit</Button>
+            {commandsDisabled && <span className="ms-1 text-muted-foreground">Available when chat is idle</span>}
+        </>
+    );
+    return (
+        <>
+            <div className="hidden min-w-0 basis-full flex-wrap items-center gap-1 text-xs sm:order-last sm:flex" role="group" aria-label="Ponytail actions">
+                <Scissors aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                <span className="me-1 font-medium">Ponytail</span>
+                {commands}
             </div>
-        </details>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger type="button" className={`${toolbarButton} sm:hidden`}>
+                    <Scissors aria-hidden="true" className="size-3.5" />
+                    Ponytail
+                    {mode && <span className="capitalize text-muted-foreground">{mode}</span>}
+                </DialogTrigger>
+                <DialogContent aria-labelledby={titleId} className="max-h-[80dvh] w-[calc(100%-2rem)] overflow-auto p-4">
+                    <div className="flex items-center justify-between gap-3">
+                        <DialogTitle id={titleId} className="not-sr-only font-medium">Ponytail</DialogTitle>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Close</Button>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Ponytail actions">
+                        {commands}
+                    </div>
+                </DialogContent>
+            </Dialog>
+        </>
     );
 }
 
@@ -384,12 +443,10 @@ export default function ChatControlPanel(props: Props & PonytailProps) {
     const showPonytail = hasSubscription && plugins.some((plugin) => plugin.name === 'ponytail-controls' && plugin.enabled);
 
     return (
-        <div className="grid min-w-0 gap-1.5 border-b border-border/50 bg-muted/20 px-3 py-2 sm:px-4">
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-                {hasSubscription && <UsageBars key={provider} provider={provider} active={active} />}
-                <AgentTasks key={`${provider}:${sessionId ?? ''}`} {...props} />
-            </div>
+        <div data-chat-controls className="flex min-w-0 items-center border-b border-border/50 bg-muted/20 px-2 sm:flex-wrap sm:gap-x-4 sm:gap-y-1 sm:px-3 sm:py-1.5">
+            {hasSubscription && <UsageBars key={provider} provider={provider} active={active} />}
             {showPonytail && <PonytailControls key={`${provider}:${projectPath}:${sessionId ?? ''}`} {...props} />}
+            <AgentTasks key={`${provider}:${sessionId ?? ''}`} {...props} />
         </div>
     );
 }

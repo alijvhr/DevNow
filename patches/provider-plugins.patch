@@ -1,0 +1,13 @@
+--- a/server/modules/system/system.module.ts
++++ b/server/modules/system/system.module.ts
+@@ -1,8 +1,10 @@
+ import express from 'express';
++import { createProviderPluginsRouter } from './provider-plugins.routes.js';
+ 
+ /** DevNow releases are installed through the project's build and deployment procedure. */
+ export function createSystemModule(): express.Router {
+   const router = express.Router();
++  router.use('/provider-plugins', createProviderPluginsRouter());
+   router.post('/update', (_request, response) => {
+     response.status(403).json({
+       success: false,

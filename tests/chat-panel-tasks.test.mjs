@@ -137,6 +137,22 @@ test('keeps a Codex history spawn from an older turn out of the active count', a
     assert.ok(tasks[1].label.length <= 80);
 });
 
+test('counts Codex launches shown in the transcript header without a live task or active parent turn', async () => {
+    const { tasks } = await getTasks({
+        sessionId: 'app',
+        provider: 'codex',
+        runningLaunchToolIds: new Set(['running-tool', 'completed-tool']),
+        messages: [
+            { timestamp: 1000, toolId: 'running-tool', subagent: { id: 'running', status: 'running' } },
+            { timestamp: 2000, toolId: 'completed-tool', subagent: { id: 'completed', status: 'completed' } },
+            { timestamp: 3000, toolId: 'history-tool', subagent: { id: 'history', status: 'running' } },
+        ],
+    }, noRpc);
+    assert.deepEqual(tasks.filter(isActiveTask).map((task) => task.agentId), ['running']);
+    assert.equal(tasks.find((task) => task.agentId === 'completed').status, 'completed');
+    assert.equal(tasks.find((task) => task.agentId === 'history').status, 'unknown');
+});
+
 test('requires current evidence for a Claude transcript still marked running', async () => {
     const command = 'npm run build';
     const { tasks } = await getTasks({

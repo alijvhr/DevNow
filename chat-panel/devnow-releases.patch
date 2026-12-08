@@ -1,0 +1,312 @@
+--- a/src/modules/sidebar/Sidebar.tsx
++++ b/src/modules/sidebar/Sidebar.tsx
+@@ -66,8 +66,8 @@
+   const { t } = useTranslation(['sidebar', 'common']);
+   const { isPWA } = useDeviceSettings({ trackMobile: false });
+   const { updateAvailable, restartRequired, latestVersion, currentVersion, releaseInfo, installMode } = useVersionCheck(
+-    'siteboon',
+-    'claudecodeui',
++    'alijvhr',
++    'DevNow',
+   );
+   const preferences = useUiPreferences();
+   const setPreference = useSetUiPreference();
+--- a/src/modules/settings/tabs/AboutTab.tsx
++++ b/src/modules/settings/tabs/AboutTab.tsx
+@@ -6,10 +6,9 @@
+ import { useVersionCheck } from '@/shared/hooks/useVersionCheck';
+ import PremiumFeatureCard from '@/modules/settings/PremiumFeatureCard';
+ 
+-const CLOUDCLI_RELEASES_URL = 'https://github.com/siteboon/claudecodeui/releases';
++const DEVNOW_RELEASES_URL = `${DEVNOW_GITHUB_URL}/releases`;
+ const DISCORD_URL = 'https://discord.gg/buxwujPNRE';
+ const DOCS_URL = 'https://cloudcli.ai/docs/plugin-overview';
+-const CLOUDCLI_URL = 'https://cloudcli.ai';
+ 
+ function GitHubIcon({ className }: { className?: string }) {
+   return (
+@@ -30,8 +29,8 @@
+ /** Rendered by Settings for the "about" tab, showing version, links and premium upsell cards. */
+ export default function AboutTab() {
+   const { t } = useTranslation('settings');
+-  const { updateAvailable, latestVersion, currentVersion, releaseInfo } = useVersionCheck('siteboon', 'claudecodeui');
+-  const releasesUrl = releaseInfo?.htmlUrl || CLOUDCLI_RELEASES_URL;
++  const { updateAvailable, latestVersion, currentVersion, releaseInfo } = useVersionCheck('alijvhr', 'DevNow');
++  const releasesUrl = releaseInfo?.htmlUrl || DEVNOW_RELEASES_URL;
+ 
+   return (
+     <div className="space-y-6">
+@@ -113,37 +112,9 @@
+           className="flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
+         >
+           <ExternalLink className="h-3.5 w-3.5" />
+-          Docs
+-        </a>
+-        <a
+-          href={CLOUDCLI_URL}
+-          target="_blank"
+-          rel="noopener noreferrer"
+-          className="flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
+-        >
+-          <ExternalLink className="h-3.5 w-3.5" />
+-          cloudcli.ai
++          Upstream plugin docs
+         </a>
+       </div>
+-
+-      {/* Hosted CTA (OSS mode only) */}
+-      {!IS_PLATFORM && (
+-        <div className="rounded-xl border border-primary/10 bg-primary/5 p-4">
+-          <h4 className="text-sm font-medium text-foreground">{t('about.hostedTitle')}</h4>
+-          <p className="mt-1 text-xs text-muted-foreground">
+-            {t('about.hostedDescription')}
+-          </p>
+-          <a
+-            href={CLOUDCLI_URL}
+-            target="_blank"
+-            rel="noopener noreferrer"
+-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary transition-colors hover:underline"
+-          >
+-            {t('about.learnMore')}
+-            <ExternalLink className="h-3 w-3" />
+-          </a>
+-        </div>
+-      )}
+ 
+       {/* Premium feature placeholders (OSS mode only) */}
+       {!IS_PLATFORM && (
+--- a/src/modules/version-upgrade/VersionUpgradeModal.tsx
++++ b/src/modules/version-upgrade/VersionUpgradeModal.tsx
+@@ -1,11 +1,10 @@
+-import { useCallback, useEffect, useState, type ReactNode } from "react";
++import { type ReactNode } from "react";
+ import ReactMarkdown from "react-markdown";
+ import remarkGfm from "remark-gfm";
+ import { useTranslation } from "react-i18next";
+ 
+-import { api } from "@/shared/api";
++import { DEVNOW_GITHUB_URL } from "@/shared/constants";
+ import type { ReleaseInfo,InstallMode } from "@/shared/types";
+-import { copyTextToClipboard,IS_PLATFORM } from "@/shared/utils";
+ 
+ type VersionUpgradeModalProps = {
+     isOpen: boolean;
+@@ -16,117 +15,15 @@
+     installMode: InstallMode;
+ };
+ 
+-const RELOAD_COUNTDOWN_START = 120;
+-
+-/** This module's only public export: rendered by the sidebar module's modal layer to show release notes and run the app upgrade. */
++/** This module's only public export: rendered by the sidebar module's modal layer to show DevNow release notes. */
+ export function VersionUpgradeModal({
+     isOpen,
+     onClose,
+     releaseInfo,
+     currentVersion,
+-    latestVersion,
+-    installMode
++    latestVersion
+ }: VersionUpgradeModalProps) {
+     const { t } = useTranslation('common');
+-    const upgradeCommand = installMode === 'npm'
+-        ? t('versionUpdate.npmUpgradeCommand')
+-        : IS_PLATFORM
+-            ? 'npm run update:platform'
+-            : 'git checkout main && git pull && npm install';
+-    const [isUpdating, setIsUpdating] = useState(false);
+-    const [updateOutput, setUpdateOutput] = useState('');
+-    const [updateError, setUpdateError] = useState('');
+-    const [reloadCountdown, setReloadCountdown] = useState<number | null>(null);
+-
+-    useEffect(() => {
+-        if (!IS_PLATFORM || reloadCountdown === null) {
+-            return;
+-        }
+-
+-        if (reloadCountdown <= 0) {
+-            // Force a hard reload (bypass cache) so stale assets from the
+-            // previous version aren't served after the environment updates.
+-            const url = new URL(window.location.href);
+-            url.searchParams.set('_hardReload', Date.now().toString());
+-            window.location.replace(url.toString());
+-            return;
+-        }
+-
+-        const timeoutId = window.setTimeout(() => {
+-            setReloadCountdown((previousCountdown) => {
+-                if (previousCountdown === null) {
+-                    return null;
+-                }
+-
+-                return Math.max(previousCountdown - 1, 0);
+-            });
+-        }, 1000);
+-
+-        return () => window.clearTimeout(timeoutId);
+-    }, [reloadCountdown]);
+-
+-    const handleUpdateNow = useCallback(async () => {
+-        setIsUpdating(true);
+-        setUpdateOutput(t('versionUpdate.startingUpdate') + '\n');
+-        setReloadCountdown(IS_PLATFORM ? RELOAD_COUNTDOWN_START : null);
+-        setUpdateError('');
+-
+-        try {
+-            // Call the backend API to run the update command
+-            const response = await api.system.update();
+-
+-            // The server (or a proxy in front of it) can answer with an HTML
+-            // page instead of JSON — e.g. while a hosted/Docker deployment
+-            // restarts mid-update — so never parse the body blindly.
+-            const rawBody = await response.text();
+-            let data: { output?: string; error?: string } | null = null;
+-            try {
+-                data = JSON.parse(rawBody);
+-            } catch {
+-                data = null;
+-            }
+-
+-            if (!data) {
+-                if (IS_PLATFORM) {
+-                    // On platform the update restarts the server, which often
+-                    // cuts the response short. Treat it as in progress and let
+-                    // the reload countdown pick up the new version.
+-                    setUpdateOutput(prev => prev + '\n' + t('versionUpdate.updateStartedRestarting') + '\n');
+-                } else {
+-                    setReloadCountdown(null);
+-                    const message = t('versionUpdate.unexpectedResponse', { status: response.status });
+-                    setUpdateError(message);
+-                    setUpdateOutput(prev => prev + '\n❌ ' + t('versionUpdate.updateFailed') + ': ' + message + '\n');
+-                }
+-                return;
+-            }
+-
+-            if (response.ok) {
+-                setUpdateOutput(prev => prev + (data.output || '') + '\n');
+-                setUpdateOutput(prev => prev + '\n✅ ' + t('versionUpdate.updateCompleted') + '\n');
+-                if (!IS_PLATFORM) {
+-                    setUpdateOutput(prev => prev + t('versionUpdate.restartServer') + '\n');
+-                }
+-            } else {
+-                setReloadCountdown(null);
+-                setUpdateError(data.error || t('versionUpdate.updateFailed'));
+-                setUpdateOutput(prev => prev + '\n❌ ' + t('versionUpdate.updateFailed') + ': ' + (data.error || t('versionUpdate.unknownError')) + '\n');
+-            }
+-        } catch (error: any) {
+-            if (IS_PLATFORM) {
+-                // Connection dropped mid-request — expected when the platform
+-                // update restarts the server. Keep the countdown running.
+-                setUpdateOutput(prev => prev + '\n' + t('versionUpdate.connectionInterrupted') + '\n');
+-            } else {
+-                setReloadCountdown(null);
+-                setUpdateError(error.message);
+-                setUpdateOutput(prev => prev + '\n❌ ' + t('versionUpdate.updateFailed') + ': ' + error.message + '\n');
+-            }
+-        } finally {
+-            setIsUpdating(false);
+-        }
+-    }, [t]);
+-
+     if (!isOpen) return null;
+ 
+     return (
+@@ -206,75 +103,22 @@
+                     </div>
+                 )}
+ 
+-                {/* Update Output */}
+-                {(updateOutput || updateError) && (
+-                    <div className="space-y-2">
+-                        <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.updateProgress')}</h3>
+-                        <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-4 dark:bg-gray-950">
+-                            <pre className="whitespace-pre-wrap font-mono text-xs text-green-400">{updateOutput}</pre>
+-                        </div>
+-                        {IS_PLATFORM && reloadCountdown !== null && (
+-                            <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-200">
+-                                {reloadCountdown === 0
+-                                    ? t('versionUpdate.refreshNow')
+-                                    : t('versionUpdate.refreshIn', { count: reloadCountdown })}
+-                            </div>
+-                        )}
+-                        {updateError && (
+-                            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-200">
+-                                {updateError}
+-                            </div>
+-                        )}
+-                    </div>
+-                )}
+-
+-                {/* Upgrade Instructions */}
+-                {!isUpdating && !updateOutput && (
+-                    <div className="space-y-3">
+-                        <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.manualUpgrade')}</h3>
+-                        <div className="rounded-lg border bg-gray-100 p-3 dark:bg-gray-800">
+-                            <code className="font-mono text-sm text-gray-800 dark:text-gray-200">
+-                                {upgradeCommand}
+-                            </code>
+-                        </div>
+-                        <p className="text-xs text-gray-600 dark:text-gray-400">
+-                            {t('versionUpdate.manualUpgradeHint')}
+-                        </p>
+-                    </div>
+-                )}
+-
+-                {/* Actions */}
+-                <div className="flex gap-2 pt-2">
++                <div className="flex justify-end gap-2 pt-2">
+                     <button
++                        type="button"
+                         onClick={onClose}
+-                        className="flex-1 rounded-md bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
++                        className="rounded-md bg-muted px-4 py-2 text-sm font-medium"
+                     >
+-                        {updateOutput ? t('versionUpdate.buttons.close') : t('versionUpdate.buttons.later')}
++                        {t('versionUpdate.buttons.close')}
+                     </button>
+-                    {!updateOutput && (
+-                        <>
+-                            <button
+-                                onClick={() => copyTextToClipboard(upgradeCommand)}
+-                                className="flex-1 rounded-md bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+-                            >
+-                                {t('versionUpdate.buttons.copyCommand')}
+-                            </button>
+-                            <button
+-                                onClick={handleUpdateNow}
+-                                disabled={isUpdating}
+-                                className="flex flex-1 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-400"
+-                            >
+-                                {isUpdating ? (
+-                                    <>
+-                                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+-                                        {t('versionUpdate.buttons.updating')}
+-                                    </>
+-                                ) : (
+-                                    t('versionUpdate.buttons.updateNow')
+-                                )}
+-                            </button>
+-                        </>
+-                    )}
++                    <a
++                        href={releaseInfo?.htmlUrl || `${DEVNOW_GITHUB_URL}/releases`}
++                        target="_blank"
++                        rel="noopener noreferrer"
++                        className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
++                    >
++                        {t('versionUpdate.viewFullRelease')}
++                    </a>
+                 </div>
+             </div>
+         </div>
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -27,7 +27,7 @@
+   return {
+     plugins: [react()],
+     define: {
+-      __APP_VERSION__: JSON.stringify(pkg.version)
++      __APP_VERSION__: JSON.stringify(env.DEVNOW_VERSION || pkg.version)
+     },
+     resolve: {
+       alias: {

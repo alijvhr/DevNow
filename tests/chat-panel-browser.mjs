@@ -100,6 +100,15 @@ try {
         headers: { 'Access-Control-Allow-Origin': '*' },
         json: { stargazers_count: 7 },
     }));
+    let upstreamReleaseChecks = 0;
+    await page.route('https://api.github.com/repos/siteboon/claudecodeui/releases/latest', (route) => {
+        upstreamReleaseChecks += 1;
+        return route.abort();
+    });
+    await page.route('https://api.github.com/repos/alijvhr/DevNow/releases/latest', (route) => route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: { tag_name: 'v0.0.0' },
+    }));
     const informationPlugins = [
         ['claude-usage', 'Claude Usage'], ['codex-usage', 'Codex Usage'], ['agent-monitor', 'Agent Monitor'],
         ['glm-usage', 'GLM Usage'], ['project-stats', 'Project Stats'], ['token-cost-calculator', 'Token Cost Calculator'],
@@ -227,7 +236,10 @@ try {
         ],
     } }));
 
+    const devnowReleaseCheck = page.waitForRequest('https://api.github.com/repos/alijvhr/DevNow/releases/latest');
     await page.goto(origin + '/session/' + sessions.codex);
+    await devnowReleaseCheck;
+    assert.equal(upstreamReleaseChecks, 0);
     await page.getByRole('button', { name: 'ultra', pressed: true, exact: true }).waitFor();
     const info = page.getByRole('button', { name: 'Chat information', exact: true });
     const informationPanel = page.getByRole('region', { name: 'Chat information', exact: true });
@@ -378,14 +390,34 @@ try {
     streamCodexReply(Array.from({ length: 45 }, (_, index) => `Audit finding ${index + 1}.\n\n`).join(''));
     await pane.getByText('Audit finding 45.', { exact: true }).waitFor();
     await waitForPromptAtTop('$ponytail-audit');
-    await pane.evaluate((element) => { element.scrollTop += 300; });
+    const promptOffset = () => pane.evaluate((element) => element.querySelector('[data-latest-user-anchor]').getBoundingClientRect().top
+        - element.getBoundingClientRect().top);
+    // A burst of output that outgrows the viewport keeps the new prompt at the top.
+    assert.ok(Math.abs(await promptOffset()) <= 2, `Prompt moved ${await promptOffset()}px from the top.`);
+    const auditPaneBox = await pane.boundingBox();
+    await page.mouse.move(auditPaneBox.x + auditPaneBox.width / 2, auditPaneBox.y + auditPaneBox.height / 2);
+    // Output streamed while a hand scroll is still moving does not snap the view back.
+    await page.mouse.wheel(0, 300);
+    streamCodexReply('Streamed during a scroll.\n\n');
+    await pane.getByText('Streamed during a scroll.', { exact: true }).waitFor();
+    await delay(300);
+    assert.ok(await promptOffset() < -200, 'Streamed output pulled the view back to the prompt.');
     const jumpToLatest = page.getByRole('button', { name: 'Jump to latest prompt', exact: true });
     await jumpToLatest.waitFor();
     streamCodexReply('Final audit finding.');
     await pane.getByText('Final audit finding.', { exact: true }).waitFor();
-    assert.ok(await pane.evaluate((element) => element.querySelector('[data-latest-user-anchor]').getBoundingClientRect().top
-        < element.getBoundingClientRect().top - 200));
-    await waitForPromptAtTop('$ponytail-audit');
+    assert.ok(await promptOffset() < -200);
+    // Scrolling down to the end by hand follows the streamed output.
+    await page.mouse.wheel(0, 5000);
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
+    });
+    streamCodexReply(Array.from({ length: 10 }, (_, index) => `Followed output ${index + 1}.\n\n`).join(''));
+    await pane.getByText('Followed output 10.', { exact: true }).waitFor();
+    await delay(300);
+    assert.ok(await pane.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight <= 2),
+        'The view stopped following the end after scrolling down to it.');
     await scrollIntoTurn('2026-12-01T14:58:00Z', 12);
     await waitForPromptAtTop('Check the migration');
     await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
@@ -408,6 +440,19 @@ try {
     await promptText.click();
     await turnAtTop();
     const showMore = longPrompt.getByRole('button', { name: 'Show more', exact: true });
+    // The toggle sits in the bubble's footer, and no rule separates the prompt from its reply.
+    assert.ok(await showMore.evaluate((button) => button.parentElement.parentElement.contains(
+        button.closest('[data-chat-turn-prompt]').querySelector('.prose'))));
+    assert.equal(await longPrompt.evaluate((prompt) => getComputedStyle(prompt).borderBottomWidth), '0px');
+    // Scrolling down makes the pinned prompt yield space; reversing reveals it.
+    await pane.hover();
+    await page.mouse.wheel(0, 30);
+    await page.waitForFunction(() => {
+        const prompt = document.querySelector('[data-chat-turn][data-message-timestamp="2026-12-01T14:10:00Z"] [data-chat-turn-prompt]');
+        return prompt.getBoundingClientRect().top < prompt.closest('.chat-messages-pane').getBoundingClientRect().top - 10;
+    });
+    await page.mouse.wheel(0, -30);
+    await waitForPromptAtTop('Research the migration.');
     await showMore.click();
     assert.equal((await clampState()).clipped, false);
     await longPrompt.getByRole('button', { name: 'Show less', exact: true }).click();
@@ -430,6 +475,25 @@ try {
     await jumpToLatest.click();
     await waitForPromptAtTop('$ponytail-audit');
     await page.setViewportSize(desktopViewport);
+    // A small scroll up from the end of an opened chat holds while a reply streams.
+    await page.goto(origin + '/session/' + sessions.codex);
+    const gapToEnd = () => pane.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        return viewport?.querySelector('[data-chat-turn]') && viewport.scrollHeight > viewport.clientHeight
+            && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
+    });
+    const paneBox = await pane.boundingBox();
+    await page.mouse.move(paneBox.x + paneBox.width - 8, paneBox.y + paneBox.height / 2);
+    await page.mouse.wheel(0, -20);
+    await page.waitForFunction(() => {
+        const viewport = document.querySelector('.chat-messages-pane');
+        return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >= 15;
+    });
+    streamCodexReply(Array.from({ length: 10 }, (_, index) => `Streamed while reading ${index + 1}.\n\n`).join(''));
+    await pane.getByText('Streamed while reading 10.', { exact: true }).waitFor();
+    await delay(300);
+    assert.ok(await gapToEnd() >= 15, 'The streamed reply pulled the view back to the end.');
     console.log('Sticky prompt handoff across four turns, chat information and export, sidebar, and Scheduled Prompt icon verified in Chromium.');
 
     await page.goto(origin + '/session/' + sessions.claude);
@@ -478,7 +542,15 @@ try {
     await page.keyboard.insertText('# Heading');
     const heading = draft.locator('.cm-line span').filter({ hasText: 'Heading' }).first();
     assert.ok(parseFloat(await heading.evaluate((element) => getComputedStyle(element).fontSize)) > 14);
-    assert.equal(await draft.innerText(), 'Heading');
+    // Markers stay visible on the line being edited and hide once the caret leaves it.
+    assert.equal(await draft.innerText(), '# Heading');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.insertText('Use `npm test` here');
+    assert.equal(await draft.innerText(), 'Heading\nUse `npm test` here');
+    await page.keyboard.press('Shift+Enter');
+    assert.match(await draft.innerText(), /^Heading\nUse npm test here\n+$/);
+    await page.keyboard.insertText('```');
+    assert.match(await draft.innerText(), /```$/);
     await page.keyboard.press('Control+A');
     await page.keyboard.insertText('- first');
     await page.keyboard.press('Enter');
@@ -488,15 +560,45 @@ try {
     await page.keyboard.insertText('```js\nconst n = 1;\n```');
     const code = draft.locator('.cm-composer-code span').filter({ hasText: 'const n = 1;' }).first();
     assert.ok(parseFloat(await code.evaluate((element) => getComputedStyle(element).fontSize)) < 14);
+    assert.match(await draft.innerText(), /```js/);
+    await page.keyboard.insertText('\nafter');
     assert.doesNotMatch(await draft.innerText(), /```/);
     await page.keyboard.press('Control+A');
     await page.keyboard.insertText('Keep this draft');
-    await page.getByRole('button', { name: /^lite$/i }).click();
+    await page.setViewportSize({ width: 320, height: 720 });
+    const mobileBar = page.locator('[data-chat-controls]');
+    const mobileUsage = mobileBar.getByRole('button', { name: 'Usage', exact: true });
+    const mobilePonytail = mobileBar.getByRole('button', { name: /^Ponytail\s*full$/i });
+    await mobilePonytail.waitFor();
+    const controlBoxes = await Promise.all([mobileUsage, mobilePonytail, idleTasks].map((control) => control.boundingBox()));
+    assert.ok(controlBoxes.every((box) => box && box.y === controlBoxes[0].y && box.x + box.width <= 320));
+    assert.ok((await mobileBar.boundingBox()).height <= 40);
+    assert.equal(await claudeFive.isVisible(), false);
+    await mobileUsage.click();
+    await page.getByRole('dialog', { name: 'Subscription usage' }).getByRole('progressbar', { name: 'Claude 5h usage' }).waitFor();
+    await page.keyboard.press('Escape');
+    await idleTasks.click();
+    await popup.getByText('No active tasks.', { exact: true }).waitFor();
+    await popup.getByRole('button', { name: 'Close', exact: true }).click();
+    await mobilePonytail.click();
+    const mobileCommands = page.getByRole('dialog', { name: 'Ponytail' });
+    await mobileCommands.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
+    await mobileCommands.getByRole('button', { name: 'Review', exact: true }).waitFor();
+    await mobileCommands.getByRole('button', { name: 'Audit', exact: true }).waitFor();
+    await mobileCommands.getByRole('button', { name: /^lite$/i }).click();
+    await mobileCommands.waitFor({ state: 'hidden' });
     for (let attempt = 0; attempt < 50 && outbound.length < 2; attempt += 1) await delay(100);
     assert.equal(outbound.at(-1)?.content, '/ponytail:ponytail lite');
     assert.equal(outbound.at(-1)?.sessionId, sessions.claude);
     assert.equal(await draft.innerText(), 'Keep this draft');
+    await page.setViewportSize(desktopViewport);
     await page.getByRole('button', { name: 'lite', pressed: true, exact: true }).waitFor();
+    // A reload right after typing, before the save debounce, keeps the draft.
+    await draft.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' now');
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('form .cm-content')?.innerText === 'Keep this draft now');
     await rm(claudeMode);
     await page.getByRole('button', { name: 'off', pressed: true, exact: true }).waitFor();
     console.log('Chat panel verified in Chromium for both providers, including task isolation and native command routing.');
