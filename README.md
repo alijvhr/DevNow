@@ -40,13 +40,13 @@ node install-chat-frontend.mjs /path/to/verified/dist
 ./apply-service.sh
 ```
 
-Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script gives the existing Linux `cloudcli.service` unit the description **DevNow** and starts the matching local build. The unit name, health port, and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
+Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script checks that `devnow.service` starts this installation's runtime, restarts it when agent sessions are idle, and waits for the health check. The health port and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
 
 After building the server, run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
-On the original host, develop in `/var/www/cloudcli`. The live service uses `/root/cloudcli-native`, which links to its installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
+On the original host, develop in `/var/www/devnow`. The live `devnow.service` runs the installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
 
-For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1` lets the authenticated project picker browse and create directories wherever the CloudCLI service account has access. [Host filesystem access](docs/implementation.md#host-filesystem-access)
+For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1` lets the authenticated project picker browse and create directories wherever the DevNow service account has access. [Host filesystem access](docs/implementation.md#host-filesystem-access)
 
 ## Chat composer controls
 

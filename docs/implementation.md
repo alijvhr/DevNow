@@ -44,15 +44,16 @@ Each probe ran once. Provider and host load were uncontrolled. These results do 
 
 The Shell attachment is keyed by authenticated user, with input accepted only from the attached socket. The Ponytail backend binds to loopback and requires a separate proxy credential before serving settings. The plugin accepts a fixed set of modes and visibility values and writes only the native preferences it owns. Native SDK/CLI sandbox policies continue to apply. The stock Agent API still has historical bypass modes and defaults for certain callers. A deployment-wide permission audit and permission policy migration were outside the applied changes.
 
-The new service override is `/etc/systemd/system/cloudcli.service.d/95-local-native.conf`. The optional `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` accepts zero or a positive number of milliseconds. The Ponytail control uses the standard Linux preference paths of this installation. The graphical settings do not supersede a Ponytail environment override.
+The service unit is `/etc/systemd/system/devnow.service`, with no drop-ins. It replaced `cloudcli.service` and its six overrides on 2026-12-08. The optional `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` accepts zero or a positive number of milliseconds. The Ponytail control uses the standard Linux preference paths of this installation. The graphical settings do not supersede a Ponytail environment override.
+
+Chat attachments are capped at 100 MB per file and 10 files per send. `chat-panel/attachment-size.patch` sets the composer limit, and `patches/attachment-size.patch` sets the `/api/assets/files` server limit. All files of one send travel in one request, so the nginx site for this instance (`/etc/nginx/sites-enabled/devnow.conf`) allows `client_max_body_size 1024m`.
 
 ## Development checkout and live installation
 
 | Path on the original host | Purpose |
 | --- | --- |
-| `/var/www/cloudcli` | Development checkout with Git history and the `dev`, `main`, and `1.x` branches. Development builds and tests use its own `runtime/` and `frontend-releases/`. |
+| `/var/www/devnow` | Development checkout with Git history and the `dev`, `main`, and `1.x` branches. Development builds and tests use its own `runtime/` and `frontend-releases/`. |
 | `/root/.local/share/devnow` | DevNow installation with the live runtime and served frontend releases. |
-| `/root/cloudcli-native` | Compatibility symlink used by the older systemd override. The DevNow installer uses the installation directory directly. |
 
 Build and test changes in the development checkout. Deploy a selected release from the home installation directory. Verify the service with `curl -fsS http://127.0.0.1:3001/health` and resolve `/root/.local/share/devnow/runtime/dist/index.html` to confirm the frontend is served from the home installation.
 
@@ -72,7 +73,7 @@ DevNow ports three fixes from CloudCLI UI [v1.37.12](https://github.com/siteboon
 
 ## Host filesystem access
 
-CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes system directories. On the trusted single-user host, the `99-devnow-workspaces.conf` systemd drop-in sets `WORKSPACES_ROOT=/` and `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1`. The authenticated folder browser and project endpoints use the service account's filesystem permissions. The reverse proxy and CloudCLI sign-in still protect the endpoints. Agent tool approvals are configured separately.
+CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes system directories. On the trusted single-user host, `devnow.service` sets `WORKSPACES_ROOT=/` and `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1`. The authenticated folder browser and project endpoints use the service account's filesystem permissions. The reverse proxy and CloudCLI sign-in still protect the endpoints. Agent tool approvals are configured separately.
 
 The project wizard opts into opening existing directories through `POST /api/projects/create-project`. It reuses the existing project ID, registers an unlisted directory without changing its files, or creates a missing directory. A path that points to a file returns an error, and the clone flow continues to use its separate endpoint.
 
@@ -82,7 +83,7 @@ The Files view requests the project root with `directory=.` and fetches only dir
 
 The built-in editor keeps its existing language support and loads additional CodeMirror parsers by filename when needed. The pinned language catalogue comes from `chat-panel/editor-dependencies.patch`.
 
-CloudCLI's systemd service uses `OOMPolicy=continue` so a child process killed under memory pressure does not cause systemd to terminate unrelated sessions. Run production frontend builds outside the live service's control group and use a disk-backed checkout.
+`devnow.service` uses `OOMPolicy=continue` so a child process killed under memory pressure does not cause systemd to terminate unrelated sessions. Run production frontend builds outside the live service's control group and use a disk-backed checkout. Start them with `systemd-run --collect` so finished or failed build units do not linger as `devnow-*` services.
 
 Agent Monitor can list a test fixture as a process because its signal tests launch an idle Node child with the executable name `claude`. The reported 3363331 was one of those fixtures, left behind by an orphaned Codex test command. The child runs until signalled, and its test runner had no deadline, so the following Codex Usage tests never started. The original stalled step could not be recovered from the surviving processes. Both suites passed when run independently with a deadline. Run the Agent Monitor suite with `timeout --kill-after=5s 40s node --test --test-timeout=12000 test/*.test.js` from its plugin checkout.
 
