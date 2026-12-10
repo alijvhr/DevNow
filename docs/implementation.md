@@ -75,6 +75,8 @@ DevNow ports three fixes from CloudCLI UI [v1.37.12](https://github.com/siteboon
 
 The composer's Schedule action uses the same session creation endpoint as Send for a first message, then saves the message through the scheduled-message API. Both actions share the draft's submission lock. The composer clears the submitted text after the schedule is saved and preserves newer edits. If saving fails after session creation, the draft follows the new session so the user can retry there. Chromium verifies the saved timestamp, session route, banner, retry, and cancellation against a disposable server.
 
+The scheduled-message editor updates the text and send time on the existing record with `PATCH /api/scheduled-messages/:id`. The database update requires the owning user and pending status. A dispatcher claim closes the editing window. The existing WebSocket notification refreshes open copies of the scheduled list. Server tests verify ownership, rescheduling, and dispatch. Chromium checks the editor's prefilled fields, cancellation, failed-save recovery, persistence across reload, and the separate composer draft.
+
 ## Host filesystem access
 
 CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes system directories. On the trusted single-user host, `devnow.service` sets `WORKSPACES_ROOT=/` and `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1`. The authenticated folder browser and project endpoints use the service account's filesystem permissions. The reverse proxy and CloudCLI sign-in still protect the endpoints. Agent tool approvals are configured separately.

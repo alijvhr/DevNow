@@ -754,8 +754,52 @@ try {
     const firstScheduled = await confirmScheduled(await firstSchedule, firstScheduledDraft, dueInFifteen);
     await page.reload();
     await scheduledCard(firstScheduledDraft).waitFor();
+    await markdownDraft.fill('Unsent composer draft');
+    const openScheduledEditor = () => scheduledCard(firstScheduledDraft)
+        .getByRole('button', { name: 'Edit scheduled message', exact: true }).click();
+    const scheduledEditor = page.getByRole('dialog', { name: 'Edit scheduled message', exact: true });
+    const scheduledTextInput = scheduledEditor.getByLabel('Message', { exact: true });
+    const scheduledTimeInput = scheduledEditor.getByLabel('Send at', { exact: true });
+    const saveScheduledEdit = () => scheduledEditor.getByRole('button', { name: 'Save', exact: true }).click();
+    await openScheduledEditor();
+    assert.equal(await scheduledTextInput.inputValue(), firstScheduledDraft);
+    assert.equal(await scheduledTimeInput.inputValue(), dueInFifteen.slice(0, 16));
+    await scheduledTextInput.fill('Discard this edit');
+    await scheduledEditor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await scheduledEditor.waitFor({ state: 'hidden' });
+    await openScheduledEditor();
+    assert.equal(await scheduledTextInput.inputValue(), firstScheduledDraft);
+
+    const editedText = 'The first message, edited';
+    const editedTime = new Date(schedulingTime.getTime() + 30 * 60_000).toISOString().slice(0, 16);
+    const editEndpoint = origin + '/api/scheduled-messages/' + firstScheduled.id;
+    await scheduledTextInput.fill(editedText);
+    await scheduledTimeInput.fill(editedTime);
+    await page.route(editEndpoint, (route) => route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 503, json: { success: false, error: 'Temporary edit failure' } })
+        : route.fallback());
+    await saveScheduledEdit();
+    await scheduledEditor.getByRole('alert').filter({ hasText: 'Temporary edit failure' }).waitFor();
+    assert.equal(await scheduledTextInput.inputValue(), editedText);
+    assert.equal(await scheduledTimeInput.inputValue(), editedTime);
+    await page.unroute(editEndpoint);
+
+    const editResponse = page.waitForResponse((response) =>
+        response.url() === editEndpoint && response.request().method() === 'PATCH');
+    await saveScheduledEdit();
+    const reply = await editResponse;
+    assert.equal(reply.status(), 200);
+    const { data: edited } = await reply.json();
+    assert.deepEqual(edited, {
+        ...firstScheduled, content: editedText, scheduledFor: new Date(editedTime + 'Z').toISOString(),
+    });
+    await scheduledEditor.waitFor({ state: 'hidden' });
+    await scheduledCard(editedText).waitFor();
+    assert.equal(await markdownDraft.textContent(), 'Unsent composer draft');
+    await page.reload();
+    await scheduledCard(editedText).waitFor();
     await cancelScheduled.click();
-    await scheduledCard(firstScheduledDraft).waitFor({ state: 'hidden' });
+    await scheduledCard(editedText).waitFor({ state: 'hidden' });
 
     const scheduleEndpoint = origin + '/api/scheduled-messages';
     await page.route(scheduleEndpoint, (route) => route.request().method() === 'POST'
@@ -779,7 +823,7 @@ try {
     const retried = await confirmScheduled(await retrySchedule, retryDraft, new Date(pickedTime + 'Z').toISOString());
     assert.equal(retried.sessionId, retrySessionId);
     assert.equal(outbound.length, outboundBeforeScheduling);
-    console.log('Chromium verified scheduling a first message, reloading and cancelling it, and retrying after a failed save.');
+    console.log('Chromium verified scheduling a first message, editing its text and time, retrying failed saves, and reloading and cancelling it.');
 
     // A newly deployed build is announced in the open page.
     await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()
