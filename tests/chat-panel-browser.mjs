@@ -711,6 +711,70 @@ try {
     assert.deepEqual(await page.evaluate(() => window.copied), ['const n = 1;', 'Quoted note']);
     console.log('Chromium verified the per-block copy buttons on code and quote blocks.');
 
+    const schedulingTime = new Date();
+    await page.clock.setFixedTime(schedulingTime);
+    const outboundBeforeScheduling = outbound.length;
+    const newChat = page.getByRole('button', { name: 'New Session', exact: true });
+    const scheduleButton = page.getByRole('button', { name: 'Schedule this message', exact: true });
+    const scheduleMenu = page.getByRole('menu', { name: 'Schedule this message', exact: true });
+    const nextSchedule = () => page.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/api/scheduled-messages' && response.request().method() === 'POST');
+    const scheduleInFifteen = () => scheduleMenu.getByRole('menuitemradio', { name: /In 15 minutes/ }).click();
+    const cancelScheduled = page.getByRole('button', { name: 'Cancel scheduled message', exact: true });
+    const scheduledCard = (text) => cancelScheduled.locator('..').filter({ hasText: text });
+    const startScheduling = async (text) => {
+        await newChat.click();
+        await page.waitForURL(origin + '/');
+        await markdownDraft.fill(text);
+        await scheduleButton.click();
+    };
+    const confirmScheduled = async (response, text, when) => {
+        assert.equal(response.status(), 201);
+        const { data } = await response.json();
+        assert.equal(data.content, text);
+        assert.equal(data.scheduledFor, when);
+        assert.equal(data.status, 'pending');
+        await page.waitForURL(origin + '/session/' + data.sessionId);
+        await scheduledCard(text).waitFor();
+        await scheduleMenu.waitFor({ state: 'hidden' });
+        assert.ok(await scheduleButton.isDisabled(), 'The saved draft should clear from the composer.');
+        return data;
+    };
+    const dueInFifteen = new Date(schedulingTime.getTime() + 15 * 60_000).toISOString();
+    const firstScheduledDraft = 'Schedule the first message';
+    await startScheduling(firstScheduledDraft);
+    const firstSchedule = nextSchedule();
+    await scheduleInFifteen();
+    const firstScheduled = await confirmScheduled(await firstSchedule, firstScheduledDraft, dueInFifteen);
+    await page.reload();
+    await scheduledCard(firstScheduledDraft).waitFor();
+    await cancelScheduled.click();
+    await scheduledCard(firstScheduledDraft).waitFor({ state: 'hidden' });
+
+    const scheduleEndpoint = origin + '/api/scheduled-messages';
+    await page.route(scheduleEndpoint, (route) => route.request().method() === 'POST'
+        ? route.fulfill({ status: 503 }) : route.fallback());
+    const retryDraft = 'Keep this draft when scheduling fails';
+    await startScheduling(retryDraft);
+    const failedSchedule = nextSchedule();
+    await scheduleInFifteen();
+    const failure = await failedSchedule;
+    assert.equal(failure.status(), 503);
+    const { sessionId: retrySessionId } = failure.request().postDataJSON();
+    assert.notEqual(retrySessionId, firstScheduled.sessionId);
+    await page.waitForURL(origin + '/session/' + retrySessionId);
+    await scheduleMenu.getByRole('alert').filter({ hasText: 'Could not schedule this message' }).waitFor();
+    await page.waitForFunction((text) => document.querySelector('form .cm-content')?.textContent === text, retryDraft);
+    await page.unroute(scheduleEndpoint);
+    const pickedTime = new Date(schedulingTime.getTime() + 60 * 60_000).toISOString().slice(0, 16);
+    await scheduleMenu.getByLabel('Or pick a time').fill(pickedTime);
+    const retrySchedule = nextSchedule();
+    await scheduleMenu.getByRole('button', { name: 'Schedule', exact: true }).click();
+    const retried = await confirmScheduled(await retrySchedule, retryDraft, new Date(pickedTime + 'Z').toISOString());
+    assert.equal(retried.sessionId, retrySessionId);
+    assert.equal(outbound.length, outboundBeforeScheduling);
+    console.log('Chromium verified scheduling a first message, reloading and cancelling it, and retrying after a failed save.');
+
     // A newly deployed build is announced in the open page.
     await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()
         : route.fulfill({ contentType: 'text/html', body: '<script type="module" crossorigin src="/assets/index-next.js"></script>' }));
