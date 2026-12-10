@@ -1,0 +1,105 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 78019f4..1e2a8ea 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -9,6 +9,7 @@ import { WebSocketProvider } from '@/shared/context/WebSocketContext';
+ import { PluginsProvider } from '@/modules/plugins';
+ import { ProjectWorkspaceRoute } from '@/modules/project-workspace';
+ import { i18n } from '@/modules/i18n';
++import { AppUpdateNotice } from '@/shared/AppUpdateNotice';
+ 
+ const DEPLOYMENT_ASSET_DIRECTORIES = new Set(['assets', 'static', 'icons', 'images']);
+ 
+@@ -112,6 +113,7 @@ export default function App() {
+   return (
+     <I18nextProvider i18n={i18n}>
+       <ThemeProvider>
++        <AppUpdateNotice />
+         <UiPreferencesProvider>
+         <AuthProvider>
+           <WebSocketProvider>
+diff --git a/src/shared/AppUpdateNotice.tsx b/src/shared/AppUpdateNotice.tsx
+new file mode 100644
+index 0000000..733b000
+--- /dev/null
++++ b/src/shared/AppUpdateNotice.tsx
+@@ -0,0 +1,79 @@
++import { useEffect, useState } from 'react';
++import { useTranslation } from 'react-i18next';
++import { RefreshCw, X } from 'lucide-react';
++
++import { APP_VERSION } from '@/shared/constants';
++
++const CHECK_INTERVAL_MS = 5 * 60 * 1000;
++const ENTRY_SCRIPT = /<script[^>]+type="module"[^>]+src="([^"]*\/assets\/[^"]+)"/;
++
++// Detects a newly deployed frontend by comparing the served index.html entry
++// script with the one this page booted from. An installed PWA stays open for
++// days and never navigates, so without this it would keep running the old build.
++export function AppUpdateNotice() {
++  const { t } = useTranslation('common');
++  const [version, setVersion] = useState<string | null>(null);
++
++  useEffect(() => {
++    const current = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src');
++    if (!current) return undefined; // dev server: no hashed entry to compare
++    const base = current.replace(/assets\/[^/]+$/, '');
++    let stopped = false;
++
++    const check = async () => {
++      if (stopped || document.visibilityState !== 'visible' || !navigator.onLine) return;
++      try {
++        const page = await fetch(base, { cache: 'no-store', credentials: 'same-origin' });
++        const next = page.ok ? ENTRY_SCRIPT.exec(await page.text())?.[1] : undefined;
++        if (!next || next === current) return;
++        const health = await fetch(`${base}health`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
++        if (!stopped) setVersion(typeof health?.version === 'string' ? health.version : '');
++        void navigator.serviceWorker?.getRegistration().then((registration) => registration?.update());
++      } catch {
++        // Offline or restarting server: try again on the next tick.
++      }
++    };
++
++    void check();
++    const timer = window.setInterval(check, CHECK_INTERVAL_MS);
++    document.addEventListener('visibilitychange', check);
++    window.addEventListener('online', check);
++    return () => {
++      stopped = true;
++      window.clearInterval(timer);
++      document.removeEventListener('visibilitychange', check);
++      window.removeEventListener('online', check);
++    };
++  }, []);
++
++  if (version === null) return null;
++  const label = version && version !== APP_VERSION
++    ? t('appUpdate.versionReady', { defaultValue: 'DevNow {{version}} is available', version })
++    : t('appUpdate.ready', { defaultValue: 'A new version of DevNow is available' });
++
++  return (
++    <div
++      role="status"
++      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg"
++    >
++      <span className="min-w-0 truncate">{label}</span>
++      <button
++        type="button"
++        onClick={() => window.location.reload()}
++        className="flex shrink-0 items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
++      >
++        <RefreshCw className="h-3.5 w-3.5" />
++        {t('appUpdate.reload', { defaultValue: 'Reload' })}
++      </button>
++      <button
++        type="button"
++        onClick={() => setVersion(null)}
++        className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground"
++        aria-label={t('versionUpdate.buttons.later')}
++        title={t('versionUpdate.buttons.later')}
++      >
++        <X className="h-4 w-4" />
++      </button>
++    </div>
++  );
++}

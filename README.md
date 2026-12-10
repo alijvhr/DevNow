@@ -40,13 +40,13 @@ node install-chat-frontend.mjs /path/to/verified/dist
 ./apply-service.sh
 ```
 
-Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script gives the existing Linux `cloudcli.service` unit the description **DevNow** and starts the matching local build. The unit name, health port, and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
+Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script checks that `devnow.service` starts this installation's runtime, restarts it when agent sessions are idle, and waits for the health check. The health port and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
 
 After building the server, run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
-On the original host, develop in `/var/www/cloudcli`. The live service uses `/root/cloudcli-native`, which links to its installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
+On the original host, develop in `/var/www/devnow`. The live `devnow.service` runs the installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
 
-For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1` lets the authenticated project picker browse and create directories wherever the CloudCLI service account has access. [Host filesystem access](docs/implementation.md#host-filesystem-access)
+For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_WORKSPACES=1` lets the authenticated project picker browse and create directories wherever the DevNow service account has access. [Host filesystem access](docs/implementation.md#host-filesystem-access)
 
 ## Chat composer controls
 
@@ -59,6 +59,10 @@ Subscription usage loads automatically while the chat is visible and refreshes o
 Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason.
 
 Ponytail actions send a separate chat turn and preserve an existing draft and attachments. The terminal supplies the native inline band and its host metrics.
+
+Every code block and quote block in prompts and replies has its own copy button, which copies only that block. It appears on hover, or always on touch screens.
+
+An open tab or installed app checks for a newly deployed frontend when it becomes visible, comes back online, and every five minutes. A notice then offers **Reload** to switch to the new version.
 
 Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667086e5599cab5713699a`. Run the following commands from a disposable upstream checkout because the build script patches its frontend sources. Keep the checkout and its output on disk, not tmpfs: `node_modules` takes about 1.7 GB and the build peaks near 1.9 GB of memory, so the script refuses tmpfs paths. A checkout that failed partway through patching cannot be rebuilt; start from a new clone. Set `DEVNOW_DIR` to the absolute path to your DevNow checkout.
 

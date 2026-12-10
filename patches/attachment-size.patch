@@ -1,0 +1,22 @@
+diff --git a/server/modules/assets/assets.routes.ts b/server/modules/assets/assets.routes.ts
+index a88e1fd..20093f9 100644
+--- a/server/modules/assets/assets.routes.ts
++++ b/server/modules/assets/assets.routes.ts
+@@ -12,7 +12,7 @@ import {
+ 
+ const router = express.Router();
+ const IMAGE_UPLOAD_LIMITS = { fileSize: 5 * 1024 * 1024, files: 5 };
+-const FILE_UPLOAD_LIMITS = { fileSize: 10 * 1024 * 1024, files: 10 };
++const FILE_UPLOAD_LIMITS = { fileSize: 100 * 1024 * 1024, files: 10 };
+ 
+ // Multer writes uploads straight into the global assets folder; the service
+ // owns the folder location and the response record shape.
+@@ -64,7 +64,7 @@ router.post('/images', createAssetUploadMiddleware(upload.array('images', IMAGE_
+ /**
+  * Stores provider-neutral chat attachments. Files of any MIME type are
+  * accepted because providers inspect them as data through their file-reading
+- * tools; uploads are capped at 10 files and 10MB per file.
++ * tools; uploads are capped at 10 files and 100MB per file.
+  */
+ router.post('/files', createAssetUploadMiddleware(attachmentUpload.array('files', FILE_UPLOAD_LIMITS.files), {
+   kind: 'files', maxBytes: FILE_UPLOAD_LIMITS.fileSize, maxFiles: FILE_UPLOAD_LIMITS.files,
