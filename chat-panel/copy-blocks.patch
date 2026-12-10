@@ -1,0 +1,143 @@
+diff --git a/src/modules/chat/transcript/Markdown.tsx b/src/modules/chat/transcript/Markdown.tsx
+index 88b4ec4..bd773c8 100644
+--- a/src/modules/chat/transcript/Markdown.tsx
++++ b/src/modules/chat/transcript/Markdown.tsx
+@@ -1,4 +1,4 @@
+-import React, { memo, useMemo, useState } from 'react';
++import React, { memo, useMemo, useRef, useState } from 'react';
+ import ReactMarkdown from 'react-markdown';
+ import type { Nodes, Root } from 'mdast';
+ import remarkBreaks from 'remark-breaks';
+@@ -7,6 +7,7 @@ import remarkMath from 'remark-math';
+ import rehypeKatex from 'rehype-katex';
+ import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+ import { useTranslation } from 'react-i18next';
++import { Check, Copy } from 'lucide-react';
+ 
+ import { MermaidDiagram } from '@/modules/code-editor';
+ import { MarkdownImage } from '@/modules/chat/transcript/MarkdownImage';
+@@ -110,6 +111,50 @@ const remarkTableBreaks = () => (tree: Root) => {
+   visit(tree);
+ };
+ 
++// Copies only its own block. Always visible where there is no hover (touch, installed PWA).
++const BlockCopyButton = ({ getText, label, className = '' }: { getText: () => string; label: string; className?: string }) => {
++  const { t } = useTranslation('chat');
++  const [copied, setCopied] = useState(false);
++  return (
++    <button
++      type="button"
++      onClick={() =>
++        copyTextToClipboard(getText()).then((success) => {
++          if (success) {
++            setCopied(true);
++            setTimeout(() => setCopied(false), 2000);
++          }
++        })
++      }
++      className={`rounded-md p-1 transition-opacity focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${copied
++        ? 'text-green-600 opacity-100 dark:text-green-500'
++        : 'text-muted-foreground opacity-0 hover:text-foreground group-hover/copy:opacity-100'
++        } ${className}`}
++      title={copied ? t('codeBlock.copied') : label}
++      aria-label={copied ? t('codeBlock.copied') : label}
++    >
++      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
++    </button>
++  );
++};
++
++const QuoteBlock = ({ children }: { children?: React.ReactNode }) => {
++  const { t } = useTranslation('chat');
++  const ref = useRef<HTMLQuoteElement>(null);
++  return (
++    <div className="group/copy relative my-3">
++      <blockquote ref={ref} className="my-0 border-l-2 border-primary/50 pl-4 pr-8 italic text-muted-foreground">
++        {children}
++      </blockquote>
++      <BlockCopyButton
++        getText={() => ref.current?.innerText.trim() ?? ''}
++        label={t('codeBlock.copy')}
++        className="absolute right-0 top-0"
++      />
++    </div>
++  );
++};
++
+ type CodeBlockProps = {
+   node?: any;
+   className?: string;
+@@ -121,7 +166,6 @@ type CodeBlockProps = {
+ // `node` is destructured out so react-markdown's hast node never reaches the DOM.
+ const CodeBlock = ({ node: _node, className, children, forceBlock, ...props }: CodeBlockProps) => {
+   const { t } = useTranslation('chat');
+-  const [copied, setCopied] = useState(false);
+   // Fenced blocks carry a trailing newline in the tree; trim it so the
+   // highlighter doesn't render an empty final line.
+   const raw = (Array.isArray(children) ? children.join('') : String(children ?? '')).replace(/\n$/, '');
+@@ -150,50 +194,11 @@ const CodeBlock = ({ node: _node, className, children, forceBlock, ...props }: C
+   }
+ 
+   return (
+-    <div className="group my-3 overflow-hidden rounded-xl border border-border bg-muted/50 shadow-sm dark:bg-zinc-900">
++    <div className="group/copy my-3 overflow-hidden rounded-xl border border-border bg-muted/50 shadow-sm dark:bg-zinc-900">
+       {/* Label row shares the block's background — no divider, ChatGPT-style */}
+       <div className="flex items-center justify-between px-4 pt-2">
+         <span className="select-none text-xs text-muted-foreground">{languageLabel}</span>
+-        <button
+-          type="button"
+-          onClick={() =>
+-            copyTextToClipboard(raw).then((success) => {
+-              if (success) {
+-                setCopied(true);
+-                setTimeout(() => setCopied(false), 2000);
+-              }
+-            })
+-          }
+-          className={`rounded-md p-1 transition-opacity focus-visible:opacity-100 ${copied
+-            ? 'text-green-600 opacity-100 dark:text-green-500'
+-            : 'text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100'
+-            }`}
+-          title={copied ? t('codeBlock.copied') : t('codeBlock.copyCode')}
+-          aria-label={copied ? t('codeBlock.copied') : t('codeBlock.copyCode')}
+-        >
+-          {copied ? (
+-            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+-              <path
+-                fillRule="evenodd"
+-                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+-                clipRule="evenodd"
+-              />
+-            </svg>
+-          ) : (
+-            <svg
+-              className="h-4 w-4"
+-              viewBox="0 0 24 24"
+-              fill="none"
+-              stroke="currentColor"
+-              strokeWidth="2"
+-              strokeLinecap="round"
+-              strokeLinejoin="round"
+-            >
+-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+-              <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
+-            </svg>
+-          )}
+-        </button>
++        <BlockCopyButton getText={() => raw} label={t('codeBlock.copyCode')} />
+       </div>
+ 
+       <SyntaxHighlighter
+@@ -263,11 +268,7 @@ const markdownComponents = {
+     }
+     return <>{children}</>;
+   },
+-  blockquote: ({ children }: { children?: React.ReactNode }) => (
+-    <blockquote className="my-3 border-l-2 border-primary/50 pl-4 italic text-muted-foreground">
+-      {children}
+-    </blockquote>
+-  ),
++  blockquote: QuoteBlock,
+   hr: () => <hr className="my-4 border-t border-border" />,
+   p: ({ children }: { children?: React.ReactNode }) => <div className="mb-2 last:mb-0">{children}</div>,
+   ul: ({ children }: { children?: React.ReactNode }) => (

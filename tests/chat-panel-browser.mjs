@@ -686,7 +686,7 @@ try {
     await page.getByRole('tab', { name: 'Chat', exact: true }).click();
     const markdownDraft = page.locator('form .cm-content[contenteditable=true]:visible').first();
     await markdownDraft.click();
-    const markdown = '# Heading\n\n1. Example\n\n```js\nconst n = 1;\n```';
+    const markdown = '# Heading\n\n1. Example\n\n```js\nconst n = 1;\n```\n\n> Quoted note';
     await page.keyboard.insertText('# Heading');
     await markdownDraft.press('Shift+Enter');
     await markdownDraft.press('Shift+Enter');
@@ -697,6 +697,29 @@ try {
     assert.equal(outbound.at(-1)?.sessionId, markdownSession.data.sessionId);
     assert.equal(outbound.at(-1)?.content, markdown);
     console.log('Chromium verified that the composer sends the original Markdown source.');
+
+    // Each code and quote block copies only its own text.
+    await page.evaluate(() => {
+        window.copied = [];
+        navigator.clipboard.writeText = async (text) => { window.copied.push(text); };
+    });
+    const sentCode = page.locator('div.group\\/copy').filter({ hasText: 'const n = 1;' }).last();
+    await sentCode.getByRole('button', { name: 'Copy code' }).click();
+    await sentCode.getByRole('button', { name: 'Copied' }).waitFor();
+    const sentQuote = page.locator('div.group\\/copy').filter({ has: page.locator('blockquote') }).last();
+    await sentQuote.getByRole('button', { name: 'Copy', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.copied), ['const n = 1;', 'Quoted note']);
+    console.log('Chromium verified the per-block copy buttons on code and quote blocks.');
+
+    // A newly deployed build is announced in the open page.
+    await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()
+        : route.fulfill({ contentType: 'text/html', body: '<script type="module" crossorigin src="/assets/index-next.js"></script>' }));
+    await page.route(origin + '/health', (route) => route.fulfill({ json: { status: 'ok', version: '9.9.9' } }));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.getByRole('status').filter({ hasText: 'DevNow 9.9.9 is available' }).waitFor();
+    await page.getByRole('button', { name: 'Later' }).click();
+    await page.getByText('DevNow 9.9.9 is available').waitFor({ state: 'detached' });
+    console.log('Chromium verified the new-version notice.');
 
 } finally {
     await browser?.close();

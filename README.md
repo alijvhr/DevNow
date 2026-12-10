@@ -60,6 +60,10 @@ Claude can post a follow-up after the initial response when background work fini
 
 Ponytail actions send a separate chat turn and preserve an existing draft and attachments. The terminal supplies the native inline band and its host metrics.
 
+Every code block and quote block in prompts and replies has its own copy button, which copies only that block. It appears on hover, or always on touch screens.
+
+An open tab or installed app checks for a newly deployed frontend when it becomes visible, comes back online, and every five minutes. A notice then offers **Reload** to switch to the new version.
+
 Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667086e5599cab5713699a`. Run the following commands from a disposable upstream checkout because the build script patches its frontend sources. Keep the checkout and its output on disk, not tmpfs: `node_modules` takes about 1.7 GB and the build peaks near 1.9 GB of memory, so the script refuses tmpfs paths. A checkout that failed partway through patching cannot be rebuilt; start from a new clone. Set `DEVNOW_DIR` to the absolute path to your DevNow checkout.
 
 ```bash
