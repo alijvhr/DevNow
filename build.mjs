@@ -105,6 +105,7 @@ const sourceFiles = [
   'index.ts',
   'modules/cli/cli.module.ts',
   'modules/cli/cli.service.ts',
+  'modules/database/repositories/scheduled-messages.db.ts',
   'modules/system/system.module.ts',
   'modules/projects/projects.routes.ts',
   'modules/projects/services/project-management.service.ts',
@@ -115,6 +116,9 @@ const sourceFiles = [
   'modules/providers/list/codex/codex-app-server.client.ts',
   'modules/providers/services/provider-capabilities.service.ts',
   'modules/providers/services/sessions.service.ts',
+  'modules/scheduled-messages/scheduled-messages.routes.ts',
+  'modules/scheduled-messages/services/scheduled-messages.service.ts',
+  'modules/scheduled-messages/tests/scheduled-messages.test.ts',
   'shared/types.ts',
   'shared/utils.ts',
 ];
@@ -135,6 +139,7 @@ try {
     path.join(root, 'patches', 'background-follow-up.patch'),
     path.join(root, 'patches', 'devnow-runtime.patch'),
     path.join(root, 'patches', 'attachment-size.patch'),
+    path.join(root, 'patches', 'scheduled-message-edit.patch'),
   ], { cwd: sourceDir, stdio: 'inherit' });
   execFileSync('git', ['apply', path.join(root, 'patches', 'provider-plugins.patch')], { cwd: sourceDir, stdio: 'inherit' });
   await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>
