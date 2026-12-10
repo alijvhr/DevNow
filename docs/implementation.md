@@ -65,6 +65,8 @@ The Agents settings panel uses authenticated provider-plugin endpoints separate 
 
 The generated runtime identifies itself as `devnow` and ships a private copy of its dependencies. The server and browser report the selected DevNow version, and the frontend installer verifies that version before switching assets. The sidebar and About page check only `alijvhr/DevNow` for release notices. The release dialog links to the published release. The DevNow CLI rejects `update`, and the authenticated legacy update endpoint returns 403 with the DevNow release location. Provider CLI and plugin updates are separate features.
 
+A frontend release can go live while the existing server process is still running. The sidebar uses the frontend version and the release feed for update notices. Chromium verifies both sidebar layouts against a server reporting an older version.
+
 DevNow ports three fixes from CloudCLI UI [v1.37.12](https://github.com/siteboon/claudecodeui/releases/tag/v1.37.12) onto its pinned build baseline:
 
 - The [routed-session send guard](https://github.com/siteboon/claudecodeui/pull/1932) checks the URL session against the bound composer before sending, queueing, steering, or issuing a side question. The URL owns the draft while session metadata resolves. Asynchronous sends and scheduling preserve newer edits and drafts from another chat.

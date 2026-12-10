@@ -96,6 +96,9 @@ try {
     await page.clock.setFixedTime(new Date('2026-12-01T16:10:00Z'));
     await page.addInitScript((value) => localStorage.setItem('auth-token', value), token);
     await page.addInitScript(() => localStorage.setItem('CLOUDCLI_GITHUB_STARS', JSON.stringify({ count: 9000, timestamp: Date.now() })));
+    await page.route(origin + '/health', (route) => route.fulfill({
+        json: { status: 'ok', version: '0.0.0', installMode: 'npm' },
+    }));
     await page.route('https://api.github.com/repos/alijvhr/DevNow', (route) => route.fulfill({
         headers: { 'Access-Control-Allow-Origin': '*' },
         json: { stargazers_count: 7 },
@@ -314,8 +317,11 @@ try {
     await informationPanel.getByRole('button', { name: 'Scheduled Prompt', exact: true }).locator('svg.lucide-clock').waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('a[title="Join Community"], a[href="https://discord.gg/buxwujPNRE"]').count(), 0);
+    const restartWarning = 'Update installed — restart the server to apply';
+    assert.equal(await page.getByText(restartWarning, { exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
     assert.equal(await page.getByRole('link', { name: 'Join Community', exact: true }).count(), 0);
+    assert.equal(await page.getByLabel(restartWarning, { exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 
     await page.getByRole('button', { name: 'Open settings panel', exact: true }).click();
