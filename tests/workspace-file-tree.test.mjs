@@ -12,6 +12,11 @@ test('shallow listings open only the requested folder and reject an outside syml
     const root = path.join(fixture, 'project');
     const source = path.join(root, 'src');
     await fs.mkdir(path.join(source, 'nested'), { recursive: true });
+    await fs.mkdir(path.join(root, '.idea'));
+    await fs.mkdir(path.join(root, '.git'));
+    await fs.writeFile(path.join(root, '.gitignore'), 'local.txt\n.idea/\n');
+    await fs.writeFile(path.join(source, 'local.txt'), '');
+    await fs.writeFile(path.join(source, '.hidden'), '');
     await fs.writeFile(path.join(source, 'main.ts'), '');
     await fs.symlink(fixture, path.join(root, 'outside'));
 
@@ -20,6 +25,7 @@ test('shallow listings open only the requested folder and reject an outside syml
         fileSystem: {
             access: fs.access,
             lstat: fs.lstat,
+            readTextFile: (file) => fs.readFile(file, 'utf8'),
             stat: fs.stat,
             async *openDirectory(directory) {
                 opened.push(directory);
@@ -33,16 +39,19 @@ test('shallow listings open only the requested folder and reject an outside syml
     const list = (directory) => service.listProjectFiles('project-1', { respectGitignore: false, directory });
 
     const rootItems = await list('.');
-    assert.equal(rootItems[0].name, 'src');
-    assert.equal(rootItems[0].children, undefined);
+    assert.ok(rootItems.some(({ name }) => name === '.idea'));
+    assert.ok(!rootItems.some(({ name }) => name === '.git'));
+    assert.equal(rootItems.find(({ name }) => name === 'src').children, undefined);
     assert.deepEqual(opened, [root]);
 
     const items = await list(source);
-    assert.deepEqual(items.map(({ name }) => name), ['nested', 'main.ts']);
+    assert.deepEqual(items.map(({ name }) => name), ['nested', '.hidden', 'local.txt', 'main.ts']);
     assert.equal(items[0].children, undefined);
     await assert.rejects(list('outside'), { statusCode: 403 });
     await assert.rejects(list('..'), { statusCode: 403 });
     assert.deepEqual(opened, [root, source]);
+    const filtered = await service.listProjectFiles('project-1', { respectGitignore: true, directory: source });
+    assert.deepEqual(filtered.map(({ name }) => name), ['nested', '.hidden', 'main.ts']);
 });
 
 test('a shallow listing can return more than ten thousand sibling files', async () => {

@@ -7,6 +7,8 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 ## Use
 
 - Use **Open/Create Project** with the folder icon. Enter or browse to a directory and leave the clone URL blank to open it or create it if missing. An existing project keeps its name and sessions.
+- In **Projects**, drag a project by its grip, or focus the grip and press the up or down arrow. DevNow saves the manual order to your account. Choose alphabetical or recent activity in **Settings → Appearance → Project sorting** to switch back.
+- Open **Files** to browse the workspace, including hidden, untracked, and Git-ignored entries. Dependency and version-control metadata directories such as `node_modules` and `.git` are omitted.
 - Select **GPT-6.2 Sol** in a Codex chat. The catalog comes from the installed Codex CLI and refreshes after 60 seconds. A CLI catalog lists known models. A successful turn confirms access with the configured account.
 - The message editor follows the workspace theme and formats Markdown headings, lists, and code as you type. It shows the formatting markers on the line you are editing, and on a whole code block while the cursor is inside it, and hides them elsewhere. Press Enter within a list to continue it, or Ctrl+Enter (Cmd+Enter on macOS) to send.
 - Unsent text in a session's composer, or in a new chat's composer, is saved for that chat and survives a page refresh or a service restart. A new chat also keeps its model and reasoning picks until you send it, and a session keeps its own model, reasoning, and permission mode.
@@ -14,13 +16,13 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 - Opening a chat scrolls to the end of its transcript. Scrolling up, even slightly, stops following new output until you scroll back to the bottom. After you send a prompt, it moves to the top of the view while the reply streams. Scrolling while a reply streams leaves the view where you put it. Scroll down to the end to follow new output. The current turn’s prompt pins to the top and slides out of view as you scroll toward the end. It slides back when you scroll toward older messages. Scroll into an earlier or later turn to see its prompt, or use **Jump to latest prompt** to return to the newest turn. Long prompts show up to seven lines; select **Show more** at the bottom of the prompt to read the rest. Click a pinned prompt to scroll to the start of its turn.
 - The chat composer highlights the current Ponytail mode. Choose a mode to switch it, or open **Ponytail** from **Chat information** to set the host default and interactive Claude Code band preference.
 - Open **Chat information** for **Codex Usage**, **Claude Usage**, **Agent Monitor**, **Scheduled Prompt**, **Ponytail**, **Sessions**, and **Task Queue**. Agent Monitor tracks Claude Code processes, background agents, and shells.
-- **Shell** runs the interactive native CLIs. CloudCLI's regular chat uses the Claude Agent SDK or Codex SDK. Use Shell when you need Codex's native approval prompts or interactive commands.
+- **Shell** runs the interactive native CLIs. Use Shell for Codex's native approval prompts or interactive CLI commands.
 - A detached Shell stays available while it produces output and expires after 30 minutes with neither a client nor output.
 - Claude approvals remain pending until answered or cancelled. To set an expiry in milliseconds, set `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` in the service environment.
 - Use **Quick Settings → Theme** to select Light, Dark, or System. Select a provider and open the project model defaults in Quick Settings to choose the model and reasoning for new chats. Clearing the project selection restores the global preference.
 - Open **Settings → Agents → Claude or Codex → Plugins** to search installed plugins and plugins from configured marketplaces. Install, enable, or disable user-profile plugins and start a new session to load changes. Claude project and local installations are listed with their scope. Add marketplaces through the provider CLI.
 - **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
-- Set `DEVNOW_CODEX_STEERING=1` in the service environment to enable **Steer current response** for Codex. It uses the running turn's native App Server connection. Start a new turn after enabling the setting.
+- Answer Codex questions in the conversation. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK without these controls.
 
 ## Build and rollback
 
@@ -52,7 +54,7 @@ For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_W
 
 The bar above the composer shows subscription usage, Ponytail controls when installed, and **Agent tasks**. On phones, **Usage** and **Ponytail** open their controls on demand, and **Tasks** shows the running count. The Ponytail button shows the current mode when available. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens installed dashboards and plugin views, such as usage, monitoring, statistics, token cost, Scheduled Prompt, Ponytail, Sessions, and Task Queue. Select the **Chat** tab to return from a dashboard.
 
-To send a message later, type it in the composer and use the clock button to choose a delay or a date and time. Scheduling the first message opens its new chat. Use the pencil button above the composer to edit a pending message's text or send time. Use the X button to cancel it.
+To send a message later, type it in the composer and use the clock button to choose a delay or a date and time. Scheduling the first message opens its new chat. A chat moves to the top of **Conversations** when you schedule a message and again when the server sends it. Use the pencil button beside the X above the composer to edit the pending message's text or send time. Use the X to cancel it.
 
 Subscription usage loads automatically while the chat is visible and refreshes once a minute. Each quota window shows the time remaining and the reset weekday and time in your browser’s time zone.
 
@@ -60,7 +62,7 @@ Subscription usage loads automatically while the chat is visible and refreshes o
 
 Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason.
 
-Ponytail actions send a separate chat turn and preserve an existing draft and attachments. The terminal supplies the native inline band and its host metrics.
+Choose a Ponytail action while the chat is idle, even if you have already typed a draft in a new chat. The action sends a separate turn and keeps the draft and attachments in the composer. The terminal supplies the native inline band and its host metrics.
 
 Every code block and quote block in prompts and replies has its own copy button, which copies only that block. It appears on hover, or always on touch screens.
 

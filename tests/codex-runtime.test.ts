@@ -9,6 +9,9 @@ import { codexRuntime } from '@/modules/providers/list/codex/codex-runtime.provi
 import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
 import type { ProviderRuntimeContext } from '@/shared/index.js';
 
+// Exercise the SDK fallback explicitly; the App Server is the default.
+process.env.DEVNOW_CODEX_STEERING = '0';
+
 for (const resumed of [false, true]) {
   for (const permissionMode of [undefined, 'default', 'unknown', 'acceptEdits', 'bypassPermissions']) {
     test(`Codex ${resumed ? 'resumes' : 'starts'} with supported permissions (${permissionMode ?? 'omitted'})`, async (t) => {
@@ -150,9 +153,9 @@ for (const failure of ['transport aborted unexpectedly', 'unexpected status 404 
   });
 }
 
-test('Codex steers the existing app-server turn and echoes the accepted input', async (t) => {
+test('Codex answers an inline question and steers the existing app-server turn by default', async (t) => {
   const prior = process.env.DEVNOW_CODEX_STEERING;
-  process.env.DEVNOW_CODEX_STEERING = '1';
+  delete process.env.DEVNOW_CODEX_STEERING;
   t.after(() => {
     if (prior === undefined) delete process.env.DEVNOW_CODEX_STEERING;
     else process.env.DEVNOW_CODEX_STEERING = prior;
@@ -163,15 +166,28 @@ test('Codex steers the existing app-server turn and echoes the accepted input', 
     const write = (value) => console.log(JSON.stringify(value));
     const notify = (method, value) => write({ method, params: { threadId: 'thread', ...value } });
     readline.createInterface({ input: process.stdin }).on('line', (line) => {
-      const { id, method, params } = JSON.parse(line);
-      if (method === 'initialize') write({ id, result: {} });
+      const { id, method, params, result } = JSON.parse(line);
+      if (method === 'initialize') {
+        assert.equal(params.capabilities.experimentalApi, true);
+        write({ id, result: {} });
+      }
       if (method === 'thread/start') {
         assert.equal(params.sandbox, 'workspace-write');
+        assert.equal(params.config['features.default_mode_request_user_input'], true);
         write({ id, result: { thread: { id: 'thread' } } });
       }
       if (method === 'turn/start') {
         write({ id, result: { turn: { id: 'original' } } });
         notify('turn/started', { turn: { id: 'original' } });
+        write({ id: 'question-1', method: 'item/tool/requestUserInput', params: {
+          threadId: 'thread', turnId: 'original', questions: [
+            { id: 'q-1', question: 'Continue?', header: 'Choice', options: [{ label: 'Yes', description: '' }] },
+            { id: 'q-2', question: 'Continue?', header: 'Text', options: null, isSecret: true },
+          ],
+        } });
+      }
+      if (!method && id === 'question-1') {
+        assert.deepEqual(result, { answers: { 'q-1': { answers: ['Yes'] }, 'q-2': { answers: ['Custom'] } } });
       }
       if (method === 'turn/steer') {
         assert.equal(params.expectedTurnId, 'original');
@@ -185,21 +201,32 @@ test('Codex steers the existing app-server turn and echoes the accepted input', 
   t.mock.method(codexAppServer, 'resolveCommand', () => ({ command: process.execPath, args: ['-e', fakeServer, '--'], env: process.env }));
   const messages: any[] = [];
   let steer: Promise<boolean> | undefined;
+  let pendingQuestions: unknown[] = [];
   const context: ProviderRuntimeContext = {
     resolveProviderSessionId: () => null,
     resolveResumeModel: async () => 'test-model',
     getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
-    normalizeMessage: (message: any) => {
-      if (message.type === 'turn_started') steer = codexRuntime.steer('app-id', 'Keep working', { messageId: 'steer-1' });
-      return [];
-    },
+    normalizeMessage: () => [],
     isProviderInstalled: async () => true,
   };
   await codexRuntime.run('Start', { sessionId: 'app-id', cwd: process.cwd() }, {
     isWebSocketWriter: true,
-    send: (message) => messages.push(message),
+    send: (message: any) => {
+      messages.push(message);
+      if (message.kind !== 'permission_request') return;
+      pendingQuestions = codexRuntime.permissions.listPending('app-id');
+      codexRuntime.permissions.resolve(message.requestId, { allow: true, updatedInput: { answers: [['Yes'], ['Custom']] } });
+      steer = codexRuntime.steer('app-id', 'Keep working', { messageId: 'steer-1' });
+    },
   }, context);
   assert.equal(await steer, true);
+  const question = messages.find(({ kind }) => kind === 'permission_request');
+  assert.equal(question?.toolName, 'AskUserQuestion');
+  assert.deepEqual(question?.context, { answerFormat: 'label-lists' });
+  assert.equal(question?.input.questions[1].secret, true);
+  assert.equal(pendingQuestions.length, 1);
+  assert.ok(messages.some(({ kind }) => kind === 'permission_resolved'));
+  assert.deepEqual(codexRuntime.permissions.listPending('app-id'), []);
   assert.ok(messages.some(({ id, kind, role, content }) => id === 'steer-1' && kind === 'text' && role === 'user' && content === 'Keep working'));
   assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
   assert.equal(await codexRuntime.steer('app-id', 'Too late', { messageId: 'steer-2' }), false);

@@ -20,13 +20,14 @@ export function startSteerableCodexTurn(threadId: string | null, options: AnyRec
   const events = new Readable({ objectMode: true, read() {} });
   let steer: ((message: Parameters<typeof appServerInput>[0], messageId: string) => Promise<boolean>) | undefined;
   const emit = (event: AnyRecord) => { events.push(event); };
-  const result = withAppServer(async ({ call, onNotification, onExit }) => {
+  const result = withAppServer(async ({ call, onNotification, onExit, onRequest }) => {
     const launched = await call(threadId ? 'thread/resume' : 'thread/start', {
       ...(threadId ? { threadId, excludeTurns: true } : {}),
       cwd: options.workingDirectory,
       model: options.model,
       sandbox: options.sandboxMode,
       approvalPolicy: options.approvalPolicy,
+      config: { 'features.default_mode_request_user_input': true },
     }) as AnyRecord;
     const id = launched.thread?.id;
     if (typeof id !== 'string') throw new Error('Codex did not return a thread ID.');
@@ -42,6 +43,13 @@ export function startSteerableCodexTurn(threadId: string | null, options: AnyRec
     const terminal = new Promise<void>((resolve, reject) => { complete = resolve; fail = reject; });
     void terminal.catch(() => {});
     const unsubscribeExit = onExit((reason) => fail(new Error(reason)));
+    onRequest((method, raw, requestId, reply) => {
+      const params = raw as AnyRecord | null;
+      if (params?.threadId !== id || completed) return false;
+      if (method !== 'item/tool/requestUserInput' && method !== 'mcpServer/elicitation/request') return false;
+      emit({ type: 'interactive.request', method, requestId, params, reply });
+      return true;
+    });
     const unsubscribe = onNotification((method, raw) => {
       const params = raw as AnyRecord | null;
       if (!params || params.threadId !== id || completed) return;
@@ -55,6 +63,8 @@ export function startSteerableCodexTurn(threadId: string | null, options: AnyRec
           ? { type: 'turn.completed', usage }
           : { type: 'turn.failed', error: { message: turn?.error?.message ?? 'Codex ended the turn early.' } });
         complete();
+      } else if (method === 'serverRequest/resolved') {
+        emit({ type: 'interactive.resolved', requestId: params.requestId });
       } else if (method === 'thread/tokenUsage/updated' && params.tokenUsage?.total) {
         const total = params.tokenUsage.total;
         usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens, total_tokens: total.totalTokens, model_context_window: params.tokenUsage.modelContextWindow };
@@ -104,7 +114,7 @@ export function startSteerableCodexTurn(threadId: string | null, options: AnyRec
       unsubscribe();
       steer = undefined;
     }
-  }, signal);
+  }, signal, true);
   void result.then(() => events.push(null), (error) => events.destroy(error));
   return { events, steer: (message: Parameters<typeof appServerInput>[0], messageId: string) => steer?.(message, messageId) ?? Promise.resolve(false) };
 }

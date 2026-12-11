@@ -299,7 +299,7 @@ index 7a4cfe6..e3dc0ac 100644
    // Read at send time through a ref: the map changes on every poll, and a
    // submit handler rebuilt that often would re-render the whole composer.
    const processingSessionsRef = useRef(processingSessions);
-@@ -1386,40 +1456,24 @@ export function useChatComposerState({
+@@ -1386,40 +1456,32 @@ export function useChatComposerState({
          }
        }
  
@@ -349,11 +349,19 @@ index 7a4cfe6..e3dc0ac 100644
 -            createdSessionName = returnedSessionName;
 -          }
 +          targetSessionId = created.id;
++          if (composerCommand && submittedScope && draftScopeRef.current === submittedScope
++            && newSessionTriggerRef.current === sendNewSessionTrigger) {
++            const draft = inputValueRef.current;
++            if (draft) {
++              writeDraftText(created.id, draft);
++              writeDraftText(submittedScope, '');
++            }
++          }
 +          onSessionEstablished?.(created.id, created.context);
          } catch (error) {
            const message = error instanceof Error ? error.message : 'Unknown error';
            console.error('Session creation failed:', error);
-@@ -1430,27 +1484,6 @@ export function useChatComposerState({
+@@ -1430,27 +1492,6 @@ export function useChatComposerState({
            });
            return;
          }
@@ -381,7 +389,7 @@ index 7a4cfe6..e3dc0ac 100644
        }
  
        // A new turn replaces the CLI process a session's background work runs
-@@ -1568,7 +1601,6 @@ export function useChatComposerState({
+@@ -1568,7 +1609,6 @@ export function useChatComposerState({
        askSideQuestionAndClear,
        attachedFiles,
        buildSendOptions,
@@ -389,7 +397,7 @@ index 7a4cfe6..e3dc0ac 100644
        editingAnchorId,
        executeCommand,
        isLoading,
-@@ -1593,13 +1625,6 @@ export function useChatComposerState({
+@@ -1593,13 +1633,6 @@ export function useChatComposerState({
      ],
    );
  
@@ -403,7 +411,7 @@ index 7a4cfe6..e3dc0ac 100644
    const handleSubmit = useCallback(
      async (
        event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>,
-@@ -2008,7 +2033,7 @@ export function useChatComposerState({
+@@ -2008,7 +2041,7 @@ export function useChatComposerState({
    return {
      input,
      setInput,

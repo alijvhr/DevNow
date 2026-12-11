@@ -362,3 +362,36 @@ index a78690a..0d82e1f 100644
      cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
    },
  
+diff --git a/src/modules/sidebar/hooks/useSidebarController.ts b/src/modules/sidebar/hooks/useSidebarController.ts
+index 1448af1..97a7da1 100644
+--- a/src/modules/sidebar/hooks/useSidebarController.ts
++++ b/src/modules/sidebar/hooks/useSidebarController.ts
+@@ -1,7 +1,8 @@
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+ import type { TFunction } from 'i18next';
+
+ import { api } from '@/shared/api';
++import WebSocketContext from '@/shared/context/WebSocketContext';
+ import { subscribeToUserPreferences } from '@/shared/userSettings';
+ import { usePaletteOps } from '@/modules/command-palette';
+ import type { ArchivedProjectListItem, ArchivedSessionListItem, ConversationProjectResult, ConversationSearchResults, LLMProvider, Project, ProjectSession, ProjectSortOrder, RecentConversationListItem, SearchProgress, ActiveSidebarRename, PendingSidebarDeletion, SessionTitleSearchResult, SessionWithProvider, SidebarSearchMode, SidebarSessionSelection } from '@/shared/types';
+@@ -394,7 +395,17 @@ export function useSidebarController({
+     reloadRecentConversations();
+   }, [debouncedSearchQuery, reloadRecentConversations, searchMode]);
+
+-  // The Conversations list is only fetched when its tab opens, while `projects`
++  const subscribe = useContext(WebSocketContext)?.subscribe;
++  useEffect(() => {
++    if (searchMode !== 'conversations' || debouncedSearchQuery.length >= 2) return;
++    return subscribe?.((event) => {
++      if (event.kind === 'scheduled_messages_changed' || event.kind === 'websocket_reconnected') {
++        reloadRecentConversations();
++      }
++    });
++  }, [debouncedSearchQuery, reloadRecentConversations, searchMode, subscribe]);
++
++  // The Conversations list fetches separately, while `projects`
+   // is patched the moment a session is renamed from the workspace header. Fold
+   // those title changes into the rows already loaded, or a header rename would
+   // leave the highlighted conversation on its old name. The loaded rows are

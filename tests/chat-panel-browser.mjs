@@ -21,6 +21,9 @@ try {
     await mkdir(path.join(project, 'src'), { recursive: true });
     await writeFile(path.join(project, 'src', 'main.ts'), 'export const value = 1;\n');
     await writeFile(path.join(project, 'src', 'test.php'), '<?php\necho "highlighted";\n');
+    await writeFile(path.join(project, '.gitignore'), 'src/local.txt\n');
+    await writeFile(path.join(project, 'src', 'local.txt'), '');
+    await writeFile(path.join(project, 'src', '.hidden'), '');
     const claudeMode = path.join(home, '.claude', 'ponytail-modes', createHash('sha256').update(project).digest('hex'));
     const codexMode = path.join(home, '.codex', 'plugins', 'data', 'ponytail-ponytail', '.ponytail-active');
     for (const [file, mode] of [[claudeMode, 'full'], [codexMode, 'ultra']]) {
@@ -627,6 +630,8 @@ try {
     assert.equal(await page.getByRole('button', { name: 'main.ts', exact: true }).count(), 0);
     await folder.press('Enter');
     await page.getByRole('button', { name: 'main.ts', exact: true }).waitFor();
+    await page.getByRole('button', { name: '.hidden', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'local.txt', exact: true }).waitFor();
     assert.deepEqual(listings, ['.', path.join(project, 'src')]);
     await page.getByRole('button', { name: 'large', exact: true }).waitFor();
     await page.getByRole('button', { name: 'test.php', exact: true }).click();
@@ -728,9 +733,16 @@ try {
     const scheduleInFifteen = () => scheduleMenu.getByRole('menuitemradio', { name: /In 15 minutes/ }).click();
     const cancelScheduled = page.getByRole('button', { name: 'Cancel scheduled message', exact: true });
     const scheduledCard = (text) => cancelScheduled.locator('..').filter({ hasText: text });
-    const startScheduling = async (text) => {
+    const projectsTab = page.getByRole('button', { name: 'Projects', exact: true });
+    const conversationsTab = page.getByRole('button', { name: 'Conversations', exact: true });
+    const startScheduling = async (text, showConversations = false) => {
+        await projectsTab.click();
         await newChat.click();
         await page.waitForURL(origin + '/');
+        if (showConversations) {
+            await conversationsTab.click();
+            await page.getByTestId('recent-conversations-list').getByRole('link').first().waitFor();
+        }
         await markdownDraft.fill(text);
         await scheduleButton.click();
     };
@@ -748,15 +760,20 @@ try {
     };
     const dueInFifteen = new Date(schedulingTime.getTime() + 15 * 60_000).toISOString();
     const firstScheduledDraft = 'Schedule the first message';
-    await startScheduling(firstScheduledDraft);
+    await startScheduling(firstScheduledDraft, true);
     const firstSchedule = nextSchedule();
     await scheduleInFifteen();
     const firstScheduled = await confirmScheduled(await firstSchedule, firstScheduledDraft, dueInFifteen);
+    await page.waitForFunction((id) =>
+        document.querySelector('[data-testid="recent-conversations-list"] a')?.getAttribute('href') === '/session/' + id,
+    firstScheduled.sessionId);
     await page.reload();
     await scheduledCard(firstScheduledDraft).waitFor();
     await markdownDraft.fill('Unsent composer draft');
-    const openScheduledEditor = () => scheduledCard(firstScheduledDraft)
-        .getByRole('button', { name: 'Edit scheduled message', exact: true }).click();
+    const scheduledEditButton = scheduledCard(firstScheduledDraft)
+        .getByRole('button', { name: 'Edit scheduled message', exact: true });
+    await scheduledEditButton.locator('svg.lucide-pencil').waitFor();
+    const openScheduledEditor = () => scheduledEditButton.click();
     const scheduledEditor = page.getByRole('dialog', { name: 'Edit scheduled message', exact: true });
     const scheduledTextInput = scheduledEditor.getByLabel('Message', { exact: true });
     const scheduledTimeInput = scheduledEditor.getByLabel('Send at', { exact: true });
@@ -824,6 +841,52 @@ try {
     assert.equal(retried.sessionId, retrySessionId);
     assert.equal(outbound.length, outboundBeforeScheduling);
     console.log('Chromium verified scheduling a first message, editing its text and time, retrying failed saves, and reloading and cancelling it.');
+
+    await projectsTab.click();
+    await newChat.click();
+    await page.waitForURL(origin + '/');
+    const freshDraft = 'Keep this draft when Ponytail starts a new chat';
+    await markdownDraft.fill(freshDraft);
+    const ponytailCommand = page.getByRole('group', { name: 'Ponytail actions' }).getByRole('button', { name: 'lite', exact: true });
+    const newPonytailSession = page.waitForURL(/\/session\//);
+    await ponytailCommand.click();
+    await newPonytailSession;
+    await page.waitForFunction((text) => document.querySelector('form .cm-content')?.textContent === text, freshDraft);
+    for (let attempt = 0; attempt < 50 && outbound.length === outboundBeforeScheduling; attempt += 1) await delay(100);
+    assert.match(outbound.at(-1)?.content, /ponytail.*lite$/);
+    assert.equal(new URL(page.url()).pathname, '/session/' + outbound.at(-1)?.sessionId);
+
+    await page.setViewportSize({ width: desktopViewport.width, height: 1200 });
+    const otherProject = path.join(home, 'another-project');
+    await mkdir(otherProject);
+    await post('/api/projects/create-project', { path: otherProject, customName: 'Second Project' }, token);
+    await page.reload();
+    await projectsTab.click();
+    const firstGrip = page.getByRole('button', { name: 'Reorder Chat Panel Test', exact: true });
+    const secondGrip = page.getByRole('button', { name: 'Reorder Second Project', exact: true });
+    const grips = page.getByRole('button', { name: /^Reorder / });
+    await firstGrip.waitFor();
+    await secondGrip.waitFor();
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
+    const orderSaved = () => page.waitForResponse((response) =>
+        response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/user/preferences');
+    const savedDrop = orderSaved();
+    await secondGrip.hover();
+    await page.mouse.down();
+    await firstGrip.hover();
+    // Chromium can require a second move over the drop target to issue dragover.
+    await firstGrip.hover({ position: { x: 8, y: 8 } });
+    await page.mouse.up();
+    assert.ok((await savedDrop).ok());
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Second Project');
+    await page.reload();
+    await secondGrip.waitFor();
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Second Project');
+    const savedKey = orderSaved();
+    await secondGrip.press('ArrowDown');
+    assert.ok((await savedKey).ok());
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
+    console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and keyboard.');
 
     // A newly deployed build is announced in the open page.
     await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()

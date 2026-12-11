@@ -696,7 +696,7 @@ index 6f84618..a78690a 100644
 -  getFiles: (projectId: string, options: ApiRequestOptions = {}) =>
 -    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: true })}`, options),
 +  getFiles: (projectId: string, { directory, ...options }: ApiRequestOptions & { directory?: string } = {}) =>
-+    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: true, directory })}`, options),
++    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: directory === undefined, directory })}`, options),
  
    // File operations
    createFile: (

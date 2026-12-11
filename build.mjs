@@ -106,6 +106,7 @@ const sourceFiles = [
   'modules/cli/cli.module.ts',
   'modules/cli/cli.service.ts',
   'modules/database/repositories/scheduled-messages.db.ts',
+  'modules/database/repositories/sessions.db.ts',
   'modules/system/system.module.ts',
   'modules/projects/projects.routes.ts',
   'modules/projects/services/project-management.service.ts',

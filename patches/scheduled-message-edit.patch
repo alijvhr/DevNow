@@ -1,8 +1,29 @@
 diff --git a/server/modules/database/repositories/scheduled-messages.db.ts b/server/modules/database/repositories/scheduled-messages.db.ts
-index 20fba2c..06e89c0 100644
+index 20fba2c..cb94c53 100644
 --- a/server/modules/database/repositories/scheduled-messages.db.ts
 +++ b/server/modules/database/repositories/scheduled-messages.db.ts
-@@ -46,6 +46,22 @@ export const scheduledMessagesDb = {
+@@ -30,10 +30,11 @@ export const scheduledMessagesDb = {
+   }): ScheduledMessageRow {
+     const db = getConnection();
+     const id = randomUUID();
++    const createdAt = new Date().toISOString();
+
+     db.prepare(
+-      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status)
+-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`
++      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status, created_at, updated_at)
++       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+     ).run(
+       id,
+       input.userId,
+@@ -41,11 +42,29 @@ export const scheduledMessagesDb = {
+       input.content,
+       JSON.stringify(input.options ?? {}),
+       input.scheduledFor.toISOString(),
++      createdAt,
++      createdAt,
+     );
+
      return db.prepare(`SELECT ${COLUMNS} FROM scheduled_messages WHERE id = ?`).get(id) as ScheduledMessageRow;
    },
  
@@ -25,6 +46,67 @@ index 20fba2c..06e89c0 100644
    /** Everything still to come or recently resolved, newest schedule first. */
    listForSession(userId: number, sessionId: string): ScheduledMessageRow[] {
      return getConnection()
+@@ -99,8 +118,8 @@ export const scheduledMessagesDb = {
+
+       for (const row of claimed) {
+         db.prepare(
+-          `UPDATE scheduled_messages SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+-        ).run(row.id);
++          `UPDATE scheduled_messages SET status = 'sent', updated_at = ? WHERE id = ?`
++        ).run(nowIso, row.id);
+       }
+
+       return claimed;
+@@ -121,8 +140,8 @@ export const scheduledMessagesDb = {
+         .get(sessionId, now.toISOString()) as ScheduledMessageRow | undefined;
+       if (!row) return null;
+       db.prepare(
+-        `UPDATE scheduled_messages SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+-      ).run(row.id);
++        `UPDATE scheduled_messages SET status = 'sent', updated_at = ? WHERE id = ?`
++      ).run(new Date().toISOString(), row.id);
+       return row;
+     })();
+   },
+diff --git a/server/modules/database/repositories/sessions.db.ts b/server/modules/database/repositories/sessions.db.ts
+index 0a06ae3..35c9bb2 100644
+--- a/server/modules/database/repositories/sessions.db.ts
++++ b/server/modules/database/repositories/sessions.db.ts
+@@ -711,15 +711,21 @@ export const sessionsDb = {
+     `;
+     const rows = db
+       .prepare(
+-        `SELECT sessions.*
++        `SELECT sessions.*, strftime('%Y-%m-%dT%H:%M:%fZ', MAX(
++           julianday(COALESCE(sessions.updated_at, sessions.created_at)),
++           COALESCE((
++             SELECT MAX(julianday(CASE WHEN status = 'sent' THEN updated_at ELSE created_at END))
++             FROM scheduled_messages
++             WHERE scheduled_messages.session_id = sessions.session_id
++           ), 0)
++         )) AS activity
+          FROM sessions
+          LEFT JOIN projects ON projects.project_path = sessions.project_path
+          WHERE ${visibilityClause}
+-         ORDER BY julianday(COALESCE(sessions.updated_at, sessions.created_at)) DESC,
+-                  sessions.session_id DESC
++         ORDER BY activity DESC, sessions.session_id DESC
+          LIMIT ? OFFSET ?`
+       )
+-      .all(limit, offset) as SessionRow[];
++      .all(limit, offset) as Array<SessionRow & { activity: string | null }>;
+     const countRow = db
+       .prepare(
+         `SELECT COUNT(*) AS count
+@@ -730,7 +736,7 @@ export const sessionsDb = {
+       .get() as { count: number } | undefined;
+
+     return {
+-      sessions: normalizeSessionRows(rows),
++      sessions: rows.map(({ activity, ...row }) => normalizeSessionRow({ ...row, updated_at: activity ?? row.updated_at })),
+       total: Number(countRow?.count ?? 0),
+     };
+   },
 diff --git a/server/modules/scheduled-messages/scheduled-messages.routes.ts b/server/modules/scheduled-messages/scheduled-messages.routes.ts
 index 2ad67f0..31cbb87 100644
 --- a/server/modules/scheduled-messages/scheduled-messages.routes.ts
@@ -158,13 +240,41 @@ index bf03967..a604809 100644
      return scheduledMessagesDb.listForSession(userId, sessionId).map(toScheduledMessage);
    },
 diff --git a/server/modules/scheduled-messages/tests/scheduled-messages.test.ts b/server/modules/scheduled-messages/tests/scheduled-messages.test.ts
-index 799f35a..8a6abc4 100644
+index 799f35a..ec0b575 100644
 --- a/server/modules/scheduled-messages/tests/scheduled-messages.test.ts
 +++ b/server/modules/scheduled-messages/tests/scheduled-messages.test.ts
-@@ -120,6 +120,39 @@ test('a message due in the past is sent on the next pass, not skipped', async ()
+@@ -120,6 +120,67 @@ test('a message due in the past is sent on the next pass, not skipped', async ()
    });
  });
  
++test('a session becomes the most recent conversation when the message is scheduled and when it is sent', async () => {
++  await withIsolatedDatabase(async (userId) => {
++    const projectPath = sessionsDb.getSessionById(SESSION_ID)!.project_path!;
++    const competitorId = 'newer-session';
++    const older = new Date(Date.now() - 60_000).toISOString();
++    const newer = new Date(Date.now() - 30_000).toISOString();
++    const due = new Date(Date.now() + 60_000);
++    const mostRecent = () => sessionsDb.getRecentSessionsPage(1, 0).sessions[0];
++    sessionsDb.assignProviderSessionId(SESSION_ID, SESSION_ID);
++    sessionsDb.createSession(SESSION_ID, 'claude', projectPath, undefined, older, older);
++    sessionsDb.createSession(competitorId, 'claude', projectPath, undefined, newer, newer);
++    assert.equal(mostRecent().session_id, competitorId);
++
++    const scheduled = scheduledMessagesService.schedule({
++      userId, sessionId: SESSION_ID, content: 'scheduled prompt', scheduledFor: due.toISOString(),
++    });
++    assert.equal(mostRecent().session_id, SESSION_ID);
++    assert.equal(mostRecent().updated_at, scheduled.createdAt);
++
++    sessionsDb.createSession(competitorId, 'claude', projectPath, undefined, newer, new Date(due.getTime() - 1).toISOString());
++    assert.equal(mostRecent().session_id, competitorId);
++
++    await dispatchDueScheduledMessages(createRuntime([]), due);
++    assert.equal(mostRecent().session_id, SESSION_ID);
++    assert.equal(mostRecent().updated_at, due.toISOString());
++  });
++});
++
 +test('editing a pending schedule keeps its identity and options and dispatches the edited turn once', async () => {
 +  await withIsolatedDatabase(async (userId) => {
 +    const now = new Date();

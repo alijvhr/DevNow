@@ -120,7 +120,7 @@ index 86fc062..dc38ec1 100644
 +        }
 +      }
 +
-+      return buildFileTree(directory, 0, 0, includeEntry, null);
++      return buildFileTree(directory, 0, 0, includeEntry ?? includeEntryByHardExclusions, null);
      },
  
      async createEntry(input) {
