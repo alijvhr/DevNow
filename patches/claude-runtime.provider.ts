@@ -71,6 +71,9 @@ type ActiveSession = {
   writer: ClaudeRuntimeWriter | null;
   releaseInput: (() => void) | null;
   waitingForBackgroundResult: boolean;
+  // Claude is replying to finished background work in a turn the client was
+  // already told is complete; listed as a running, stoppable turn meanwhile.
+  followUpActive?: boolean;
   // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
   // ending with no background work left). A native side question writes
   // into that same stdin, and the SDK drops a write after it has been
@@ -1669,6 +1672,7 @@ async function queryClaudeSDK(
       const stillOutstanding = backgroundWork.hasOutstanding(sessionKey()!);
       const entry = ownSession();
       const wasWaiting = entry?.waitingForBackgroundResult ?? false;
+      if (entry) entry.followUpActive = false;
       // Prefer live task events to the tool names, which can also identify
       // agents that already settled in the foreground.
       const holdForTurn = !abortPending && (stillOutstanding || pendingBackgroundCalls.size > 0);
@@ -1866,6 +1870,10 @@ async function queryClaudeSDK(
         ws.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget: tokenBudgetData, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
       }
 
+      if (message.type === 'assistant' && turnCompleteSent) {
+        const entry = ownSession();
+        if (entry?.waitingForBackgroundResult) entry.followUpActive = true;
+      }
       if (message.type === 'assistant') {
         for (const { id } of backgroundToolUses(message)) {
           if (typeof id === 'string' && !reportedTaskCalls.has(id)) pendingBackgroundCalls.add(id);
@@ -2031,6 +2039,8 @@ async function queryClaudeSDK(
  * @param {string} sessionId - Session identifier
  * @returns {boolean} True if session was aborted, false if not found
  */
+const INTERRUPT_GRACE_MS = 5000;
+
 async function abortClaudeSDKSession(sessionId: string) {
   const session = getSession(sessionId);
 
@@ -2046,8 +2056,16 @@ async function abortClaudeSDKSession(sessionId: string) {
     // terminal complete (the abort handler sends the aborted one).
     abortedSessionIds.add(sessionId);
 
-    // Call interrupt() on the query instance
-    await session.instance.interrupt();
+    // A wedged CLI never answers interrupt(); after 5s kill the process instead.
+    let timer: NodeJS.Timeout | undefined;
+    const answered = await Promise.race([
+      session.instance.interrupt().then(() => true),
+      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), INTERRUPT_GRACE_MS); }),
+    ]).finally(() => clearTimeout(timer));
+    if (!answered) {
+      console.warn(`Session ${sessionId} did not answer the interrupt; killing its process`);
+      session.instance.close();
+    }
 
     // Release the held stdin stream; without this the CLI stays up for the rest
     // of the post-turn hold even though the user cancelled.
@@ -2101,13 +2119,16 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
  * is held open for the work. The task list is empty once the last task
  * finishes and Claude is preparing its follow-up.
  */
-function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }> {
-  const entries = backgroundWork.list();
+function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[]; followUp?: true }> {
+  const entries: Array<{ sessionId: string; tasks: BackgroundTaskSummary[]; followUp?: true }> = backgroundWork.list();
   const tracked = new Set(entries.map(({ sessionId }) => sessionId));
   for (const [sessionId, session] of activeSessions) {
     if (session.waitingForBackgroundResult && !tracked.has(sessionId)) {
       entries.push({ sessionId, tasks: [] });
     }
+  }
+  for (const entry of entries) {
+    if (activeSessions.get(entry.sessionId)?.followUpActive) entry.followUp = true;
   }
   return entries;
 }

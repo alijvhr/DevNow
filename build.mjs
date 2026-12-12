@@ -121,6 +121,7 @@ const sourceFiles = [
   'modules/providers/services/provider-token-usage.service.ts',
   'modules/providers/services/sessions.service.ts',
   'modules/scheduled-messages/scheduled-messages.routes.ts',
+  'modules/websocket/services/chat-websocket.service.ts',
   'modules/scheduled-messages/services/scheduled-messages.service.ts',
   'modules/scheduled-messages/tests/scheduled-messages.test.ts',
   'shared/types.ts',
