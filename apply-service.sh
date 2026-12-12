@@ -12,18 +12,16 @@ if ! systemctl cat devnow | grep -qxF "ExecStart=/usr/bin/node $entry start"; th
     exit 1
 fi
 
-runtime_group=$(systemctl show devnow --property=ControlGroup --value)
 main_pid=$(systemctl show devnow --property=MainPID --value)
+# Agent turns and terminals are direct children of the server. Plugin backends' own children
+# and detached daemons (Codex's managed app-server reparents to PID 1) are not agent work.
 if [[ "$main_pid" -gt 1 ]]; then
-    while read -r pid; do
-        if [[ "$pid" == "$main_pid" || ! -e "/proc/$pid/cmdline" ]]; then
-            continue
-        fi
-        if ! tr '\0' '\n' <"/proc/$pid/cmdline" | grep -Eq '^/root/\.claude-code-ui/plugins/[^/]+/.+'; then
-            printf '%s\n' "DevNow has a process outside its plugin backends (PID $pid). Service restart skipped." >&2
+    for pid in $(pgrep -P "$main_pid"); do
+        if ! tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -Eq '^/root/\.claude-code-ui/plugins/[^/]+/.+'; then
+            printf '%s\n' "DevNow has an active agent or terminal process (PID $pid: $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | cut -c1-100)). Service restart skipped." >&2
             exit 1
         fi
-    done <"/sys/fs/cgroup$runtime_group/cgroup.procs"
+    done
 fi
 
 systemctl restart devnow
