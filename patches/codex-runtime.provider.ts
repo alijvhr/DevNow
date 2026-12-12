@@ -106,15 +106,18 @@ function extractCodexTokenBudget(event: AnyRecord) {
     return null;
   }
 
-  const inputTokens = readUsageNumber(usage.input_tokens);
+  // Every model call re-reads the cached context and Codex counts it as input again,
+  // so usage leaves cache reads out, as Anthropic's input_tokens does for Claude.
+  const cacheReadTokens = readUsageNumber(usage.cached_input_tokens);
+  const inputTokens = Math.max(0, readUsageNumber(usage.input_tokens) - cacheReadTokens);
   const outputTokens = readUsageNumber(usage.output_tokens);
-  const used = readUsageNumber(usage.total_tokens) || inputTokens + outputTokens;
 
   return {
-    used,
+    used: inputTokens + outputTokens,
     total: readUsageNumber(info?.model_context_window || event?.usage?.model_context_window) || 200000,
     inputTokens,
     outputTokens,
+    cacheReadTokens,
     breakdown: {
       input: inputTokens,
       output: outputTokens,

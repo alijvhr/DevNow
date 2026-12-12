@@ -195,6 +195,8 @@ test('Codex answers an inline question and steers the existing app-server turn b
         assert.equal(params.input[0].text, 'Keep working');
         write({ id, result: { turnId: 'original' } });
         notify('item/completed', { item: { type: 'userMessage', clientId: 'steer-1', content: params.input } });
+        const usage = (totalTokens, cachedInputTokens) => ({ totalTokens, inputTokens: totalTokens - 10, cachedInputTokens, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 });
+        notify('thread/tokenUsage/updated', { tokenUsage: { total: usage(900_000, 800_000), last: usage(120_000, 100_000), modelContextWindow: 475_000 } });
         notify('turn/completed', { turn: { id: 'original', status: 'completed' } });
       }
     });`;
@@ -229,5 +231,8 @@ test('Codex answers an inline question and steers the existing app-server turn b
   assert.deepEqual(codexRuntime.permissions.listPending('app-id'), []);
   assert.ok(messages.some(({ id, kind, role, content }) => id === 'steer-1' && kind === 'text' && role === 'user' && content === 'Keep working'));
   assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
+  // Usage leaves out cache reads: 899,990 input - 800,000 cached + 10 output.
+  const budget = messages.find(({ text }) => text === 'token_budget')?.tokenBudget;
+  assert.deepEqual([budget?.used, budget?.inputTokens, budget?.cacheReadTokens], [100_000, 99_990, 800_000]);
   assert.equal(await codexRuntime.steer('app-id', 'Too late', { messageId: 'steer-2' }), false);
 });

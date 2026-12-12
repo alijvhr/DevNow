@@ -23,6 +23,8 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 - Open **Settings → Agents → Claude or Codex → Plugins** to search installed plugins and plugins from configured marketplaces. Install, enable, or disable user-profile plugins and start a new session to load changes. Claude project and local installations are listed with their scope. Add marketplaces through the provider CLI.
 - **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
 - Answer Codex questions in the conversation. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK without these controls.
+- For Codex, the composer's token count is input plus output, excluding cache reads. Codex counts the cached context as input again on every tool call, so with cache reads included a long task reaches tens of millions of tokens. The detailed report lists cache reads separately.
+- The chat header shows the provider session ID next to the project name. Click it to copy it, and use it to reference the session from another chat.
 
 ## Build and rollback
 
@@ -44,7 +46,7 @@ node install-chat-frontend.mjs /path/to/verified/dist
 
 Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script checks that `devnow.service` starts this installation's runtime, restarts it when agent sessions are idle, and waits for the health check. The health port and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
 
-After building the server, run `node --test tests/chat-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
+After building the server, run `node --test tests/chat-usage.test.mjs tests/token-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
 On the original host, develop in `/var/www/devnow`. The live `devnow.service` runs the installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
 
@@ -52,7 +54,7 @@ For a trusted, single-user host, `WORKSPACES_ROOT=/` with `DEVNOW_ALLOW_SYSTEM_W
 
 ## Chat composer controls
 
-The bar above the composer shows subscription usage, Ponytail controls when installed, and **Agent tasks**. On phones, **Usage** and **Ponytail** open their controls on demand, and **Tasks** shows the running count. The Ponytail button shows the current mode when available. Session token usage is in the composer toolbar. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens installed dashboards and plugin views, such as usage, monitoring, statistics, token cost, Scheduled Prompt, Ponytail, Sessions, and Task Queue. Select the **Chat** tab to return from a dashboard.
+The bar above the composer shows subscription usage, Ponytail controls when installed, and **Agent tasks**. On phones, **Usage** and **Ponytail** open their controls on demand, and **Tasks** shows the running count. The Ponytail button shows the current mode when available. Session token usage is in the composer toolbar. Click it for a detailed report: input, output, cache, turns and requests, the startup context (system prompt, tools, memory files such as CLAUDE.md and AGENTS.md, skills and plugins), and a per-turn table. Claude figures come from the SDK; Codex context is estimated. Running background tasks and transcript export appear above the transcript. The **Chat information** button sits beside the schedule button. It opens installed dashboards and plugin views, such as usage, monitoring, statistics, token cost, Scheduled Prompt, Ponytail, Sessions, and Task Queue. Select the **Chat** tab to return from a dashboard.
 
 To send a message later, type it in the composer and use the clock button to choose a delay or a date and time. Scheduling the first message opens its new chat. A chat moves to the top of **Conversations** when you schedule a message and again when the server sends it. Use the pencil button beside the X above the composer to edit the pending message's text or send time. Use the X to cancel it.
 

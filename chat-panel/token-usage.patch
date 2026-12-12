@@ -1,0 +1,179 @@
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index f14e4e1..4442fc5 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -307,7 +307,6 @@ function ChatInterface({
+     isInputFocused,
+     commandModalPayload,
+     closeCommandModal,
+-    showCostModal,
+     editingAnchorId,
+     beginEditMessage,
+     cancelEditMessage,
+@@ -630,7 +629,7 @@ function ChatInterface({
+           onSelectModel={handleSelectComposerModel}
+           modelsLoading={providerModelsLoading}
+           tokenBudget={tokenBudget}
+-          onShowTokenUsage={showCostModal}
++          tokenUsageSessionId={currentSessionId || selectedSession?.id}
+           onClearContext={supportsContextClearing && (currentSessionId || selectedSession?.id) ? handleClearContextClick : undefined}
+           isEditingSentMessage={Boolean(editingAnchorId)}
+           onCancelEditMessage={cancelEditMessage}
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index b8df6d6..3648a0d 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -77,7 +77,7 @@ type ChatComposerProps = {
+   onSelectModel: (model: string) => void;
+   modelsLoading: boolean;
+   tokenBudget: Record<string, unknown> | null;
+-  onShowTokenUsage: () => void;
++  tokenUsageSessionId?: string | null;
+   /** Clears the session's context; absent when the session cannot be cleared. */
+   onClearContext?: () => void;
+   slashCommandsCount: number;
+@@ -171,7 +171,7 @@ export default function ChatComposer({
+   modelsLoading,
+   tokenBudget,
+   onClearContext,
+-  onShowTokenUsage,
++  tokenUsageSessionId,
+   slashCommandsCount,
+   onToggleCommandMenu,
+   hasInput,
+@@ -382,7 +382,7 @@ export default function ChatComposer({
+           how much context is left, so the token usage stays reachable below it. */}
+       {hasQuestionPanel && (
+         <div className="mx-auto flex chat-content-width justify-end">
+-          <TokenUsageSummary usage={tokenBudget} onClick={onShowTokenUsage} />
++          <TokenUsageSummary usage={tokenBudget} sessionId={tokenUsageSessionId} />
+         </div>
+       )}
+ 
+@@ -500,7 +500,7 @@ export default function ChatComposer({
+               <VoiceInputButton state={voiceState} onToggle={voiceToggle} errorMsg={voiceError} />
+             )}
+ 
+-            <TokenUsageSummary usage={tokenBudget} onClick={onShowTokenUsage} />
++            <TokenUsageSummary usage={tokenBudget} sessionId={tokenUsageSessionId} />
+ 
+             {onClearContext && (
+               <PromptInputButton
+diff --git a/src/modules/chat/composer/TokenUsageSummary.tsx b/src/modules/chat/composer/TokenUsageSummary.tsx
+index 4eb4d9d..e00fe90 100644
+--- a/src/modules/chat/composer/TokenUsageSummary.tsx
++++ b/src/modules/chat/composer/TokenUsageSummary.tsx
+@@ -1,10 +1,13 @@
+-import { memo } from 'react';
++import { memo, useCallback, useId, useState } from 'react';
+ import { ActivityIcon } from 'lucide-react';
+ import { useTranslation } from 'react-i18next';
+ 
++import TokenUsagePopover from '@/modules/chat/composer/TokenUsagePopover';
++import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
++
+ type TokenUsageSummaryProps = {
+   usage: Record<string, unknown> | null;
+-  onClick?: () => void;
++  sessionId?: string | null;
+ };
+ 
+ const formatTokenCount = (value: number) => {
+@@ -37,8 +40,12 @@ const readUsageNumber = (value: unknown) => {
+  * Rendered by chat's ChatComposer to show the session's context-window usage
+  * and open the detailed token breakdown on click.
+  */
+-function TokenUsageSummary({ usage, onClick }: TokenUsageSummaryProps) {
++function TokenUsageSummary({ usage, sessionId }: TokenUsageSummaryProps) {
+   const { t } = useTranslation();
++  const id = useId();
++  const [open, setOpen] = useState(false);
++  const close = useCallback(() => setOpen(false), []);
++  const { triggerRef, menuRef, anchor, updateAnchor } = useComposerMenuAnchor(open, close, 420);
+   const breakdown =
+     usage?.breakdown && typeof usage.breakdown === 'object'
+       ? usage.breakdown as Record<string, unknown>
+@@ -48,9 +55,16 @@ function TokenUsageSummary({ usage, onClick }: TokenUsageSummaryProps) {
+   const usedTokens = readUsageNumber(usage?.used) || inputTokens + outputTokens;
+ 
+   return (
++    <>
+     <button
++      ref={triggerRef}
+       type="button"
+-      onClick={onClick}
++      aria-expanded={open}
++      aria-controls={open ? id : undefined}
++      onClick={() => {
++        updateAnchor();
++        setOpen(!open);
++      }}
+       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 px-2 text-xs text-muted-foreground shadow-sm transition-colors hover:border-primary/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:gap-2 sm:px-2.5"
+       title={t('chat:misc.tokensUsed', { count: usedTokens })}
+       aria-label={t('chat:misc.showTokenUsage')}
+@@ -63,6 +77,8 @@ function TokenUsageSummary({ usage, onClick }: TokenUsageSummaryProps) {
+         {t('chat:misc.tokensLabel', { count: usedTokens })}
+       </span>
+     </button>
++    <TokenUsagePopover id={id} open={open} anchor={anchor} menuRef={menuRef} sessionId={sessionId} />
++    </>
+   );
+ }
+ 
+diff --git a/src/modules/chat/hooks/useChatRealtimeHandlers.ts b/src/modules/chat/hooks/useChatRealtimeHandlers.ts
+index 7cc3662..905c389 100644
+--- a/src/modules/chat/hooks/useChatRealtimeHandlers.ts
++++ b/src/modules/chat/hooks/useChatRealtimeHandlers.ts
+@@ -433,6 +433,9 @@ export function useChatRealtimeHandlers({
+             if (sid === activeViewSessionId) {
+               setTokenBudget(msg.tokenBudget as Record<string, unknown>);
+             }
++          } else if (msg.text === 'context_usage') {
++            // Wakes an open token-usage popover; the status is not a processing state.
++            window.dispatchEvent(new CustomEvent('devnow:context-usage', { detail: sid }));
+           } else if (msg.text && sid) {
+             onSessionProcessing?.(sid, {
+               statusText: msg.text as string,
+diff --git a/src/modules/chat/tests/chatComposerSendMenu.test.tsx b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
+index d93a680..0184eee 100644
+--- a/src/modules/chat/tests/chatComposerSendMenu.test.tsx
++++ b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
+@@ -43,7 +43,6 @@ const props = (overrides: Partial<Props>): Props => ({
+   onSelectModel: () => undefined,
+   modelsLoading: false,
+   tokenBudget: null,
+-  onShowTokenUsage: () => undefined,
+   slashCommandsCount: 0,
+   onToggleCommandMenu: () => undefined,
+   hasInput: true,
+diff --git a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+index 51e292e..ab2e872 100644
+--- a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
++++ b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+@@ -58,7 +58,6 @@ const props = (overrides: Partial<Props>): Props => ({
+   onSelectModel: () => undefined,
+   modelsLoading: false,
+   tokenBudget: { used: 42_000 },
+-  onShowTokenUsage: () => undefined,
+   slashCommandsCount: 0,
+   onToggleCommandMenu: () => undefined,
+   hasInput: false,
+@@ -126,10 +125,9 @@ test('no question pending: the token usage sits in the input box, once', () => {
+ });
+ 
+ test('question pending: the input is gone but the token usage stays and opens the breakdown', () => {
+-  const onShowTokenUsage = vi.fn();
+   render(
+     <UiPreferencesProvider>
+-      <ChatComposer {...props({ pendingPermissionRequests: [QUESTION_REQUEST], onShowTokenUsage })} />
++      <ChatComposer {...props({ pendingPermissionRequests: [QUESTION_REQUEST] })} />
+     </UiPreferencesProvider>,
+   );
+ 
+@@ -141,5 +139,5 @@ test('question pending: the input is gone but the token usage stays and opens th
+ 
+   fireEvent.click(buttons[0]);
+ 
+-  assert.equal(onShowTokenUsage.mock.calls.length, 1, 'clicking it opens the token breakdown');
++  assert.equal(buttons[0].getAttribute('aria-expanded'), 'true', 'clicking it opens the token report');
+ });

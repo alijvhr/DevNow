@@ -273,8 +273,9 @@ try {
     await informationPanel.waitFor({ state: 'hidden' });
     assert.equal(await info.getAttribute('aria-expanded'), 'false');
     await page.getByRole('button', { name: 'Show token usage', exact: true }).click();
-    const tokenUsage = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Token Usage', exact: true }) });
+    const tokenUsage = page.getByRole('region', { name: 'Token usage report', exact: true });
     await tokenUsage.waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
     await page.keyboard.press('Escape');
     await tokenUsage.waitFor({ state: 'hidden' });
 
@@ -319,6 +320,35 @@ try {
     await openInformation();
     await informationPanel.getByRole('button', { name: 'Scheduled Prompt', exact: true }).locator('svg.lucide-clock').waitFor();
     await page.keyboard.press('Escape');
+    // The context counter opens the token usage report, refetched on a context_usage status.
+    const usageRequests = [];
+    await page.route(`**/api/system/usage-report/${sessions.codex}`, (route) => {
+        usageRequests.push(route.request().url());
+        return route.fulfill({ json: {
+            provider: 'codex', estimated: true, contextHint: null,
+            totals: { input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, turns: 1, requests: 2, subagentInput: 0, subagentOutput: 0 },
+            turns: [{ n: 1, at: null, prompt: 'Check the migration', input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, requests: 2, subagent: { input: 0, output: 0, requests: 0 } }],
+            context: { source: 'estimate', model: 'gpt', total: 3000, max: 10000, categories: [{ id: 'system', name: 'System prompt', tokens: 3000, kind: 'used' }],
+                memoryFiles: [{ path: '/work/AGENTS.md', type: 'Project', tokens: 100 }], skills: [], agents: [], mcpTools: [], plugins: [] },
+        } });
+    });
+    const usageButton = page.getByRole('button', { name: 'Show token usage', exact: true }).last();
+    const usageReport = page.getByRole('region', { name: 'Token usage report', exact: true });
+    await usageButton.click();
+    await usageReport.getByRole('definition').filter({ hasText: '12.3k' }).waitFor();
+    assert.equal(await usageButton.getAttribute('aria-expanded'), 'true');
+    await usageReport.getByText('Estimated', { exact: true }).waitFor();
+    await usageReport.getByText('System prompt').waitFor();
+    assert.equal(await usageReport.getByText('Recount exactly').count(), 0);
+    const box = await usageReport.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width);
+    const before = usageRequests.length;
+    await page.evaluate((id) => window.dispatchEvent(new CustomEvent('devnow:context-usage', { detail: id })), sessions.codex);
+    await delay(300);
+    assert.equal(usageRequests.length, before + 1);
+    await page.keyboard.press('Escape');
+    assert.equal(await usageReport.isVisible(), false);
+    await page.unroute(`**/api/system/usage-report/${sessions.codex}`);
     assert.equal(await page.locator('a[title="Join Community"], a[href="https://discord.gg/buxwujPNRE"]').count(), 0);
     const restartWarning = 'Update installed — restart the server to apply';
     assert.equal(await page.getByText(restartWarning, { exact: true }).count(), 0);
@@ -507,6 +537,8 @@ try {
 
     await page.goto(origin + '/session/' + sessions.claude);
     await page.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
+    // The header shows the provider's session id, so other sessions can reference this one.
+    await page.locator('[data-session-id="native-test-claude"]').filter({ hasText: 'native-test-claude' }).waitFor();
     await info.focus();
     await page.keyboard.press('Enter');
     await informationPanel.waitFor();

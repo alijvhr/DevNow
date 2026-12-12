@@ -67,7 +67,7 @@ export function startSteerableCodexTurn(threadId: string | null, options: AnyRec
         emit({ type: 'interactive.resolved', requestId: params.requestId });
       } else if (method === 'thread/tokenUsage/updated' && params.tokenUsage?.total) {
         const total = params.tokenUsage.total;
-        usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens, total_tokens: total.totalTokens, model_context_window: params.tokenUsage.modelContextWindow };
+        usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens, total_tokens: total.totalTokens, cached_input_tokens: total.cachedInputTokens, model_context_window: params.tokenUsage.modelContextWindow };
       } else if (method === 'turn/plan/updated') {
         emit({ type: 'item.updated', item: { id: `plan-${params.turnId}`, type: 'todo_list', items: params.plan?.map((step: AnyRecord) => ({ text: step.step, completed: step.status === 'completed' })) ?? [] } });
       } else if (method === 'item/commandExecution/outputDelta') {
