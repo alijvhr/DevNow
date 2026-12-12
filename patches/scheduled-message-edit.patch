@@ -1,0 +1,313 @@
+diff --git a/server/modules/database/repositories/scheduled-messages.db.ts b/server/modules/database/repositories/scheduled-messages.db.ts
+index 20fba2c..cb94c53 100644
+--- a/server/modules/database/repositories/scheduled-messages.db.ts
++++ b/server/modules/database/repositories/scheduled-messages.db.ts
+@@ -30,10 +30,11 @@ export const scheduledMessagesDb = {
+   }): ScheduledMessageRow {
+     const db = getConnection();
+     const id = randomUUID();
++    const createdAt = new Date().toISOString();
+
+     db.prepare(
+-      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status)
+-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`
++      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status, created_at, updated_at)
++       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+     ).run(
+       id,
+       input.userId,
+@@ -41,11 +42,29 @@ export const scheduledMessagesDb = {
+       input.content,
+       JSON.stringify(input.options ?? {}),
+       input.scheduledFor.toISOString(),
++      createdAt,
++      createdAt,
+     );
+
+     return db.prepare(`SELECT ${COLUMNS} FROM scheduled_messages WHERE id = ?`).get(id) as ScheduledMessageRow;
+   },
+ 
++  updatePending(input: {
++    userId: number;
++    id: string;
++    content: string;
++    scheduledFor: Date;
++  }): ScheduledMessageRow | undefined {
++    return getConnection()
++      .prepare(
++        `UPDATE scheduled_messages
++         SET content = ?, scheduled_for = ?, updated_at = CURRENT_TIMESTAMP
++         WHERE id = ? AND user_id = ? AND status = 'pending'
++         RETURNING ${COLUMNS}`
++      )
++      .get(input.content, input.scheduledFor.toISOString(), input.id, input.userId) as ScheduledMessageRow | undefined;
++  },
++
+   /** Everything still to come or recently resolved, newest schedule first. */
+   listForSession(userId: number, sessionId: string): ScheduledMessageRow[] {
+     return getConnection()
+@@ -99,8 +118,8 @@ export const scheduledMessagesDb = {
+
+       for (const row of claimed) {
+         db.prepare(
+-          `UPDATE scheduled_messages SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+-        ).run(row.id);
++          `UPDATE scheduled_messages SET status = 'sent', updated_at = ? WHERE id = ?`
++        ).run(nowIso, row.id);
+       }
+
+       return claimed;
+@@ -121,8 +140,8 @@ export const scheduledMessagesDb = {
+         .get(sessionId, now.toISOString()) as ScheduledMessageRow | undefined;
+       if (!row) return null;
+       db.prepare(
+-        `UPDATE scheduled_messages SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+-      ).run(row.id);
++        `UPDATE scheduled_messages SET status = 'sent', updated_at = ? WHERE id = ?`
++      ).run(new Date().toISOString(), row.id);
+       return row;
+     })();
+   },
+diff --git a/server/modules/database/repositories/sessions.db.ts b/server/modules/database/repositories/sessions.db.ts
+index 0a06ae3..35c9bb2 100644
+--- a/server/modules/database/repositories/sessions.db.ts
++++ b/server/modules/database/repositories/sessions.db.ts
+@@ -711,15 +711,21 @@ export const sessionsDb = {
+     `;
+     const rows = db
+       .prepare(
+-        `SELECT sessions.*
++        `SELECT sessions.*, strftime('%Y-%m-%dT%H:%M:%fZ', MAX(
++           julianday(COALESCE(sessions.updated_at, sessions.created_at)),
++           COALESCE((
++             SELECT MAX(julianday(CASE WHEN status = 'sent' THEN updated_at ELSE created_at END))
++             FROM scheduled_messages
++             WHERE scheduled_messages.session_id = sessions.session_id
++           ), 0)
++         )) AS activity
+          FROM sessions
+          LEFT JOIN projects ON projects.project_path = sessions.project_path
+          WHERE ${visibilityClause}
+-         ORDER BY julianday(COALESCE(sessions.updated_at, sessions.created_at)) DESC,
+-                  sessions.session_id DESC
++         ORDER BY activity DESC, sessions.session_id DESC
+          LIMIT ? OFFSET ?`
+       )
+-      .all(limit, offset) as SessionRow[];
++      .all(limit, offset) as Array<SessionRow & { activity: string | null }>;
+     const countRow = db
+       .prepare(
+         `SELECT COUNT(*) AS count
+@@ -730,7 +736,7 @@ export const sessionsDb = {
+       .get() as { count: number } | undefined;
+
+     return {
+-      sessions: normalizeSessionRows(rows),
++      sessions: rows.map(({ activity, ...row }) => normalizeSessionRow({ ...row, updated_at: activity ?? row.updated_at })),
+       total: Number(countRow?.count ?? 0),
+     };
+   },
+diff --git a/server/modules/scheduled-messages/scheduled-messages.routes.ts b/server/modules/scheduled-messages/scheduled-messages.routes.ts
+index 2ad67f0..31cbb87 100644
+--- a/server/modules/scheduled-messages/scheduled-messages.routes.ts
++++ b/server/modules/scheduled-messages/scheduled-messages.routes.ts
+@@ -57,6 +57,20 @@ router.post(
+   }),
+ );
+ 
++router.patch(
++  '/:id',
++  asyncHandler(async (req: Request, res: Response) => {
++    const body = (req.body ?? {}) as Record<string, unknown>;
++    const result = scheduledMessagesService.update({
++      userId: readUserId(req),
++      id: readString(req.params.id, 'id'),
++      content: readString(body.content, 'content'),
++      scheduledFor: readString(body.scheduledFor, 'scheduledFor'),
++    });
++    res.json(createApiSuccessResponse(result));
++  }),
++);
++
+ router.delete(
+   '/:id',
+   asyncHandler(async (req: Request, res: Response) => {
+diff --git a/server/modules/scheduled-messages/services/scheduled-messages.service.ts b/server/modules/scheduled-messages/services/scheduled-messages.service.ts
+index bf03967..a604809 100644
+--- a/server/modules/scheduled-messages/services/scheduled-messages.service.ts
++++ b/server/modules/scheduled-messages/services/scheduled-messages.service.ts
+@@ -34,7 +34,7 @@ function readOptions(raw: string): Record<string, unknown> {
+  * Tells every open chat socket that one session's scheduled messages changed,
+  * so a composer showing that session's banner reads the list again.
+  *
+- * Called on every change: scheduled, cancelled, sent and failed. Without it the
++ * Called on every change: scheduled, edited, cancelled, sent and failed. Without it the
+  * banner was only read when the session was opened, so a message the
+  * dispatcher had sent stayed on screen as still scheduled until a reload, and
+  * so did one scheduled or cancelled in another tab or on another device.
+@@ -80,6 +80,38 @@ export function toScheduledMessage(row: ScheduledMessageRow): ScheduledMessage {
+   };
+ }
+ 
++function validateSchedule(text: string, time: string) {
++  const content = text.trim();
++  if (!content) {
++    throw new AppError('A scheduled message needs some text.', {
++      code: 'CONTENT_REQUIRED',
++      statusCode: 400,
++    });
++  }
++  if (content.length > MAX_CONTENT_LENGTH) {
++    throw new AppError('That message is too long to schedule.', {
++      code: 'CONTENT_TOO_LONG',
++      statusCode: 400,
++    });
++  }
++
++  const scheduledFor = new Date(time);
++  if (Number.isNaN(scheduledFor.getTime())) {
++    throw new AppError('scheduledFor must be an ISO timestamp.', {
++      code: 'INVALID_SCHEDULE_TIME',
++      statusCode: 400,
++    });
++  }
++  if (scheduledFor.getTime() - Date.now() > MAX_SCHEDULE_AHEAD_MS) {
++    throw new AppError('That is too far in the future to schedule.', {
++      code: 'SCHEDULE_TOO_FAR_AHEAD',
++      statusCode: 400,
++    });
++  }
++
++  return { content, scheduledFor };
++}
++
+ export const scheduledMessagesService = {
+   /**
+    * Records a message to send to a session later.
+@@ -95,33 +127,7 @@ export const scheduledMessagesService = {
+     options?: unknown;
+     scheduledFor: string;
+   }): ScheduledMessage {
+-    const content = input.content.trim();
+-    if (!content) {
+-      throw new AppError('A scheduled message needs some text.', {
+-        code: 'CONTENT_REQUIRED',
+-        statusCode: 400,
+-      });
+-    }
+-    if (content.length > MAX_CONTENT_LENGTH) {
+-      throw new AppError('That message is too long to schedule.', {
+-        code: 'CONTENT_TOO_LONG',
+-        statusCode: 400,
+-      });
+-    }
+-
+-    const scheduledFor = new Date(input.scheduledFor);
+-    if (Number.isNaN(scheduledFor.getTime())) {
+-      throw new AppError('scheduledFor must be an ISO timestamp.', {
+-        code: 'INVALID_SCHEDULE_TIME',
+-        statusCode: 400,
+-      });
+-    }
+-    if (scheduledFor.getTime() - Date.now() > MAX_SCHEDULE_AHEAD_MS) {
+-      throw new AppError('That is too far in the future to schedule.', {
+-        code: 'SCHEDULE_TOO_FAR_AHEAD',
+-        statusCode: 400,
+-      });
+-    }
++    const { content, scheduledFor } = validateSchedule(input.content, input.scheduledFor);
+ 
+     if (!sessionsDb.getSessionById(input.sessionId)) {
+       throw new AppError(`Session "${input.sessionId}" was not found.`, {
+@@ -141,6 +147,19 @@ export const scheduledMessagesService = {
+     return scheduled;
+   },
+ 
++  update(input: { userId: number; id: string; content: string; scheduledFor: string }): ScheduledMessage {
++    const changes = validateSchedule(input.content, input.scheduledFor);
++    const row = scheduledMessagesDb.updatePending({ userId: input.userId, id: input.id, ...changes });
++    if (!row) {
++      throw new AppError('This scheduled message is no longer available to edit.', {
++        code: 'SCHEDULED_MESSAGE_NOT_PENDING',
++        statusCode: 409,
++      });
++    }
++    announceScheduledMessagesChanged(row.session_id);
++    return toScheduledMessage(row);
++  },
++
+   listForSession(userId: number, sessionId: string): ScheduledMessage[] {
+     return scheduledMessagesDb.listForSession(userId, sessionId).map(toScheduledMessage);
+   },
+diff --git a/server/modules/scheduled-messages/tests/scheduled-messages.test.ts b/server/modules/scheduled-messages/tests/scheduled-messages.test.ts
+index 799f35a..ec0b575 100644
+--- a/server/modules/scheduled-messages/tests/scheduled-messages.test.ts
++++ b/server/modules/scheduled-messages/tests/scheduled-messages.test.ts
+@@ -120,6 +120,67 @@ test('a message due in the past is sent on the next pass, not skipped', async ()
+   });
+ });
+ 
++test('a session becomes the most recent conversation when the message is scheduled and when it is sent', async () => {
++  await withIsolatedDatabase(async (userId) => {
++    const projectPath = sessionsDb.getSessionById(SESSION_ID)!.project_path!;
++    const competitorId = 'newer-session';
++    const older = new Date(Date.now() - 60_000).toISOString();
++    const newer = new Date(Date.now() - 30_000).toISOString();
++    const due = new Date(Date.now() + 60_000);
++    const mostRecent = () => sessionsDb.getRecentSessionsPage(1, 0).sessions[0];
++    sessionsDb.assignProviderSessionId(SESSION_ID, SESSION_ID);
++    sessionsDb.createSession(SESSION_ID, 'claude', projectPath, undefined, older, older);
++    sessionsDb.createSession(competitorId, 'claude', projectPath, undefined, newer, newer);
++    assert.equal(mostRecent().session_id, competitorId);
++
++    const scheduled = scheduledMessagesService.schedule({
++      userId, sessionId: SESSION_ID, content: 'scheduled prompt', scheduledFor: due.toISOString(),
++    });
++    assert.equal(mostRecent().session_id, SESSION_ID);
++    assert.equal(mostRecent().updated_at, scheduled.createdAt);
++
++    sessionsDb.createSession(competitorId, 'claude', projectPath, undefined, newer, new Date(due.getTime() - 1).toISOString());
++    assert.equal(mostRecent().session_id, competitorId);
++
++    await dispatchDueScheduledMessages(createRuntime([]), due);
++    assert.equal(mostRecent().session_id, SESSION_ID);
++    assert.equal(mostRecent().updated_at, due.toISOString());
++  });
++});
++
++test('editing a pending schedule keeps its identity and options and dispatches the edited turn once', async () => {
++  await withIsolatedDatabase(async (userId) => {
++    const now = new Date();
++    const original = scheduledMessagesService.schedule({
++      userId,
++      sessionId: SESSION_ID,
++      content: 'original prompt',
++      options: { effort: 'high' },
++      scheduledFor: now.toISOString(),
++    });
++    const tab = openTab();
++    const scheduledFor = new Date(now.getTime() + 60_000);
++    const changes = { id: original.id, content: 'edited prompt', scheduledFor: scheduledFor.toISOString() };
++
++    assert.throws(() => scheduledMessagesService.update({ userId: userId + 1, ...changes }), { statusCode: 409 });
++    assert.throws(() => scheduledMessagesService.update({ userId, ...changes, scheduledFor: 'invalid' }), { statusCode: 400 });
++    assert.deepEqual(scheduledMessagesService.listPending(userId), [original]);
++    assert.deepEqual(tab.announcements(), []);
++
++    const edited = scheduledMessagesService.update({ userId, ...changes });
++    assert.deepEqual(edited, { ...original, content: changes.content, scheduledFor: changes.scheduledFor });
++    assert.equal(tab.announcements()[0]?.sessionId, SESSION_ID);
++
++    const runs: RunCall[] = [];
++    const runtime = createRuntime(runs);
++    assert.equal(await dispatchDueScheduledMessages(runtime, now), 0);
++    assert.equal(await dispatchDueScheduledMessages(runtime, scheduledFor), 1);
++    assert.equal(await dispatchDueScheduledMessages(runtime, scheduledFor), 0);
++    assert.equal(runs[0]?.command, changes.content);
++    assert.throws(() => scheduledMessagesService.update({ userId, ...changes }), { statusCode: 409 });
++  });
++});
++
+ test('a queued message is sent by the server without a browser connection', async () => {
+   await withIsolatedDatabase(async (userId) => {
+     sessionDraftsDb.saveDraft(userId, SESSION_ID, {

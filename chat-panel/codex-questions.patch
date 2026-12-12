@@ -1,0 +1,22 @@
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -465,6 +465,7 @@
+
+ /** One question asked by the AskUserQuestion tool, with its answer options, whether more than one option may be selected, and whether a typed answer is offered (`custom: false` hides it; OpenCode's questions can set it). */
+ export type Question = {
++  secret?: boolean;
+   question: string;
+   header?: string;
+   options: QuestionOption[];
+--- a/src/modules/chat/tools/InteractiveRenderers/AskUserQuestionPanel.tsx
++++ b/src/modules/chat/tools/InteractiveRenderers/AskUserQuestionPanel.tsx
+@@ -352,7 +352,8 @@
+                 <div className="relative">
+                   <input
+                     ref={otherInputRef}
+-                    type="text"
++                    type={q.secret ? "password" : "text"}
++                    autoComplete={q.secret ? "off" : undefined}
+                     value={otherTexts.get(currentStep) || ''}
+                     onChange={(e) => setOtherText(currentStep, e.target.value)}
+                     onKeyDown={(e) => {

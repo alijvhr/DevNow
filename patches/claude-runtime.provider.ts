@@ -71,6 +71,9 @@ type ActiveSession = {
   writer: ClaudeRuntimeWriter | null;
   releaseInput: (() => void) | null;
   waitingForBackgroundResult: boolean;
+  // Claude is replying to finished background work in a turn the client was
+  // already told is complete; listed as a running, stoppable turn meanwhile.
+  followUpActive?: boolean;
   // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
   // ending with no background work left). A native side question writes
   // into that same stdin, and the SDK drops a write after it has been
@@ -123,6 +126,93 @@ type TokenBudget = {
 };
 
 const activeSessions = new Map<string, ActiveSession>();
+
+export type ClaudeContextUsage = {
+  source: 'sdk-summary' | 'sdk-full'; model: string | null; total: number; max: number;
+  categories: { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' }[];
+  memoryFiles: { path: string; type: string; tokens: number }[];
+  skills: { name: string; source: string; plugin: string | null; tokens: number }[];
+  agents: { name: string; source: string; plugin: string | null; tokens: number }[];
+  mcpTools: { name: string; server: string; tokens: number }[];
+  plugins: { name: string; tokens: number }[];
+};
+
+/** Last SDK context reading per provider session id; process memory only, like the reported window. */
+const claudeContextUsage = new Map<string, ClaudeContextUsage>();
+const MAX_CLAUDE_CONTEXT_USAGE = 200;
+
+export function getClaudeContextUsage(providerSessionId: string | null | undefined) {
+  return providerSessionId ? claudeContextUsage.get(providerSessionId) ?? null : null;
+}
+
+/** Reshapes an SDKControlGetContextUsageResponse; plugins sum skills and agents by plugin name. */
+export function normalizeClaudeContextUsage(raw: AnyRecord, source: ClaudeContextUsage['source']): ClaudeContextUsage {
+  const num = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const pluginName = (id: unknown) => (typeof id === 'string' && id ? id.split('@')[0] : null);
+  const skills = (raw.skills?.skillFrontmatter ?? []).map((skill: AnyRecord) => ({
+    name: String(skill.name), source: String(skill.source ?? ''),
+    plugin: pluginName(skill.pluginName ?? skill.pluginId), tokens: num(skill.tokens),
+  }));
+  const agents = (raw.agents ?? []).map((agent: AnyRecord) => ({
+    name: String(agent.agentType), source: String(agent.source ?? ''),
+    plugin: pluginName(agent.pluginId), tokens: num(agent.tokens),
+  }));
+  const byPlugin = new Map<string, number>();
+  for (const { plugin, tokens } of [...skills, ...agents]) {
+    if (plugin) byPlugin.set(plugin, (byPlugin.get(plugin) ?? 0) + tokens);
+  }
+  return {
+    source,
+    model: typeof raw.model === 'string' ? raw.model : null,
+    total: num(raw.totalTokens),
+    max: num(raw.rawMaxTokens),
+    categories: (raw.categories ?? []).map((category: AnyRecord) => ({
+      id: String(category.id ?? category.name), name: String(category.name),
+      tokens: num(category.tokens), kind: category.kind,
+    })),
+    memoryFiles: (raw.memoryFiles ?? []).map((file: AnyRecord) => ({ path: String(file.path), type: String(file.type ?? ''), tokens: num(file.tokens) })),
+    skills,
+    agents,
+    mcpTools: (raw.mcpTools ?? []).map((tool: AnyRecord) => ({ name: String(tool.name), server: String(tool.serverName ?? ''), tokens: num(tool.tokens) })),
+    plugins: [...byPlugin].map(([name, tokens]) => ({ name, tokens })),
+  };
+}
+
+function rememberClaudeContextUsage(providerSessionId: string, usage: ClaudeContextUsage) {
+  claudeContextUsage.delete(providerSessionId);
+  claudeContextUsage.set(providerSessionId, usage);
+  if (claudeContextUsage.size > MAX_CLAUDE_CONTEXT_USAGE) {
+    claudeContextUsage.delete(claudeContextUsage.keys().next().value as string);
+  }
+}
+
+async function readContextUsage(instance: ClaudeQuery, detail: 'summary' | 'full', timeoutMs: number) {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      (instance as AnyRecord).getContextUsage({ detail }) as Promise<AnyRecord>,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Context usage timed out.')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Exact recount through the session's live CLI. Resuming a closed session only to ask appends
+ * cost-state, mode and derived-from rows to its transcript (verified against the SDK), so
+ * that is refused rather than done. The live entry is keyed by app or provider session id.
+ */
+export async function countClaudeContext(providerSessionId: string, appSessionId?: string): Promise<ClaudeContextUsage> {
+  const entry = [providerSessionId, appSessionId]
+    .map((key) => (key ? activeSessions.get(key) : undefined)).find((live) => live?.status === 'active');
+  if (!entry) throw new Error('Exact recount needs a live session');
+  const usage = normalizeClaudeContextUsage(await readContextUsage(entry.instance, 'full', 30_000), 'sdk-full');
+  rememberClaudeContextUsage(providerSessionId, usage);
+  return usage;
+}
 // Outstanding background tasks per live session, keyed like activeSessions. An
 // entry lives exactly as long as the map entry it shadows: cleared when the
 // session is removed, and reset when a newer run takes the key over.
@@ -1582,6 +1672,7 @@ async function queryClaudeSDK(
       const stillOutstanding = backgroundWork.hasOutstanding(sessionKey()!);
       const entry = ownSession();
       const wasWaiting = entry?.waitingForBackgroundResult ?? false;
+      if (entry) entry.followUpActive = false;
       // Prefer live task events to the tool names, which can also identify
       // agents that already settled in the foreground.
       const holdForTurn = !abortPending && (stillOutstanding || pendingBackgroundCalls.size > 0);
@@ -1779,6 +1870,10 @@ async function queryClaudeSDK(
         ws.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget: tokenBudgetData, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
       }
 
+      if (message.type === 'assistant' && turnCompleteSent) {
+        const entry = ownSession();
+        if (entry?.waitingForBackgroundResult) entry.followUpActive = true;
+      }
       if (message.type === 'assistant') {
         for (const { id } of backgroundToolUses(message)) {
           if (typeof id === 'string' && !reportedTaskCalls.has(id)) pendingBackgroundCalls.add(id);
@@ -1814,6 +1909,14 @@ async function queryClaudeSDK(
       }
 
       if (message.type === 'result') {
+        // Not awaited: the turn must not wait on a diagnostic. Asked before the settle
+        // below, which can release the CLI's stdin.
+        const usageId = capturedSessionId || sessionId || null;
+        readContextUsage(queryInstance!, 'summary', 5000).then((raw) => {
+          if (!capturedSessionId) return;
+          rememberClaudeContextUsage(capturedSessionId, normalizeClaudeContextUsage(raw, 'sdk-summary'));
+          ws.send(createNormalizedMessage({ kind: 'status', text: 'context_usage', sessionId: usageId, provider: 'claude' }));
+        }).catch(() => {});
         const abortPending = sessionKey() ? abortedSessionIds.has(sessionKey()) : false;
         if (pendingSteerIds.size > 0 && !abortPending) {
           // The turn ended before Claude reached a tool-call boundary, so the
@@ -1936,6 +2039,8 @@ async function queryClaudeSDK(
  * @param {string} sessionId - Session identifier
  * @returns {boolean} True if session was aborted, false if not found
  */
+const INTERRUPT_GRACE_MS = 5000;
+
 async function abortClaudeSDKSession(sessionId: string) {
   const session = getSession(sessionId);
 
@@ -1951,8 +2056,16 @@ async function abortClaudeSDKSession(sessionId: string) {
     // terminal complete (the abort handler sends the aborted one).
     abortedSessionIds.add(sessionId);
 
-    // Call interrupt() on the query instance
-    await session.instance.interrupt();
+    // A wedged CLI never answers interrupt(); after 5s kill the process instead.
+    let timer: NodeJS.Timeout | undefined;
+    const answered = await Promise.race([
+      session.instance.interrupt().then(() => true),
+      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), INTERRUPT_GRACE_MS); }),
+    ]).finally(() => clearTimeout(timer));
+    if (!answered) {
+      console.warn(`Session ${sessionId} did not answer the interrupt; killing its process`);
+      session.instance.close();
+    }
 
     // Release the held stdin stream; without this the CLI stays up for the rest
     // of the post-turn hold even though the user cancelled.
@@ -2006,13 +2119,16 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
  * is held open for the work. The task list is empty once the last task
  * finishes and Claude is preparing its follow-up.
  */
-function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }> {
-  const entries = backgroundWork.list();
+function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[]; followUp?: true }> {
+  const entries: Array<{ sessionId: string; tasks: BackgroundTaskSummary[]; followUp?: true }> = backgroundWork.list();
   const tracked = new Set(entries.map(({ sessionId }) => sessionId));
   for (const [sessionId, session] of activeSessions) {
     if (session.waitingForBackgroundResult && !tracked.has(sessionId)) {
       entries.push({ sessionId, tasks: [] });
     }
+  }
+  for (const entry of entries) {
+    if (activeSessions.get(entry.sessionId)?.followUpActive) entry.followUp = true;
   }
   return entries;
 }

@@ -21,6 +21,9 @@ try {
     await mkdir(path.join(project, 'src'), { recursive: true });
     await writeFile(path.join(project, 'src', 'main.ts'), 'export const value = 1;\n');
     await writeFile(path.join(project, 'src', 'test.php'), '<?php\necho "highlighted";\n');
+    await writeFile(path.join(project, '.gitignore'), 'src/local.txt\n');
+    await writeFile(path.join(project, 'src', 'local.txt'), '');
+    await writeFile(path.join(project, 'src', '.hidden'), '');
     const claudeMode = path.join(home, '.claude', 'ponytail-modes', createHash('sha256').update(project).digest('hex'));
     const codexMode = path.join(home, '.codex', 'plugins', 'data', 'ponytail-ponytail', '.ponytail-active');
     for (const [file, mode] of [[claudeMode, 'full'], [codexMode, 'ultra']]) {
@@ -96,6 +99,9 @@ try {
     await page.clock.setFixedTime(new Date('2026-12-01T16:10:00Z'));
     await page.addInitScript((value) => localStorage.setItem('auth-token', value), token);
     await page.addInitScript(() => localStorage.setItem('CLOUDCLI_GITHUB_STARS', JSON.stringify({ count: 9000, timestamp: Date.now() })));
+    await page.route(origin + '/health', (route) => route.fulfill({
+        json: { status: 'ok', version: '0.0.0', installMode: 'npm' },
+    }));
     await page.route('https://api.github.com/repos/alijvhr/DevNow', (route) => route.fulfill({
         headers: { 'Access-Control-Allow-Origin': '*' },
         json: { stargazers_count: 7 },
@@ -267,8 +273,9 @@ try {
     await informationPanel.waitFor({ state: 'hidden' });
     assert.equal(await info.getAttribute('aria-expanded'), 'false');
     await page.getByRole('button', { name: 'Show token usage', exact: true }).click();
-    const tokenUsage = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Token Usage', exact: true }) });
+    const tokenUsage = page.getByRole('region', { name: 'Token usage report', exact: true });
     await tokenUsage.waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
     await page.keyboard.press('Escape');
     await tokenUsage.waitFor({ state: 'hidden' });
 
@@ -313,9 +320,41 @@ try {
     await openInformation();
     await informationPanel.getByRole('button', { name: 'Scheduled Prompt', exact: true }).locator('svg.lucide-clock').waitFor();
     await page.keyboard.press('Escape');
+    // The context counter opens the token usage report, refetched on a context_usage status.
+    const usageRequests = [];
+    await page.route(`**/api/system/usage-report/${sessions.codex}`, (route) => {
+        usageRequests.push(route.request().url());
+        return route.fulfill({ json: {
+            provider: 'codex', estimated: true, contextHint: null,
+            totals: { input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, turns: 1, requests: 2, subagentInput: 0, subagentOutput: 0 },
+            turns: [{ n: 1, at: null, prompt: 'Check the migration', input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, requests: 2, subagent: { input: 0, output: 0, requests: 0 } }],
+            context: { source: 'estimate', model: 'gpt', total: 3000, max: 10000, categories: [{ id: 'system', name: 'System prompt', tokens: 3000, kind: 'used' }],
+                memoryFiles: [{ path: '/work/AGENTS.md', type: 'Project', tokens: 100 }], skills: [], agents: [], mcpTools: [], plugins: [] },
+        } });
+    });
+    const usageButton = page.getByRole('button', { name: 'Show token usage', exact: true }).last();
+    const usageReport = page.getByRole('region', { name: 'Token usage report', exact: true });
+    await usageButton.click();
+    await usageReport.getByRole('definition').filter({ hasText: '12.3k' }).waitFor();
+    assert.equal(await usageButton.getAttribute('aria-expanded'), 'true');
+    await usageReport.getByText('Estimated', { exact: true }).waitFor();
+    await usageReport.getByText('System prompt').waitFor();
+    assert.equal(await usageReport.getByText('Recount exactly').count(), 0);
+    const box = await usageReport.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width);
+    const before = usageRequests.length;
+    await page.evaluate((id) => window.dispatchEvent(new CustomEvent('devnow:context-usage', { detail: id })), sessions.codex);
+    await delay(300);
+    assert.equal(usageRequests.length, before + 1);
+    await page.keyboard.press('Escape');
+    assert.equal(await usageReport.isVisible(), false);
+    await page.unroute(`**/api/system/usage-report/${sessions.codex}`);
     assert.equal(await page.locator('a[title="Join Community"], a[href="https://discord.gg/buxwujPNRE"]').count(), 0);
+    const restartWarning = 'Update installed — restart the server to apply';
+    assert.equal(await page.getByText(restartWarning, { exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
     assert.equal(await page.getByRole('link', { name: 'Join Community', exact: true }).count(), 0);
+    assert.equal(await page.getByLabel(restartWarning, { exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 
     await page.getByRole('button', { name: 'Open settings panel', exact: true }).click();
@@ -498,6 +537,8 @@ try {
 
     await page.goto(origin + '/session/' + sessions.claude);
     await page.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
+    // The header shows the provider's session id, so other sessions can reference this one.
+    await page.locator('[data-session-id="native-test-claude"]').filter({ hasText: 'native-test-claude' }).waitFor();
     await info.focus();
     await page.keyboard.press('Enter');
     await informationPanel.waitFor();
@@ -621,6 +662,8 @@ try {
     assert.equal(await page.getByRole('button', { name: 'main.ts', exact: true }).count(), 0);
     await folder.press('Enter');
     await page.getByRole('button', { name: 'main.ts', exact: true }).waitFor();
+    await page.getByRole('button', { name: '.hidden', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'local.txt', exact: true }).waitFor();
     assert.deepEqual(listings, ['.', path.join(project, 'src')]);
     await page.getByRole('button', { name: 'large', exact: true }).waitFor();
     await page.getByRole('button', { name: 'test.php', exact: true }).click();
@@ -710,6 +753,172 @@ try {
     await sentQuote.getByRole('button', { name: 'Copy', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.copied), ['const n = 1;', 'Quoted note']);
     console.log('Chromium verified the per-block copy buttons on code and quote blocks.');
+
+    const schedulingTime = new Date();
+    await page.clock.setFixedTime(schedulingTime);
+    const outboundBeforeScheduling = outbound.length;
+    const newChat = page.getByRole('button', { name: 'New Session', exact: true });
+    const scheduleButton = page.getByRole('button', { name: 'Schedule this message', exact: true });
+    const scheduleMenu = page.getByRole('menu', { name: 'Schedule this message', exact: true });
+    const nextSchedule = () => page.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/api/scheduled-messages' && response.request().method() === 'POST');
+    const scheduleInFifteen = () => scheduleMenu.getByRole('menuitemradio', { name: /In 15 minutes/ }).click();
+    const cancelScheduled = page.getByRole('button', { name: 'Cancel scheduled message', exact: true });
+    const scheduledCard = (text) => cancelScheduled.locator('..').filter({ hasText: text });
+    const projectsTab = page.getByRole('button', { name: 'Projects', exact: true });
+    const conversationsTab = page.getByRole('button', { name: 'Conversations', exact: true });
+    const startScheduling = async (text, showConversations = false) => {
+        await projectsTab.click();
+        await newChat.click();
+        await page.waitForURL(origin + '/');
+        if (showConversations) {
+            await conversationsTab.click();
+            await page.getByTestId('recent-conversations-list').getByRole('link').first().waitFor();
+        }
+        await markdownDraft.fill(text);
+        await scheduleButton.click();
+    };
+    const confirmScheduled = async (response, text, when) => {
+        assert.equal(response.status(), 201);
+        const { data } = await response.json();
+        assert.equal(data.content, text);
+        assert.equal(data.scheduledFor, when);
+        assert.equal(data.status, 'pending');
+        await page.waitForURL(origin + '/session/' + data.sessionId);
+        await scheduledCard(text).waitFor();
+        await scheduleMenu.waitFor({ state: 'hidden' });
+        assert.ok(await scheduleButton.isDisabled(), 'The saved draft should clear from the composer.');
+        return data;
+    };
+    const dueInFifteen = new Date(schedulingTime.getTime() + 15 * 60_000).toISOString();
+    const firstScheduledDraft = 'Schedule the first message';
+    await startScheduling(firstScheduledDraft, true);
+    const firstSchedule = nextSchedule();
+    await scheduleInFifteen();
+    const firstScheduled = await confirmScheduled(await firstSchedule, firstScheduledDraft, dueInFifteen);
+    await page.waitForFunction((id) =>
+        document.querySelector('[data-testid="recent-conversations-list"] a')?.getAttribute('href') === '/session/' + id,
+    firstScheduled.sessionId);
+    await page.reload();
+    await scheduledCard(firstScheduledDraft).waitFor();
+    await markdownDraft.fill('Unsent composer draft');
+    const scheduledEditButton = scheduledCard(firstScheduledDraft)
+        .getByRole('button', { name: 'Edit scheduled message', exact: true });
+    await scheduledEditButton.locator('svg.lucide-pencil').waitFor();
+    const openScheduledEditor = () => scheduledEditButton.click();
+    const scheduledEditor = page.getByRole('dialog', { name: 'Edit scheduled message', exact: true });
+    const scheduledTextInput = scheduledEditor.getByLabel('Message', { exact: true });
+    const scheduledTimeInput = scheduledEditor.getByLabel('Send at', { exact: true });
+    const saveScheduledEdit = () => scheduledEditor.getByRole('button', { name: 'Save', exact: true }).click();
+    await openScheduledEditor();
+    assert.equal(await scheduledTextInput.inputValue(), firstScheduledDraft);
+    assert.equal(await scheduledTimeInput.inputValue(), dueInFifteen.slice(0, 16));
+    await scheduledTextInput.fill('Discard this edit');
+    await scheduledEditor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await scheduledEditor.waitFor({ state: 'hidden' });
+    await openScheduledEditor();
+    assert.equal(await scheduledTextInput.inputValue(), firstScheduledDraft);
+
+    const editedText = 'The first message, edited';
+    const editedTime = new Date(schedulingTime.getTime() + 30 * 60_000).toISOString().slice(0, 16);
+    const editEndpoint = origin + '/api/scheduled-messages/' + firstScheduled.id;
+    await scheduledTextInput.fill(editedText);
+    await scheduledTimeInput.fill(editedTime);
+    await page.route(editEndpoint, (route) => route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 503, json: { success: false, error: 'Temporary edit failure' } })
+        : route.fallback());
+    await saveScheduledEdit();
+    await scheduledEditor.getByRole('alert').filter({ hasText: 'Temporary edit failure' }).waitFor();
+    assert.equal(await scheduledTextInput.inputValue(), editedText);
+    assert.equal(await scheduledTimeInput.inputValue(), editedTime);
+    await page.unroute(editEndpoint);
+
+    const editResponse = page.waitForResponse((response) =>
+        response.url() === editEndpoint && response.request().method() === 'PATCH');
+    await saveScheduledEdit();
+    const reply = await editResponse;
+    assert.equal(reply.status(), 200);
+    const { data: edited } = await reply.json();
+    assert.deepEqual(edited, {
+        ...firstScheduled, content: editedText, scheduledFor: new Date(editedTime + 'Z').toISOString(),
+    });
+    await scheduledEditor.waitFor({ state: 'hidden' });
+    await scheduledCard(editedText).waitFor();
+    assert.equal(await markdownDraft.textContent(), 'Unsent composer draft');
+    await page.reload();
+    await scheduledCard(editedText).waitFor();
+    await cancelScheduled.click();
+    await scheduledCard(editedText).waitFor({ state: 'hidden' });
+
+    const scheduleEndpoint = origin + '/api/scheduled-messages';
+    await page.route(scheduleEndpoint, (route) => route.request().method() === 'POST'
+        ? route.fulfill({ status: 503 }) : route.fallback());
+    const retryDraft = 'Keep this draft when scheduling fails';
+    await startScheduling(retryDraft);
+    const failedSchedule = nextSchedule();
+    await scheduleInFifteen();
+    const failure = await failedSchedule;
+    assert.equal(failure.status(), 503);
+    const { sessionId: retrySessionId } = failure.request().postDataJSON();
+    assert.notEqual(retrySessionId, firstScheduled.sessionId);
+    await page.waitForURL(origin + '/session/' + retrySessionId);
+    await scheduleMenu.getByRole('alert').filter({ hasText: 'Could not schedule this message' }).waitFor();
+    await page.waitForFunction((text) => document.querySelector('form .cm-content')?.textContent === text, retryDraft);
+    await page.unroute(scheduleEndpoint);
+    const pickedTime = new Date(schedulingTime.getTime() + 60 * 60_000).toISOString().slice(0, 16);
+    await scheduleMenu.getByLabel('Or pick a time').fill(pickedTime);
+    const retrySchedule = nextSchedule();
+    await scheduleMenu.getByRole('button', { name: 'Schedule', exact: true }).click();
+    const retried = await confirmScheduled(await retrySchedule, retryDraft, new Date(pickedTime + 'Z').toISOString());
+    assert.equal(retried.sessionId, retrySessionId);
+    assert.equal(outbound.length, outboundBeforeScheduling);
+    console.log('Chromium verified scheduling a first message, editing its text and time, retrying failed saves, and reloading and cancelling it.');
+
+    await projectsTab.click();
+    await newChat.click();
+    await page.waitForURL(origin + '/');
+    const freshDraft = 'Keep this draft when Ponytail starts a new chat';
+    await markdownDraft.fill(freshDraft);
+    const ponytailCommand = page.getByRole('group', { name: 'Ponytail actions' }).getByRole('button', { name: 'lite', exact: true });
+    const newPonytailSession = page.waitForURL(/\/session\//);
+    await ponytailCommand.click();
+    await newPonytailSession;
+    await page.waitForFunction((text) => document.querySelector('form .cm-content')?.textContent === text, freshDraft);
+    for (let attempt = 0; attempt < 50 && outbound.length === outboundBeforeScheduling; attempt += 1) await delay(100);
+    assert.match(outbound.at(-1)?.content, /ponytail.*lite$/);
+    assert.equal(new URL(page.url()).pathname, '/session/' + outbound.at(-1)?.sessionId);
+
+    await page.setViewportSize({ width: desktopViewport.width, height: 1200 });
+    const otherProject = path.join(home, 'another-project');
+    await mkdir(otherProject);
+    await post('/api/projects/create-project', { path: otherProject, customName: 'Second Project' }, token);
+    await page.reload();
+    await projectsTab.click();
+    const firstGrip = page.getByRole('button', { name: 'Reorder Chat Panel Test', exact: true });
+    const secondGrip = page.getByRole('button', { name: 'Reorder Second Project', exact: true });
+    const grips = page.getByRole('button', { name: /^Reorder / });
+    await firstGrip.waitFor();
+    await secondGrip.waitFor();
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
+    const orderSaved = () => page.waitForResponse((response) =>
+        response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/user/preferences');
+    const savedDrop = orderSaved();
+    await secondGrip.hover();
+    await page.mouse.down();
+    await firstGrip.hover();
+    // Chromium can require a second move over the drop target to issue dragover.
+    await firstGrip.hover({ position: { x: 8, y: 8 } });
+    await page.mouse.up();
+    assert.ok((await savedDrop).ok());
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Second Project');
+    await page.reload();
+    await secondGrip.waitFor();
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Second Project');
+    const savedKey = orderSaved();
+    await secondGrip.press('ArrowDown');
+    assert.ok((await savedKey).ok());
+    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
+    console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and keyboard.');
 
     // A newly deployed build is announced in the open page.
     await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()

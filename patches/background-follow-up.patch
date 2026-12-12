@@ -1,7 +1,27 @@
 diff --git a/server/modules/providers/services/sessions.service.ts b/server/modules/providers/services/sessions.service.ts
+index 37e420e..a38e98b 100644
 --- a/server/modules/providers/services/sessions.service.ts
 +++ b/server/modules/providers/services/sessions.service.ts
-@@ -309,12 +309,11 @@ export const sessionsService = {
+@@ -40,7 +40,7 @@ type RunningSessionEntry = {
+   startedAt: number;
+   lastSeq: number;
+   background?: true;
+-  canInterrupt?: false;
++  canInterrupt?: boolean;
+   statusText?: string;
+   tasks?: BackgroundTaskSummary[];
+ };
+@@ -303,21 +303,24 @@ export const sessionsService = {
+     const runningById = new Map(entries.map((entry) => [entry.sessionId, entry]));
+ 
+     for (const provider of providerRegistry.listProviders()) {
+-      for (const { sessionId, tasks } of provider.runtime.listBackgroundWork?.() ?? []) {
++      for (const work of provider.runtime.listBackgroundWork?.() ?? []) {
++        const { sessionId, tasks } = work;
++        // Claude is replying to the finished work: a real turn, so it shows as running and can be stopped.
++        const followUp = (work as { followUp?: true }).followUp === true;
+         const running = runningById.get(sessionId);
+         if (running) {
            running.tasks = tasks;
            continue;
          }
@@ -13,7 +33,30 @@ diff --git a/server/modules/providers/services/sessions.service.ts b/server/modu
 -          // The completed run stays in the registry for a while, and a client
 -          // that subscribes with its lastSeq replays the tail it missed.
 -          lastSeq: chatRunRegistry.getRun(sessionId)?.lastSeq ?? 0,
+-          background: true,
+-          canInterrupt: false,
 +          startedAt: tasks.length ? Math.min(...tasks.map((task) => task.startedAt)) : run?.startedAt ?? Date.now(),
 +          lastSeq: run?.lastSeq ?? 0,
-           background: true,
-           canInterrupt: false,
++          ...(followUp
++            ? { canInterrupt: true, statusText: 'Following up on background work' }
++            : { background: true as const, canInterrupt: false }),
+           tasks,
+         });
+       }
+diff --git a/server/modules/websocket/services/chat-websocket.service.ts b/server/modules/websocket/services/chat-websocket.service.ts
+index efaa649..aeb05df 100644
+--- a/server/modules/websocket/services/chat-websocket.service.ts
++++ b/server/modules/websocket/services/chat-websocket.service.ts
+@@ -671,7 +671,11 @@ async function handleChatAbort(
+ 
+   const run = chatRunRegistry.getRun(sessionId);
+   if (!run || run.status !== 'running') {
+-    sendProtocolError(ws, 'NO_ACTIVE_RUN', `Session "${sessionId}" has no active run.`, sessionId);
++    // A follow-up turn on a held process outlives its completed run; stop the process itself.
++    const provider = sessionsDb.getSessionById(sessionId)?.provider as LLMProvider | undefined;
++    if (!provider || !(await dependencies.runtime.abort(provider, sessionId))) {
++      sendProtocolError(ws, 'NO_ACTIVE_RUN', `Session "${sessionId}" has no active run.`, sessionId);
++    }
+     return;
+   }
+ 

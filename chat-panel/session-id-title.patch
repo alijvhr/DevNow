@@ -1,0 +1,64 @@
+diff --git a/src/modules/project-workspace/WorkspaceTitle.tsx b/src/modules/project-workspace/WorkspaceTitle.tsx
+index f00924e..f2a0a5e 100644
+--- a/src/modules/project-workspace/WorkspaceTitle.tsx
++++ b/src/modules/project-workspace/WorkspaceTitle.tsx
+@@ -1,9 +1,11 @@
++import { useEffect, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import { LLMProviderLogo } from '@/shared/ui';
+ import type { AppTab, Project, ProjectSession } from '@/shared/types';
+ import { usePlugins } from '@/modules/plugins';
+-import { getSessionTitle } from '@/shared/utils';
++import { api } from '@/shared/api';
++import { copyTextToClipboard, getSessionTitle } from '@/shared/utils';
+ import { useSessionTitleRename } from '@/modules/project-workspace/hooks/useSessionTitleRename';
+ 
+ type WorkspaceTitleProps = {
+@@ -61,6 +63,24 @@ export default function WorkspaceTitle({
+   const showSessionIcon = activeTab === 'chat' && Boolean(selectedSession);
+   const showChatNewSession = activeTab === 'chat' && !selectedSession;
+   const sessionTitle = selectedSession ? getSessionTitle(selectedSession) : '';
++  const appSessionId = selectedSession?.id ?? null;
++  // The provider's id names the transcript other agent sessions can look up; a new
++  // chat gets it with its first reply, so the fetch repeats on session activity.
++  const sessionActivity = selectedSession?.updated_at ?? selectedSession?.lastActivity;
++  const [providerSessionId, setProviderSessionId] = useState<string | null>(null);
++  useEffect(() => {
++    setProviderSessionId(null);
++    if (!appSessionId) return;
++    let current = true;
++    api.providerSessionId(appSessionId)
++      .then((response) => (response.ok ? response.json() : null))
++      .then((payload) => {
++        const id = payload?.data?.sessionId;
++        if (current && typeof id === 'string' && id) setProviderSessionId(id);
++      })
++      .catch(() => {});
++    return () => { current = false; };
++  }, [appSessionId, sessionActivity]);
+ 
+   const {
+     isEditing: isRenaming,
+@@ -113,7 +133,20 @@ export default function WorkspaceTitle({
+                 {sessionTitle}
+               </h2>
+             )}
+-            <div className="truncate text-[11px] leading-tight text-muted-foreground">{selectedProject.displayName}</div>
++            <div className="flex min-w-0 items-center gap-1 text-[11px] leading-tight text-muted-foreground">
++              <span className="truncate">{selectedProject.displayName}</span>
++              {providerSessionId && (
++                <button
++                  type="button"
++                  data-session-id={providerSessionId}
++                  title={t('mainContent.copySessionId', { defaultValue: 'Copy session ID' })}
++                  onClick={() => void copyTextToClipboard(providerSessionId)}
++                  className="flex-shrink-0 select-all font-mono hover:text-foreground"
++                >
++                  · {providerSessionId}
++                </button>
++              )}
++            </div>
+           </div>
+         ) : showChatNewSession ? (
+           <div className="min-w-0">

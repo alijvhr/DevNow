@@ -11,6 +11,8 @@
  * - codexRuntime.abort(sessionId) - Cancel an active session
  */
 
+import { randomUUID } from 'node:crypto';
+
 import { Codex } from '@openai/codex-sdk';
 import type { ModelReasoningEffort, Thread, ThreadOptions } from '@openai/codex-sdk';
 
@@ -25,7 +27,7 @@ import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index
 import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/index.js';
 // Not re-exported through the `@/shared/index.js` barrel yet (same seam the
 // Claude side-question provider already uses), so imported directly.
-import type { SideQuestionOutcome, SideQuestionRequest, SideQuestionSink } from '@/shared/types.js';
+import type { ProviderPermissionDecision, SideQuestionOutcome, SideQuestionRequest, SideQuestionSink } from '@/shared/types.js';
 
 import { codexAppServer } from './codex-app-server.client.js';
 import { startSteerableCodexTurn } from './codex-steering.js';
@@ -40,6 +42,47 @@ type ActiveCodexSession = {
 };
 
 const activeCodexSessions = new Map<string, ActiveCodexSession>();
+const pendingCodexPrompts = new Map<string, {
+  requestId: string;
+  sessionId: string | null;
+  toolName: string;
+  input: AnyRecord;
+  context?: AnyRecord;
+  receivedAt: Date;
+  answer: (decision: ProviderPermissionDecision) => void;
+}>();
+
+function codexPrompt(method: string, params: AnyRecord) {
+  if (method === 'item/tool/requestUserInput') {
+    const questions = Array.isArray(params.questions) ? params.questions : [];
+    return {
+      toolName: 'AskUserQuestion',
+      input: { questions: questions.map(({ question, header, options, isSecret }: AnyRecord) => ({
+        question, header, options: options ?? [], secret: isSecret === true,
+      })) },
+      context: { answerFormat: 'label-lists' },
+      response: ({ allow, updatedInput }: ProviderPermissionDecision) => {
+        const labels = (updatedInput as AnyRecord | undefined)?.answers;
+        const answers = allow && Array.isArray(labels) ? questions.flatMap(({ id }: AnyRecord, index) => {
+          const values = labels[index];
+          return Array.isArray(values) && values.every((value) => typeof value === 'string') && values.length
+            ? [[id, { answers: values }]]
+            : [];
+        }) : [];
+        return { answers: Object.fromEntries(answers) };
+      },
+    };
+  }
+  if (params.mode !== 'form' && params.mode !== 'url') return null;
+  return {
+    toolName: 'McpElicitation',
+    input: params,
+    response: ({ allow, updatedInput }: ProviderPermissionDecision) => allow
+      ? { action: 'accept', content: (updatedInput as AnyRecord | undefined)?.content ?? null }
+      : { action: 'decline' },
+  };
+}
+
 
 // Codex CLI requires non-whitespace stdin even when --image arguments are
 // present, so attachment-only turns need a small text instruction.
@@ -63,15 +106,18 @@ function extractCodexTokenBudget(event: AnyRecord) {
     return null;
   }
 
-  const inputTokens = readUsageNumber(usage.input_tokens);
+  // Every model call re-reads the cached context and Codex counts it as input again,
+  // so usage leaves cache reads out, as Anthropic's input_tokens does for Claude.
+  const cacheReadTokens = readUsageNumber(usage.cached_input_tokens);
+  const inputTokens = Math.max(0, readUsageNumber(usage.input_tokens) - cacheReadTokens);
   const outputTokens = readUsageNumber(usage.output_tokens);
-  const used = readUsageNumber(usage.total_tokens) || inputTokens + outputTokens;
 
   return {
-    used,
+    used: inputTokens + outputTokens,
     total: readUsageNumber(info?.model_context_window || event?.usage?.model_context_window) || 200000,
     inputTokens,
     outputTokens,
+    cacheReadTokens,
     breakdown: {
       input: inputTokens,
       output: outputTokens,
@@ -325,13 +371,48 @@ async function queryCodex(
   // Session-map key: the app session id when the caller supplied one, else
   // the provider-native thread id once captured (legacy/direct API callers).
   const sessionKey = () => sessionId || capturedSessionId || null;
+  const interactiveRequests = new Map<number | string, (reason?: string) => void>();
+
+  const showCodexPrompt = (event: AnyRecord) => {
+    const { method, params, reply, requestId: rpcId } = event;
+    const prompt = codexPrompt(method, params);
+    if (!prompt) {
+      reply({ action: 'decline' });
+      return;
+    }
+    const requestId = randomUUID();
+    const settle = (reason?: string) => {
+      clearTimeout(timer);
+      interactiveRequests.delete(rpcId);
+      pendingCodexPrompts.delete(requestId);
+      sendMessage(ws, createNormalizedMessage({
+        kind: reason ? 'permission_cancelled' : 'permission_resolved',
+        requestId, sessionId: sessionKey(), provider: 'codex', ...(reason ? { reason } : {}),
+      }));
+    };
+    const timer = setTimeout(() => {
+      settle('timeout');
+      reply(prompt.response({ allow: false }));
+    }, 5 * 60_000);
+    timer.unref();
+    interactiveRequests.set(rpcId, settle);
+    const { toolName, input, context } = prompt;
+    pendingCodexPrompts.set(requestId, {
+      requestId, sessionId: sessionKey(), toolName, input, context, receivedAt: new Date(),
+      answer: (decision) => {
+        settle();
+        reply(prompt.response(decision));
+      },
+    });
+    sendMessage(ws, createNormalizedMessage({ kind: 'permission_request', requestId, toolName, input, context, sessionId: sessionKey(), provider: 'codex' }));
+  };
 
   try {
     const threadOptions: ThreadOptions = {
       workingDirectory, skipGitRepoCheck: true, sandboxMode, approvalPolicy,
       model: resolvedModel, modelReasoningEffort: resolvedEffort,
     };
-    if (process.env.DEVNOW_CODEX_STEERING !== '1') {
+    if (process.env.DEVNOW_CODEX_STEERING === '0') {
       const cli = resolveCodexCli();
       const codex = cli?.source === 'user'
         ? new Codex({ codexPathOverride: cli.executablePath, env: createCodexProcessEnv(cli) })
@@ -411,6 +492,14 @@ async function queryCodex(
         continue;
       }
 
+      if (event.type === 'interactive.request') {
+        showCodexPrompt(event);
+        continue;
+      }
+      if (event.type === 'interactive.resolved') {
+        interactiveRequests.get(event.requestId)?.('resolved');
+        continue;
+      }
       if (event.type === 'steer.echo') {
         sendMessage(ws, createNormalizedMessage({ id: event.id, kind: 'text', role: 'user', content: event.text, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
         continue;
@@ -512,6 +601,7 @@ async function queryCodex(
     }
 
   } finally {
+    for (const settle of interactiveRequests.values()) settle('turn_ended');
     // Update session status
     if (sessionKey()) {
       const session = activeCodexSessions.get(sessionKey() || '');
@@ -596,6 +686,16 @@ export const codexRuntime = {
   run: queryCodex,
   abort: abortCodexSession,
   steer: steerCodex,
+  permissions: {
+    resolve(requestId: string, decision: ProviderPermissionDecision) {
+      pendingCodexPrompts.get(requestId)?.answer(decision);
+    },
+    listPending(sessionId: string) {
+      return Array.from(pendingCodexPrompts.values())
+        .filter((prompt) => prompt.sessionId === sessionId)
+        .map(({ requestId, toolName, input, context, receivedAt }) => ({ requestId, toolName, input, context, receivedAt }));
+    },
+  },
   askSideQuestion: askCodexSideQuestion,
 };
 

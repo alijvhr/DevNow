@@ -1,0 +1,221 @@
+diff --git a/src/modules/sidebar/Sidebar.tsx b/src/modules/sidebar/Sidebar.tsx
+index 896bdbf..cb6471c 100644
+--- a/src/modules/sidebar/Sidebar.tsx
++++ b/src/modules/sidebar/Sidebar.tsx
+@@ -65,7 +65,7 @@ function Sidebar({
+ }: SidebarProps) {
+   const { t } = useTranslation(['sidebar', 'common']);
+   const { isPWA } = useDeviceSettings({ trackMobile: false });
+-  const { updateAvailable, restartRequired, latestVersion, currentVersion, releaseInfo, installMode } = useVersionCheck(
++  const { updateAvailable, latestVersion, currentVersion, releaseInfo, installMode } = useVersionCheck(
+     'alijvhr',
+     'DevNow',
+   );
+@@ -272,7 +272,6 @@ function Sidebar({
+           onExpand={handleExpandSidebar}
+           onShowSettings={onShowSettings}
+           updateAvailable={updateAvailable}
+-          restartRequired={restartRequired}
+           onShowVersionModal={() => setShowVersionModal(true)}
+           t={t}
+         />
+@@ -347,7 +346,6 @@ function Sidebar({
+             onCreateProject={() => setShowNewProject(true)}
+             onCollapseSidebar={handleCollapseSidebar}
+             updateAvailable={updateAvailable}
+-            restartRequired={restartRequired}
+             releaseInfo={releaseInfo}
+             latestVersion={latestVersion}
+             currentVersion={currentVersion}
+diff --git a/src/modules/sidebar/SidebarCollapsed.tsx b/src/modules/sidebar/SidebarCollapsed.tsx
+index f1f7ad4..dcfd937 100644
+--- a/src/modules/sidebar/SidebarCollapsed.tsx
++++ b/src/modules/sidebar/SidebarCollapsed.tsx
+@@ -1,4 +1,4 @@
+-import { Settings, Sparkles, PanelLeftOpen, Bug, AlertTriangle } from 'lucide-react';
++import { Settings, Sparkles, PanelLeftOpen, Bug } from 'lucide-react';
+ import type { TFunction } from 'i18next';
+ 
+ import { DEVNOW_GITHUB_URL } from '@/shared/constants';
+@@ -9,7 +9,6 @@ type SidebarCollapsedProps = {
+   onExpand: () => void;
+   onShowSettings: () => void;
+   updateAvailable: boolean;
+-  restartRequired: boolean;
+   onShowVersionModal: () => void;
+   t: TFunction;
+ };
+@@ -19,7 +18,6 @@ export default function SidebarCollapsed({
+   onExpand,
+   onShowSettings,
+   updateAvailable,
+-  restartRequired,
+   onShowVersionModal,
+   t,
+ }: SidebarCollapsedProps) {
+@@ -59,18 +57,6 @@ export default function SidebarCollapsed({
+         <Bug className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
+       </a>
+ 
+-      {/* Restart-required indicator */}
+-      {restartRequired && (
+-        <div
+-          className="relative flex h-8 w-8 items-center justify-center rounded-lg"
+-          aria-label={t('version.restartRequired')}
+-          title={t('version.restartRequired')}
+-        >
+-          <AlertTriangle className="h-4 w-4 text-amber-500" />
+-          <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+-        </div>
+-      )}
+-
+       {/* Update indicator */}
+       {updateAvailable && (
+         <button
+diff --git a/src/modules/sidebar/SidebarContent.tsx b/src/modules/sidebar/SidebarContent.tsx
+index 072a80e..98c44e4 100644
+--- a/src/modules/sidebar/SidebarContent.tsx
++++ b/src/modules/sidebar/SidebarContent.tsx
+@@ -121,7 +121,6 @@ type SidebarContentProps = {
+   onCreateProject: () => void;
+   onCollapseSidebar: () => void;
+   updateAvailable: boolean;
+-  restartRequired: boolean;
+   releaseInfo: ReleaseInfo | null;
+   latestVersion: string | null;
+   currentVersion: string;
+@@ -168,7 +167,6 @@ export default function SidebarContent({
+   onCreateProject,
+   onCollapseSidebar,
+   updateAvailable,
+-  restartRequired,
+   releaseInfo,
+   latestVersion,
+   currentVersion,
+@@ -715,7 +713,6 @@ export default function SidebarContent({
+       {!isRenamingOnMobile && (
+         <SidebarFooter
+           updateAvailable={updateAvailable}
+-          restartRequired={restartRequired}
+           releaseInfo={releaseInfo}
+           latestVersion={latestVersion}
+           currentVersion={currentVersion}
+diff --git a/src/modules/sidebar/SidebarFooter.tsx b/src/modules/sidebar/SidebarFooter.tsx
+index f014126..ce3ed78 100644
+--- a/src/modules/sidebar/SidebarFooter.tsx
++++ b/src/modules/sidebar/SidebarFooter.tsx
+@@ -1,4 +1,4 @@
+-import { Settings, ArrowUpCircle, Bug, AlertTriangle } from 'lucide-react';
++import { Settings, ArrowUpCircle, Bug } from 'lucide-react';
+ import type { TFunction } from 'i18next';
+ 
+ import { IS_PLATFORM } from '@/shared/utils';
+@@ -10,7 +10,6 @@ const GITHUB_ISSUES_URL = `${DEVNOW_GITHUB_URL}/issues/new`;
+ 
+ type SidebarFooterProps = {
+   updateAvailable: boolean;
+-  restartRequired: boolean;
+   releaseInfo: ReleaseInfo | null;
+   latestVersion: string | null;
+   currentVersion: string;
+@@ -22,7 +21,6 @@ type SidebarFooterProps = {
+ /** Rendered by SidebarContent at the bottom of the panel for settings, update status and issue reporting. */
+ export default function SidebarFooter({
+   updateAvailable,
+-  restartRequired,
+   releaseInfo,
+   latestVersion,
+   currentVersion,
+@@ -32,22 +30,6 @@ export default function SidebarFooter({
+ }: SidebarFooterProps) {
+   return (
+     <div className="flex-shrink-0" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0)' }}>
+-      {/* Restart-required banner: the running server version differs from the
+-          installed/frontend version (updated but not restarted). */}
+-      {restartRequired && (
+-        <>
+-          <div className="nav-divider" />
+-          <div className="px-2 py-1.5 md:px-2 md:py-1.5">
+-            <div className="flex items-center gap-2.5 rounded-lg border border-amber-300/60 bg-amber-50/80 px-2.5 py-2 dark:border-amber-700/40 dark:bg-amber-900/15">
+-              <AlertTriangle className="h-4 w-4 flex-shrink-0 text-amber-500 dark:text-amber-400" />
+-              <span className="min-w-0 flex-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+-                {t('version.restartRequired')}
+-              </span>
+-            </div>
+-          </div>
+-        </>
+-      )}
+-
+       {/* Update banner */}
+       {updateAvailable && (
+         <>
+diff --git a/src/modules/sidebar/tests/sessionPins.test.tsx b/src/modules/sidebar/tests/sessionPins.test.tsx
+index cfab4cc..34e10a5 100644
+--- a/src/modules/sidebar/tests/sessionPins.test.tsx
++++ b/src/modules/sidebar/tests/sessionPins.test.tsx
+@@ -66,7 +66,7 @@ const contentProps = (mode: 'projects' | 'conversations'): ComponentProps<typeof
+   onRestoreArchivedProject: noop, onLoadMoreRecentConversations: noop, onRetryRecentConversations: noop,
+   onArchivedSessionClick: noop, onRestoreArchivedSession: noop, onDeleteArchivedSession: noop,
+   onConversationResultClick: noop, onRefresh: noop, isRefreshing: false, onCreateProject: noop,
+-  onCollapseSidebar: noop, updateAvailable: false, restartRequired: false, releaseInfo: null,
++  onCollapseSidebar: noop, updateAvailable: false, releaseInfo: null,
+   latestVersion: null, currentVersion: '1.37.4', onShowVersionModal: noop, onShowSettings: noop,
+   projectListProps: listProps, t,
+ });
+diff --git a/src/shared/constants.ts b/src/shared/constants.ts
+index 0b22cbf..e9a9b88 100644
+--- a/src/shared/constants.ts
++++ b/src/shared/constants.ts
+@@ -33,12 +33,7 @@ export const DEVNOW_GITHUB_URL = `https://github.com/${DEVNOW_GITHUB_REPOSITORY}
+ 
+ //----------------- APPLICATION VERSION ------------
+ 
+-/**
+- * Version of the installed package, baked into the client bundle at build time.
+- * Compare it with the version reported by `/health` to detect a package that was
+- * updated without restarting the server. Empty outside a Vite build (for example
+- * under the `tsx` test runner), where no build-time value is injected.
+- */
++/** The frontend release version, set at build time. */
+ export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+ 
+ // ---------------------------
+diff --git a/src/shared/hooks/useVersionCheck.ts b/src/shared/hooks/useVersionCheck.ts
+index 0ad4f0a..b62fdcd 100644
+--- a/src/shared/hooks/useVersionCheck.ts
++++ b/src/shared/hooks/useVersionCheck.ts
+@@ -28,8 +28,6 @@ export const useVersionCheck = (owner: string, repo: string) => {
+   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+   const [releaseInfo, setReleaseInfo] = useState<ReleaseInfo | null>(null);
+   const [installMode, setInstallMode] = useState<InstallMode>('git');
+-  const [runningVersion, setRunningVersion] = useState<string | null>(null);
+-  const [restartRequired, setRestartRequired] = useState(false);
+ 
+   useEffect(() => {
+     const fetchHealth = async () => {
+@@ -39,17 +37,8 @@ export const useVersionCheck = (owner: string, repo: string) => {
+         if (data.installMode === 'npm' || data.installMode === 'git') {
+           setInstallMode(data.installMode);
+         }
+-        // `data.version` is the version the server process is actually running.
+-        // This module's `version` is baked into the frontend bundle at build
+-        // time, so it reflects the installed (on-disk) package. If they differ,
+-        // the package was updated but the server process was not restarted, and
+-        // DB-backed actions may silently fail until it is.
+-        if (typeof data.version === 'string' && data.version.length > 0) {
+-          setRunningVersion(data.version);
+-          setRestartRequired(data.version !== APP_VERSION);
+-        }
+       } catch {
+-        // Default to git / no restart hint on error
++        // Keep the default install mode on error
+       }
+     };
+     fetchHealth();
+@@ -95,5 +84,5 @@ export const useVersionCheck = (owner: string, repo: string) => {
+     return () => clearInterval(interval);
+   }, [owner, repo]);
+ 
+-  return { updateAvailable, latestVersion, currentVersion: APP_VERSION, releaseInfo, installMode, runningVersion, restartRequired };
++  return { updateAvailable, latestVersion, currentVersion: APP_VERSION, releaseInfo, installMode };
+ };

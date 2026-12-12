@@ -18,7 +18,7 @@ index 7e04bf1..5dd9c80 100644
      handleSendMenuChoice,
      backgroundSendPrompt,
      resolveBackgroundSendPrompt,
-@@ -590,6 +592,22 @@ function ChatInterface({
+@@ -590,6 +592,21 @@ function ChatInterface({
            )}
  
            <ChatComposer
@@ -32,8 +32,7 @@ index 7e04bf1..5dd9c80 100644
 +              activeTurnStartedAt={isProcessing ? sessionActivity?.startedAt ?? null : null}
 +              historyIncomplete={hasMoreMessages}
 +              loadFullTranscript={loadFullTranscript}
-+              commandsDisabled={isProcessing || Boolean(sessionActivity?.background) || Boolean(editingAnchorId)
-+                || (!selectedSession?.id && !currentSessionId && (Boolean(input.trim()) || attachedFiles.length > 0))}
++              commandsDisabled={isProcessing || Boolean(sessionActivity?.background) || Boolean(editingAnchorId)}
 +              active={isActive}
 +              onCommand={handleComposerCommand}
 +            />
@@ -83,7 +82,7 @@ index 2a66c1f..7f17362 100644
    /**
     * Send the text as a chat message even when it starts with "/" (or is
     * "help"). Set only for the re-submit of a custom command's expanded body:
-@@ -1144,8 +1146,13 @@ export function useChatComposerState({
+@@ -1144,8 +1146,10 @@ export function useChatComposerState({
      ) => {
        event.preventDefault();
        const sendNewSessionTrigger = newSessionTriggerRef.current;
@@ -92,14 +91,11 @@ index 2a66c1f..7f17362 100644
 +      const composerCommand = submitOptions?.composerCommand;
 +      const currentInput = composerCommand ?? queuedSubmission?.content ?? inputValueRef.current;
 +      const currentAttachments = composerCommand ? [] : queuedSubmission?.attachments ?? attachedFiles;
-+      if (composerCommand && (isLoading || editingAnchorId
-+        || (!sessionKey && (inputValueRef.current.trim() || attachedFiles.length)))) {
-+        return;
-+      }
++      if (composerCommand && (isLoading || editingAnchorId)) return;
        const previouslyUploadedAttachments = queuedSubmission?.uploadedAttachments ?? [];
        if (
          (
-@@ -1360,6 +1367,7 @@ export function useChatComposerState({
+@@ -1360,6 +1364,7 @@ export function useChatComposerState({
        // call, but not one to make for them — and queueing behind the work,
        // which the server holds until it finishes, is the safe alternative.
        const backgroundActivity = processingSessionsRef.current?.get(targetSessionId);
@@ -107,7 +103,7 @@ index 2a66c1f..7f17362 100644
        if (backgroundActivity?.background) {
          const work = ownBackgroundTasks(backgroundActivity.tasks ?? [])
            .map((task) => describeBackgroundTask(task, t));
-@@ -1437,6 +1445,7 @@ export function useChatComposerState({
+@@ -1437,6 +1442,7 @@ export function useChatComposerState({
        // navigated to. Queued drafts were recorded when they were queued; the
        // consecutive-duplicate check keeps this second call a no-op.
        recordSentMessage(currentInput, targetSessionId);
@@ -115,7 +111,7 @@ index 2a66c1f..7f17362 100644
        // Attachments are not kept per chat, so only the ones just sent go.
        setAttachedFiles((files) => files.filter((file) => !currentAttachments.includes(file)));
        // A brand-new chat moves from its project scope to its allocated session id meanwhile.
-@@ -1519,6 +1528,10 @@ export function useChatComposerState({
+@@ -1519,6 +1525,10 @@ export function useChatComposerState({
      [submitMessage],
    );
  
@@ -126,7 +122,7 @@ index 2a66c1f..7f17362 100644
    // The send menu's entry point: side question never becomes a turn, so it never goes
    // through `submitMessage`; Queue and Send anyway answer the background-work
    // question the menu already asked, so the dialog never opens for them; Steer
-@@ -1930,6 +1943,7 @@ export function useChatComposerState({
+@@ -1930,6 +1940,7 @@ export function useChatComposerState({
      isDragActive,
      openAttachmentPicker: open,
      handleSubmit,

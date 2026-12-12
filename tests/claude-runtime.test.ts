@@ -80,6 +80,7 @@ test('Claude keeps the background hold through the last task notification and fo
     yield taskNotification('second', 'stopped');
     assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [] }]);
     yield { type: 'assistant', session_id: nativeSessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'Background output' }] } };
+    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [], followUp: true }]);
     yield result;
     assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
   });
@@ -87,6 +88,45 @@ test('Claude keeps the background hold through the last task notification and fo
   assert.equal(messages.find(({ content }) => content === 'Background output')?.kind, 'text');
   assert.equal(messages.some(({ kind }) => kind === 'error'), false);
   assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
+});
+
+test('Claude stop kills a follow-up turn whose CLI does not answer the interrupt', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let closed = false;
+  let unblock: () => void = () => {};
+  const messages: NormalizedMessage[] = [];
+  const context: ProviderRuntimeContext = {
+    resolveProviderSessionId: () => null,
+    resolveResumeModel: async () => undefined,
+    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
+    normalizeMessage: () => [],
+    isProviderInstalled: async () => true,
+    createQuery: () => Object.assign((async function* () {
+      yield init;
+      yield* backgroundTask('wedged');
+      yield result;
+      yield taskNotification('wedged', 'completed');
+      yield { type: 'assistant', session_id: nativeSessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'Following up' }] } };
+      await new Promise<void>((resolve) => { unblock = resolve; });
+    })(), {
+      interrupt: () => new Promise(() => {}),
+      close: () => { closed = true; unblock(); },
+    }),
+  };
+  const writer = { send: (message: NormalizedMessage) => messages.push(message) } as ProviderRuntimeWriter;
+  const done = claudeRuntime.run('Hello', { sessionId: appSessionId, cwd: process.cwd() }, writer, context);
+  while (!claudeRuntime.listBackgroundWork().some((work) => (work as { followUp?: true }).followUp)) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = claudeRuntime.abort(appSessionId);
+  await Promise.resolve();
+  t.mock.timers.tick(5000);
+  assert.equal(await stopped, true);
+  assert.equal(closed, true);
+  t.mock.timers.reset();
+  await done;
+  assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
 });
 
 for (const throws of [false, true]) {

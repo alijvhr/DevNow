@@ -1,0 +1,210 @@
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -1739,7 +1739,7 @@
+ export type ThemeMode = 'light' | 'dark' | 'system';
+
+ /** The ordering applied to the project list, either alphabetically by name or by most recent activity, persisted alongside the user's appearance settings. */
+-export type ProjectSortOrder = 'name' | 'date';
++export type ProjectSortOrder = 'name' | 'date' | 'manual';
+
+ /** Which list the sidebar is currently showing: projects, conversation search results, running sessions or archived items. */
+ export type SidebarSearchMode = 'projects' | 'conversations' | 'running' | 'archived';
+--- a/src/shared/userSettings.ts
++++ b/src/shared/userSettings.ts
+@@ -1,6 +1,6 @@
+ import { api } from '@/shared/api';
+ import { CODE_EDITOR_STORAGE_KEYS } from '@/shared/constants';
+-import type { LLMProvider } from '@/shared/types';
++import type { LLMProvider, ProjectSortOrder } from '@/shared/types';
+
+ /**
+  * The one reader and writer for the settings that used to live in browser
+@@ -21,7 +21,8 @@
+   theme: 'light' | 'dark';
+   userLanguage: string;
+   tasksEnabled: boolean;
+-  projectSortOrder: 'name' | 'date';
++  projectSortOrder: ProjectSortOrder;
++  projectCustomOrder: string[];
+   claudePermissions: unknown;
+   cursorPermissions: unknown;
+   codexPermissions: unknown;
+@@ -60,6 +61,7 @@
+   userLanguage: 'userLanguage',
+   tasksEnabled: 'tasks-enabled',
+   projectSortOrder: 'claude-settings',
++  projectCustomOrder: '',
+   claudePermissions: 'claude-settings',
+   cursorPermissions: 'cursor-tools-settings',
+   codexPermissions: 'codex-settings',
+--- a/src/modules/sidebar/utils/sidebarStoredPreferences.ts
++++ b/src/modules/sidebar/utils/sidebarStoredPreferences.ts
+@@ -1,9 +1,10 @@
+ import type { ProjectSortOrder } from '@/shared/types';
+ import { readUserPreference } from '@/shared/userSettings';
+
+-export const readProjectSortOrder = (): ProjectSortOrder => (
+-  readUserPreference<ProjectSortOrder>('projectSortOrder', 'name') === 'date' ? 'date' : 'name'
+-);
++export const readProjectSortOrder = (): ProjectSortOrder => {
++  const order = readUserPreference<ProjectSortOrder>('projectSortOrder', 'name');
++  return order === 'date' || order === 'manual' ? order : 'name';
++};
+
+ const LEGACY_STARRED_PROJECTS_STORAGE_KEY = 'starredProjects';
+
+--- a/src/modules/settings/hooks/useSettingsController.ts
++++ b/src/modules/settings/hooks/useSettingsController.ts
+@@ -12,6 +12,7 @@
+   writeUserPreferences,
+ } from '@/shared/userSettings';
+ import { useProviderAuthStatus } from '@/modules/provider-auth';
++import { readProjectSortOrder } from '@/modules/sidebar/utils/sidebarStoredPreferences';
+ import type { AgentProvider, ClaudePermissionsState, CodeEditorSettingsState, CodexPermissionMode, CursorPermissionsState, NotificationPreferencesState, ProjectSortOrder, SettingsMainTab } from '@/shared/types';
+
+ const DEFAULT_CURSOR_PERMISSIONS: CursorPermissionsState = {
+@@ -157,7 +158,7 @@
+         disallowedTools: savedClaudeSettings.disallowedTools || [],
+         skipPermissions: Boolean(savedClaudeSettings.skipPermissions),
+       });
+-      setProjectSortOrder(readUserPreference<ProjectSortOrder>('projectSortOrder', 'name') === 'date' ? 'date' : 'name');
++      setProjectSortOrder(readProjectSortOrder());
+
+       const savedCursorSettings = readUserPreference<CursorSettingsStorage>('cursorPermissions', {});
+       setCursorPermissions({
+--- a/src/modules/settings/tabs/AppearanceSettingsTab.tsx
++++ b/src/modules/settings/tabs/AppearanceSettingsTab.tsx
+@@ -65,6 +65,7 @@
+             >
+               <option value="name">{t('appearanceSettings.projectSorting.alphabetical')}</option>
+               <option value="date">{t('appearanceSettings.projectSorting.recentActivity')}</option>
++              <option value="manual">{t('appearanceSettings.projectSorting.manual', 'Manual')}</option>
+             </select>
+           </SettingsRow>
+         </SettingsCard>
+--- a/src/modules/sidebar/SidebarProjectList.tsx
++++ b/src/modules/sidebar/SidebarProjectList.tsx
+@@ -1,9 +1,18 @@
+-import { useEffect } from 'react';
++import { useEffect, useRef, useState } from 'react';
++import { GripVertical } from 'lucide-react';
+
+ import type { SidebarProjectListProps } from '@/shared/types';
+ import { getPageTitle } from '@/shared/utils';
+ import SidebarProjectItem from '@/modules/sidebar/SidebarProjectItem';
+ import SidebarProjectsState from '@/modules/sidebar/SidebarProjectsState';
++import { readProjectSortOrder } from '@/modules/sidebar/utils/sidebarStoredPreferences';
++import { readUserPreference, subscribeToUserPreferences, writeUserPreferences } from '@/shared/userSettings';
++
++function readManualOrder(): string[] | null {
++  if (readProjectSortOrder() !== 'manual') return null;
++  const order = readUserPreference<unknown>('projectCustomOrder', []);
++  return Array.isArray(order) ? order : [];
++}
+
+
+ /** Rendered by SidebarContent to list the filtered projects, delegating each row to SidebarProjectItem. */
+@@ -68,13 +77,36 @@
+     document.title = pageTitle;
+   }, [pageTitle]);
+
++  const [manualOrder, setManualOrder] = useState(readManualOrder);
++  const draggedProject = useRef<string | null>(null);
++  useEffect(() => {
++    const refresh = () => setManualOrder(readManualOrder());
++    refresh();
++    return subscribeToUserPreferences(refresh);
++  }, []);
++
++  const canReorder = includeOffPagePins && filteredProjects.length === projects.length && projects.length > 1;
++  const ranks = new Map(manualOrder?.map((id, index) => [id, index]));
++  const orderedProjects = manualOrder ? [...filteredProjects].sort((a, b) =>
++    (ranks.get(a.projectId) ?? Infinity) - (ranks.get(b.projectId) ?? Infinity)) : filteredProjects;
++
++  const moveProject = (sourceId: string, targetId: string) => {
++    const order = orderedProjects.map(({ projectId }) => projectId);
++    const from = order.indexOf(sourceId);
++    const to = order.indexOf(targetId);
++    if (!canReorder || from < 0 || to < 0 || from === to) return;
++    order.splice(from, 1);
++    order.splice(to, 0, sourceId);
++    writeUserPreferences({ projectSortOrder: 'manual', projectCustomOrder: order });
++  };
++
+   const showProjects = !isLoading && projects.length > 0 && filteredProjects.length > 0;
+
+   return (
+       <div className="pb-safe-area-inset-bottom md:space-y-1">
+         {!showProjects
+           ? state
+-          : filteredProjects.map((project) => {
++          : orderedProjects.map((project, index) => {
+               // Both renames are resolved here rather than inside the row, so
+               // every other row is handed the same scalars on each keystroke and
+               // its memo boundary holds.
+@@ -95,8 +127,55 @@
+               // React key + per-project state lookups all use the DB `projectId`
+               // so they remain stable across renames and session changes.
+               return (
++              <div key={project.projectId} data-project-order-id={project.projectId}
++                className={canReorder ? 'flex items-start' : undefined}
++                onDragOver={(event) => {
++                  if (!draggedProject.current || draggedProject.current === project.projectId) return;
++                  event.preventDefault();
++                  event.dataTransfer.dropEffect = 'move';
++                }}
++                onDrop={(event) => {
++                  const source = draggedProject.current;
++                  if (!source) return;
++                  event.preventDefault();
++                  draggedProject.current = null;
++                  moveProject(source, project.projectId);
++                }}
++              >
++              {canReorder && (
++                <button
++                  type="button"
++                  draggable
++                  className="mt-2 flex h-7 w-6 shrink-0 touch-none cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
++                  aria-label={t('projects.reorder', { defaultValue: 'Reorder {{project}}', project: project.displayName })}
++                  aria-keyshortcuts="ArrowUp ArrowDown"
++                  onDragStart={(event) => {
++                    draggedProject.current = project.projectId;
++                    event.dataTransfer.effectAllowed = 'move';
++                    event.dataTransfer.setData('text/plain', project.projectId);
++                  }}
++                  onDragEnd={() => { draggedProject.current = null; }}
++                  onPointerDown={(event) => {
++                    if (event.pointerType === 'touch') event.currentTarget.setPointerCapture(event.pointerId);
++                  }}
++                  onPointerUp={(event) => {
++                    if (event.pointerType !== 'touch') return;
++                    const target = document.elementFromPoint(event.clientX, event.clientY)
++                      ?.closest<HTMLElement>('[data-project-order-id]')?.dataset.projectOrderId;
++                    if (target) moveProject(project.projectId, target);
++                  }}
++                  onKeyDown={(event) => {
++                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
++                    event.preventDefault();
++                    const target = orderedProjects[index + (event.key === 'ArrowUp' ? -1 : 1)];
++                    if (target) moveProject(project.projectId, target.projectId);
++                  }}
++                >
++                  <GripVertical aria-hidden="true" className="size-4" />
++                </button>
++              )}
++              <div className={canReorder ? 'min-w-0 flex-1' : undefined}>
+               <SidebarProjectItem
+-                key={project.projectId}
+                 project={project}
+                 selectedProject={selectedProject}
+                 selectedSession={selectedSession}
+@@ -141,6 +220,8 @@
+                 onDeleteSelectedSessions={onDeleteSelectedSessions}
+                 t={t}
+               />
++              </div>
++              </div>
+             );
+           })}
+     </div>

@@ -1,0 +1,397 @@
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index e9411b9..a9ac7f8 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -440,8 +440,12 @@ function ChatInterface({
+ 
+   const boundScheduleSessionId = selectedSession?.id || currentSessionId || null;
+   const scheduledSessionId = routeSessionId && routeSessionId !== boundScheduleSessionId ? null : boundScheduleSessionId;
+-  const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage } =
+-    useScheduledMessages(scheduledSessionId, subscribe);
++  const {
++    scheduledMessages,
++    schedule: scheduleMessage,
++    edit: editScheduledMessage,
++    cancel: cancelScheduledMessage,
++  } = useScheduledMessages(scheduledSessionId, subscribe);
+ 
+   const handleScheduleMessage = useCallback(
+     (scheduledFor: Date) => scheduleDraft(scheduledFor, scheduleMessage),
+@@ -633,6 +637,7 @@ function ChatInterface({
+           onCancelEditMessage={cancelEditMessage}
+           scheduledMessages={scheduledMessages}
+           onScheduleMessage={handleScheduleMessage}
++          onEditScheduledMessage={editScheduledMessage}
+           onCancelScheduledMessage={cancelScheduledMessage}
+           slashCommandsCount={slashCommandsCount}
+           onToggleCommandMenu={handleToggleCommandMenu}
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index c5a639c..b8df6d6 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -36,6 +36,7 @@ import QueuedMessageCard from '@/modules/chat/composer/QueuedMessageCard';
+ import SteeredMessageCard from '@/modules/chat/composer/SteeredMessageCard';
+ import BackgroundSendDialog from '@/modules/chat/composer/BackgroundSendDialog';
+ import { ScheduleMessagePopover } from '@/modules/chat/composer/ScheduleMessagePopover';
++import type { EditScheduledMessage } from '@/modules/chat/composer/useScheduledMessages';
+ import { ScheduledMessageList } from '@/modules/chat/composer/ScheduledMessageList';
+ import ComposerModelMenu from '@/modules/chat/composer/ComposerModelMenu';
+ import ComposerPermissionMenu from '@/modules/chat/composer/ComposerPermissionMenu';
+@@ -94,6 +95,7 @@ type ChatComposerProps = {
+   /** Messages waiting to be sent to this session later. */
+   scheduledMessages: ScheduledMessage[];
+   onScheduleMessage: (scheduledFor: Date) => Promise<boolean>;
++  onEditScheduledMessage: EditScheduledMessage;
+   onCancelScheduledMessage: (id: string) => void;
+   onEditQueuedDraft: () => void;
+   onDeleteQueuedDraft: () => void;
+@@ -183,6 +185,7 @@ export default function ChatComposer({
+   onCancelEditMessage,
+   scheduledMessages,
+   onScheduleMessage,
++  onEditScheduledMessage,
+   onCancelScheduledMessage,
+   onEditQueuedDraft,
+   onDeleteQueuedDraft,
+@@ -331,6 +334,7 @@ export default function ChatComposer({
+ 
+       <ScheduledMessageList
+         scheduledMessages={scheduledMessages}
++        onEdit={onEditScheduledMessage}
+         onCancel={onCancelScheduledMessage}
+       />
+ 
+diff --git a/src/modules/chat/composer/ScheduleMessagePopover.tsx b/src/modules/chat/composer/ScheduleMessagePopover.tsx
+index eef8c8c..7d74ac5 100644
+--- a/src/modules/chat/composer/ScheduleMessagePopover.tsx
++++ b/src/modules/chat/composer/ScheduleMessagePopover.tsx
+@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
+ import { Clock } from 'lucide-react';
+ 
+ import { cn } from '@/shared/utils';
++import { toLocalInputValue } from '@/modules/chat/utils/scheduledDateTime';
+ import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
+ import {
+   ComposerMenuHeading,
+@@ -33,10 +34,6 @@ function readLocalDateTime(value: string): Date | null {
+   return Number.isNaN(parsed.getTime()) ? null : parsed;
+ }
+ 
+-function toLocalInputValue(date: Date): string {
+-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+-}
+-
+ /**
+  * Rendered by chat's ChatComposer beside the send button so the message in the
+  * box can be sent later instead of now.
+diff --git a/src/modules/chat/composer/ScheduledMessageList.tsx b/src/modules/chat/composer/ScheduledMessageList.tsx
+index a25c2e0..97b7347 100644
+--- a/src/modules/chat/composer/ScheduledMessageList.tsx
++++ b/src/modules/chat/composer/ScheduledMessageList.tsx
+@@ -1,13 +1,119 @@
++import { useId, useState } from 'react';
++import type { FormEvent } from 'react';
+ import { useTranslation } from 'react-i18next';
+-import { AlertTriangle, Clock, X } from 'lucide-react';
++import { AlertTriangle, Clock, Pencil, X } from 'lucide-react';
+ 
++import { ApiRequestError } from '@/shared/api';
+ import type { ScheduledMessage } from '@/shared/types';
++import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from '@/shared/ui';
++import { toLocalInputValue } from '@/modules/chat/utils/scheduledDateTime';
++import type { EditScheduledMessage } from '@/modules/chat/composer/useScheduledMessages';
+ 
+ type ScheduledMessageListProps = {
+   scheduledMessages: ScheduledMessage[];
++  onEdit: EditScheduledMessage;
+   onCancel: (id: string) => void;
+ };
+ 
++function ScheduledMessageEditor({ message, onEdit }: {
++  message: ScheduledMessage;
++  onEdit: EditScheduledMessage;
++}) {
++  const { t } = useTranslation(['chat', 'common']);
++  const contentId = useId();
++  const timeId = useId();
++  const [original, setOriginal] = useState<ScheduledMessage | null>(null);
++  const [content, setContent] = useState('');
++  const [time, setTime] = useState('');
++  const [error, setError] = useState('');
++  const [saving, setSaving] = useState(false);
++
++  const setOpen = (open: boolean) => {
++    if (saving) return;
++    setOriginal(open ? message : null);
++    if (open) {
++      setContent(message.content);
++      setTime(toLocalInputValue(new Date(message.scheduledFor)));
++      setError('');
++    }
++  };
++
++  const save = async (event: FormEvent<HTMLFormElement>) => {
++    event.preventDefault();
++    if (!original || saving || !content.trim()) return;
++
++    const originalDate = new Date(original.scheduledFor);
++    const date = time === toLocalInputValue(originalDate) ? originalDate : new Date(time);
++    if (Number.isNaN(date.getTime())) {
++      setError(t('schedule.editInvalidTime'));
++      return;
++    }
++
++    setError('');
++    setSaving(true);
++    try {
++      await onEdit(message.id, { content, scheduledFor: date.toISOString() });
++      setOriginal(null);
++    } catch (error) {
++      setError(error instanceof ApiRequestError ? error.message : t('schedule.editFailed'));
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  const label = t('schedule.edit');
++  return (
++    <Dialog open={original !== null} onOpenChange={setOpen}>
++      <DialogTrigger
++        type="button"
++        title={label}
++        aria-label={label}
++        className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
++      >
++        <Pencil className="h-3.5 w-3.5" />
++      </DialogTrigger>
++      <DialogContent
++        aria-label={label}
++        className="max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto p-4 sm:p-5"
++      >
++        <DialogTitle className="not-sr-only mb-4 text-base font-semibold">{label}</DialogTitle>
++        <form className="space-y-4" onSubmit={save}>
++          <div className="space-y-1.5">
++            <label htmlFor={contentId} className="text-sm font-medium">{t('schedule.editMessage')}</label>
++            <textarea
++              id={contentId}
++              className="block w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
++              rows={5}
++              required
++              disabled={saving}
++              value={content}
++              onChange={(event) => setContent(event.target.value)}
++            />
++          </div>
++          <div className="space-y-1.5">
++            <label htmlFor={timeId} className="text-sm font-medium">{t('schedule.editTime')}</label>
++            <Input
++              id={timeId}
++              type="datetime-local"
++              required
++              disabled={saving}
++              value={time}
++              onChange={(event) => setTime(event.target.value)}
++            />
++          </div>
++          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
++          <div className="flex justify-end gap-2">
++            <Button type="button" variant="outline" disabled={saving} onClick={() => setOpen(false)}>
++              {t('common:buttons.cancel')}
++            </Button>
++            <Button type="submit" disabled={saving || !content.trim() || !time}>{t('common:buttons.save')}</Button>
++          </div>
++        </form>
++      </DialogContent>
++    </Dialog>
++  );
++}
++
+ /**
+  * Rendered by ChatComposer above the input, so a message waiting to be sent is
+  * visible in the session it will be sent to — and can be called off.
+@@ -16,7 +122,7 @@ type ScheduledMessageListProps = {
+  * user needs to know about, and the server records why. Dismissing one goes
+  * through the same cancel endpoint, so it stays gone across reloads.
+  */
+-export function ScheduledMessageList({ scheduledMessages, onCancel }: ScheduledMessageListProps) {
++export function ScheduledMessageList({ scheduledMessages, onEdit, onCancel }: ScheduledMessageListProps) {
+   const { t } = useTranslation('chat');
+   const visible = scheduledMessages.filter(
+     (message) => message.status === 'pending' || message.status === 'failed',
+@@ -53,6 +159,7 @@ export function ScheduledMessageList({ scheduledMessages, onCancel }: ScheduledM
+               </p>
+               <p className="mt-0.5 truncate text-foreground">{message.content}</p>
+             </div>
++            {!isFailed && <ScheduledMessageEditor message={message} onEdit={onEdit} />}
+             <button
+               type="button"
+               onClick={() => onCancel(message.id)}
+diff --git a/src/modules/chat/composer/useScheduledMessages.ts b/src/modules/chat/composer/useScheduledMessages.ts
+index c48d601..eb5149d 100644
+--- a/src/modules/chat/composer/useScheduledMessages.ts
++++ b/src/modules/chat/composer/useScheduledMessages.ts
+@@ -1,8 +1,13 @@
+ import { useCallback, useEffect, useRef, useState } from 'react';
+ 
+-import { api } from '@/shared/api';
++import { api, readApiJson } from '@/shared/api';
+ import type { ScheduledMessage, ServerEvent } from '@/shared/types';
+ 
++export type EditScheduledMessage = (
++  id: string,
++  changes: Pick<ScheduledMessage, 'content' | 'scheduledFor'>,
++) => Promise<void>;
++
+ /**
+  * The messages queued to be sent to one session later.
+  *
+@@ -10,7 +15,7 @@ import type { ScheduledMessage, ServerEvent } from '@/shared/types';
+  * announces a change to that session's list (`scheduled_messages_changed`).
+  * The list changes without this client doing anything: the server's timer
+  * sends a message, or records why it could not, and another tab or device
+- * can schedule or cancel one. A reconnect reads it again too, because an
++ * can schedule, edit or cancel one. A reconnect reads it again too, because an
+  * announcement sent while the socket was down is lost.
+  *
+  * `subscribe` is the websocket context's. A caller that leaves it out still
+@@ -105,6 +110,11 @@ export function useScheduledMessages(
+     }
+   }, [refresh, sessionId]);
+ 
++  const edit = useCallback<EditScheduledMessage>(async (id, changes) => {
++    await readApiJson(await api.scheduledMessages.update(id, changes));
++    void refresh();
++  }, [refresh]);
++
+   const cancel = useCallback(async (id: string) => {
+     try {
+       await api.scheduledMessages.cancel(id);
+@@ -114,5 +124,5 @@ export function useScheduledMessages(
+     await refresh();
+   }, [refresh]);
+ 
+-  return { scheduledMessages, schedule, cancel, refresh };
++  return { scheduledMessages, schedule, edit, cancel, refresh };
+ }
+diff --git a/src/modules/chat/tests/chatComposerSendMenu.test.tsx b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
+index 579c2db..d93a680 100644
+--- a/src/modules/chat/tests/chatComposerSendMenu.test.tsx
++++ b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
+@@ -57,6 +57,7 @@ const props = (overrides: Partial<Props>): Props => ({
+   onCancelEditMessage: () => undefined,
+   scheduledMessages: [],
+   onScheduleMessage: async () => true,
++  onEditScheduledMessage: async () => {},
+   onCancelScheduledMessage: () => undefined,
+   onEditQueuedDraft: () => undefined,
+   onDeleteQueuedDraft: () => undefined,
+diff --git a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+index 3eb1406..5e0eca4 100644
+--- a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
++++ b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+@@ -22,6 +22,7 @@ const harness = vi.hoisted(() => ({
+   useScheduledMessages: vi.fn((_sessionId: string | null, _subscribe?: unknown) => ({
+     scheduledMessages: [],
+     schedule: async () => true,
++    edit: async () => {},
+     cancel: async () => false,
+   })),
+ }));
+diff --git a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+index fc26357..51e292e 100644
+--- a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
++++ b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+@@ -72,6 +72,7 @@ const props = (overrides: Partial<Props>): Props => ({
+   onCancelEditMessage: () => undefined,
+   scheduledMessages: [],
+   onScheduleMessage: async () => true,
++  onEditScheduledMessage: async () => {},
+   onCancelScheduledMessage: () => undefined,
+   onEditQueuedDraft: () => undefined,
+   onDeleteQueuedDraft: () => undefined,
+diff --git a/src/modules/chat/tests/scheduledMessagesLiveUpdates.test.tsx b/src/modules/chat/tests/scheduledMessagesLiveUpdates.test.tsx
+index ab65fad..7199356 100644
+--- a/src/modules/chat/tests/scheduledMessagesLiveUpdates.test.tsx
++++ b/src/modules/chat/tests/scheduledMessagesLiveUpdates.test.tsx
+@@ -60,8 +60,8 @@ function createSocket() {
+ }
+ 
+ function Banner({ sessionId, socket }: { sessionId: string; socket: ReturnType<typeof createSocket> }) {
+-  const { scheduledMessages, cancel } = useScheduledMessages(sessionId, socket.subscribe);
+-  return <ScheduledMessageList scheduledMessages={scheduledMessages} onCancel={(id) => void cancel(id)} />;
++  const { scheduledMessages, edit, cancel } = useScheduledMessages(sessionId, socket.subscribe);
++  return <ScheduledMessageList scheduledMessages={scheduledMessages} onEdit={edit} onCancel={(id) => void cancel(id)} />;
+ }
+ 
+ test('the banner comes down when the server announces the message was sent', async () => {
+diff --git a/src/modules/chat/utils/scheduledDateTime.ts b/src/modules/chat/utils/scheduledDateTime.ts
+new file mode 100644
+index 0000000..5337340
+--- /dev/null
++++ b/src/modules/chat/utils/scheduledDateTime.ts
+@@ -0,0 +1,3 @@
++export function toLocalInputValue(date: Date): string {
++  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
++}
+diff --git a/src/modules/i18n/locales/en/chat.json b/src/modules/i18n/locales/en/chat.json
+index c3326aa..e2d45c5 100644
+--- a/src/modules/i18n/locales/en/chat.json
++++ b/src/modules/i18n/locales/en/chat.json
+@@ -427,6 +427,11 @@
+     },
+     "pending": "Scheduled for {{when}}",
+     "failed": "Not sent — {{reason}}",
++    "edit": "Edit scheduled message",
++    "editMessage": "Message",
++    "editTime": "Send at",
++    "editInvalidTime": "Choose a valid send time.",
++    "editFailed": "Could not save this scheduled message. Try again.",
+     "cancel": "Cancel scheduled message",
+     "dismiss": "Dismiss failure notice"
+   },
+diff --git a/src/shared/api.ts b/src/shared/api.ts
+index a78690a..0d82e1f 100644
+--- a/src/shared/api.ts
++++ b/src/shared/api.ts
+@@ -306,6 +306,8 @@ export const api = {
+       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
+     create: (body: { sessionId: string; content: string; scheduledFor: string; options?: unknown }) =>
+       post('/api/scheduled-messages', body),
++    update: (id: string, body: { content: string; scheduledFor: string }) =>
++      patch(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+   },
+ 
+diff --git a/src/modules/sidebar/hooks/useSidebarController.ts b/src/modules/sidebar/hooks/useSidebarController.ts
+index 1448af1..97a7da1 100644
+--- a/src/modules/sidebar/hooks/useSidebarController.ts
++++ b/src/modules/sidebar/hooks/useSidebarController.ts
+@@ -1,7 +1,8 @@
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+ import type { TFunction } from 'i18next';
+
+ import { api } from '@/shared/api';
++import WebSocketContext from '@/shared/context/WebSocketContext';
+ import { subscribeToUserPreferences } from '@/shared/userSettings';
+ import { usePaletteOps } from '@/modules/command-palette';
+ import type { ArchivedProjectListItem, ArchivedSessionListItem, ConversationProjectResult, ConversationSearchResults, LLMProvider, Project, ProjectSession, ProjectSortOrder, RecentConversationListItem, SearchProgress, ActiveSidebarRename, PendingSidebarDeletion, SessionTitleSearchResult, SessionWithProvider, SidebarSearchMode, SidebarSessionSelection } from '@/shared/types';
+@@ -394,7 +395,17 @@ export function useSidebarController({
+     reloadRecentConversations();
+   }, [debouncedSearchQuery, reloadRecentConversations, searchMode]);
+
+-  // The Conversations list is only fetched when its tab opens, while `projects`
++  const subscribe = useContext(WebSocketContext)?.subscribe;
++  useEffect(() => {
++    if (searchMode !== 'conversations' || debouncedSearchQuery.length >= 2) return;
++    return subscribe?.((event) => {
++      if (event.kind === 'scheduled_messages_changed' || event.kind === 'websocket_reconnected') {
++        reloadRecentConversations();
++      }
++    });
++  }, [debouncedSearchQuery, reloadRecentConversations, searchMode, subscribe]);
++
++  // The Conversations list fetches separately, while `projects`
+   // is patched the moment a session is renamed from the workspace header. Fold
+   // those title changes into the rows already loaded, or a header rename would
+   // leave the highlighted conversation on its old name. The loaded rows are

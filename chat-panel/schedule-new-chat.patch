@@ -1,0 +1,559 @@
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index fc69043..e9411b9 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -256,7 +256,7 @@ function ChatInterface({
+   const {
+     input,
+     setInput,
+-    submitDraftAction,
++    scheduleDraft,
+     textareaRef,
+     inputHighlightRef,
+     isTextareaExpanded,
+@@ -443,18 +443,10 @@ function ChatInterface({
+   const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage } =
+     useScheduledMessages(scheduledSessionId, subscribe);
+ 
+-  /**
+-   * Hands the composer's current text to the server to send later, and clears
+-   * the box as a send would — the message has left the composer either way.
+-   */
+-  const handleScheduleMessage = useCallback(async (scheduledFor: Date) => {
+-    if (!scheduledSessionId || (routeSessionId && routeSessionId !== scheduledSessionId)) return;
+-    await submitDraftAction(async (content) => Boolean(await scheduleMessage({
+-      content,
+-      scheduledFor,
+-      options: { model: currentProviderModel, effort: currentProviderEffort, permissionMode },
+-    })));
+-  }, [currentProviderEffort, currentProviderModel, permissionMode, routeSessionId, scheduledSessionId, scheduleMessage, submitDraftAction]);
++  const handleScheduleMessage = useCallback(
++    (scheduledFor: Date) => scheduleDraft(scheduledFor, scheduleMessage),
++    [scheduleDraft, scheduleMessage],
++  );
+ 
+   const permissionContextValue = useMemo(() => ({
+     pendingPermissionRequests,
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index b96c3d3..c5a639c 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -93,7 +93,7 @@ type ChatComposerProps = {
+   onCancelEditMessage: () => void;
+   /** Messages waiting to be sent to this session later. */
+   scheduledMessages: ScheduledMessage[];
+-  onScheduleMessage: (scheduledFor: Date) => void;
++  onScheduleMessage: (scheduledFor: Date) => Promise<boolean>;
+   onCancelScheduledMessage: (id: string) => void;
+   onEditQueuedDraft: () => void;
+   onDeleteQueuedDraft: () => void;
+diff --git a/src/modules/chat/composer/ScheduleMessagePopover.tsx b/src/modules/chat/composer/ScheduleMessagePopover.tsx
+index ee770d5..eef8c8c 100644
+--- a/src/modules/chat/composer/ScheduleMessagePopover.tsx
++++ b/src/modules/chat/composer/ScheduleMessagePopover.tsx
+@@ -14,7 +14,7 @@ import {
+ 
+ type ScheduleMessagePopoverProps = {
+   disabled: boolean;
+-  onSchedule: (scheduledFor: Date) => void;
++  onSchedule: (scheduledFor: Date) => Promise<boolean>;
+ };
+ 
+ /** Offsets people actually mean when they say "later". */
+@@ -44,7 +44,12 @@ function toLocalInputValue(date: Date): string {
+ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessagePopoverProps) {
+   const { t } = useTranslation('chat');
+   const [isOpen, setIsOpen] = useState(false);
+-  const close = useCallback(() => setIsOpen(false), []);
++  const [isScheduling, setIsScheduling] = useState(false);
++  const [failed, setFailed] = useState(false);
++  const close = useCallback(() => {
++    setIsOpen(false);
++    setFailed(false);
++  }, []);
+   // Portalled and anchored like the model and permission menus: the composer
+   // sits inside the scrolling transcript's stacking context, so a popover
+   // positioned inside it is clipped by the message pane.
+@@ -53,9 +58,16 @@ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessage
+   // scheduling means.
+   const [customValue, setCustomValue] = useState(() => toLocalInputValue(new Date(Date.now() + 3_600_000)));
+ 
+-  const commit = (scheduledFor: Date) => {
+-    onSchedule(scheduledFor);
+-    setIsOpen(false);
++  const commit = async (scheduledFor: Date) => {
++    if (disabled || isScheduling) return;
++    setIsScheduling(true);
++    setFailed(false);
++    try {
++      if (await onSchedule(scheduledFor)) close();
++      else setFailed(true);
++    } finally {
++      setIsScheduling(false);
++    }
+   };
+ 
+   const ariaLabel = t('schedule.trigger');
+@@ -67,8 +79,11 @@ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessage
+         type="button"
+         disabled={disabled}
+         onClick={() => {
+-          updateAnchor();
+-          setIsOpen((current) => !current);
++          if (isOpen) close();
++          else {
++            updateAnchor();
++            setIsOpen(true);
++          }
+         }}
+         aria-haspopup="menu"
+         aria-expanded={isOpen}
+@@ -95,6 +110,7 @@ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessage
+                 minute: '2-digit',
+               })}
+               isSelected={false}
++              disabled={disabled || isScheduling}
+               onSelect={() => commit(new Date(Date.now() + minutes * 60_000))}
+             />
+           ))}
+@@ -113,14 +129,16 @@ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessage
+             />
+             <button
+               type="button"
++              disabled={disabled || isScheduling}
+               onClick={() => {
+                 const parsed = readLocalDateTime(customValue);
+                 if (parsed) commit(parsed);
+               }}
+-              className="mt-2 w-full rounded-md bg-primary px-2 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
++              className="mt-2 w-full rounded-md bg-primary px-2 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+             >
+               {t('schedule.confirm')}
+             </button>
++            {failed && <p role="alert" className="mt-2 text-xs text-destructive">{t('schedule.saveFailed')}</p>}
+           </div>
+         </ComposerMenuSurface>,
+         document.body,
+diff --git a/src/modules/chat/composer/useScheduledMessages.ts b/src/modules/chat/composer/useScheduledMessages.ts
+index bd91ee3..c48d601 100644
+--- a/src/modules/chat/composer/useScheduledMessages.ts
++++ b/src/modules/chat/composer/useScheduledMessages.ts
+@@ -33,7 +33,7 @@ export function useScheduledMessages(
+   const refresh = useCallback(async () => {
+     // No session means nothing to fetch; the render-time reset below already
+     // cleared whatever the previous session had on screen.
+-    if (!sessionId) {
++    if (!sessionId || activeSessionRef.current !== sessionId) {
+       return;
+     }
+ 
+@@ -82,15 +82,14 @@ export function useScheduledMessages(
+   }, [refresh, sessionId, subscribe]);
+ 
+   const schedule = useCallback(async (input: {
++    sessionId: string;
+     content: string;
+     scheduledFor: Date;
+     options?: Record<string, unknown>;
+   }) => {
+-    if (!sessionId) return false;
+-
+     try {
+       const response = await api.scheduledMessages.create({
+-        sessionId,
++        sessionId: input.sessionId,
+         content: input.content,
+         scheduledFor: input.scheduledFor.toISOString(),
+         options: input.options,
+@@ -98,7 +97,7 @@ export function useScheduledMessages(
+       if (!response.ok) {
+         throw new Error(`HTTP ${response.status}`);
+       }
+-      await refresh();
++      if (input.sessionId === sessionId) void refresh();
+       return true;
+     } catch (error) {
+       console.error('Failed to schedule message:', error);
+diff --git a/src/modules/chat/hooks/useChatComposerState.ts b/src/modules/chat/hooks/useChatComposerState.ts
+index 7a4cfe6..e3dc0ac 100644
+--- a/src/modules/chat/hooks/useChatComposerState.ts
++++ b/src/modules/chat/hooks/useChatComposerState.ts
+@@ -219,6 +219,27 @@ const getNotificationSessionSummary = (
+   return normalizedFallback.length > 80 ? `${normalizedFallback.slice(0, 77)}...` : normalizedFallback;
+ };
+ 
++async function createComposerSession(
++  content: string,
++  context: SessionEstablishedContext,
++): Promise<{ id: string; context: SessionEstablishedContext }> {
++  const response = await api.providers.createSession({
++    provider: context.provider,
++    projectPath: context.project.fullPath || context.project.path || '',
++    initialMessage: content,
++    ...context.selection,
++  });
++  if (!response.ok) {
++    throw new Error(`Failed to create session (${response.status})`);
++  }
++  const { data } = await response.json();
++  if (typeof data?.sessionId !== 'string' || !data.sessionId) {
++    throw new Error('No session id returned.');
++  }
++  const name = typeof data.sessionName === 'string' ? data.sessionName.trim() : '';
++  return { id: data.sessionId, context: { ...context, summary: name || context.summary } };
++}
++
+ /**
+  * Enter that CONFIRMS an IME candidate must not also submit.
+  *
+@@ -392,21 +413,8 @@ export function useChatComposerState({
+       value: typeof next === 'function' ? next(previous.value) : next,
+     }));
+   }, [readInputRevision]);
+-  const submitDraftAction = useCallback(async (action: (text: string) => Promise<boolean>) => {
+-    const scope = draftScopeRef.current;
+-    const revision = readInputRevision();
+-    const text = inputValueRef.current;
+-    if (!text.trim() || !(await action(text.trim()))) return;
+-
+-    if (draftScopeRef.current !== scope) {
+-      if (scope && readInputRevision(scope) === revision && readDraftText(scope) === text) writeDraftText(scope, '');
+-      return;
+-    }
+-    if (readInputRevision() === revision && inputValueRef.current === text) {
+-      if (scope) writeDraftText(scope, '');
+-      setInput('');
+-    }
+-  }, [readInputRevision, setInput]);
++  // Schedule and Send share the lock so the same draft cannot start both operations.
++  const submittingScopesRef = useRef(new Set<string>());
+   const sessionKeyRef = useRef(sessionKey);
+   sessionKeyRef.current = sessionKey;
+ 
+@@ -846,6 +854,68 @@ export function useChatComposerState({
+     selectedSession,
+   ]);
+ 
++  const scheduleDraft = useCallback(async (
++    scheduledFor: Date,
++    schedule: (input: {
++      sessionId: string;
++      content: string;
++      scheduledFor: Date;
++      options: Record<string, unknown>;
++    }) => Promise<boolean>,
++  ): Promise<boolean> => {
++    const scope = draftScopeRef.current;
++    const text = inputValueRef.current;
++    const content = text.trim();
++    if (!scope || !content || !selectedProject
++      || submittingScopesRef.current.has(scope) || refuseUnresolvedRouteSession()) return false;
++
++    const revision = readInputRevision(scope);
++    const trigger = newSessionTriggerRef.current;
++    const isSameChat = () => draftScopeRef.current === scope && newSessionTriggerRef.current === trigger;
++    const options = { model: currentProviderModel, effort: currentProviderEffort, permissionMode };
++    submittingScopesRef.current.add(scope);
++    try {
++      const created = sessionKey ? null : await createComposerSession(content, {
++        provider,
++        project: selectedProject,
++        summary: getNotificationSessionSummary(null, content),
++        newSessionTrigger: trigger,
++        selection: options,
++      });
++      const targetSessionId = created?.id ?? sessionKey;
++      if (!targetSessionId) return false;
++      const scheduled = await schedule({ sessionId: targetSessionId, content, scheduledFor, options });
++
++      if (scheduled && readInputRevision(scope) === revision) {
++        if (isSameChat() && inputValueRef.current === text) {
++          writeDraftText(scope, '');
++          setInput('');
++        } else if (draftScopeRef.current !== scope && readDraftText(scope) === text) {
++          writeDraftText(scope, '');
++        }
++      }
++
++      if (created && isSameChat() && onSessionEstablished) {
++        // Keep a failed draft or any newer edits with the new session. A retry
++        // can then use that session even if the first schedule request failed.
++        const remainingDraft = inputValueRef.current;
++        if (remainingDraft) {
++          writeDraftText(created.id, remainingDraft);
++          writeDraftText(scope, '');
++          setInput('');
++        }
++        onSessionEstablished(created.id, created.context);
++      }
++      return scheduled;
++    } catch (error) {
++      console.error('Failed to schedule message:', error);
++      return false;
++    } finally {
++      submittingScopesRef.current.delete(scope);
++    }
++  }, [currentProviderEffort, currentProviderModel, onSessionEstablished, permissionMode, provider,
++    readInputRevision, refuseUnresolvedRouteSession, selectedProject, sessionKey, setInput]);
++
+   // Read at send time through a ref: the map changes on every poll, and a
+   // submit handler rebuilt that often would re-render the whole composer.
+   const processingSessionsRef = useRef(processingSessions);
+@@ -1386,40 +1456,32 @@ export function useChatComposerState({
+         }
+       }
+ 
+-      const resolvedProjectPath = selectedProject.fullPath || selectedProject.path || '';
+-      const sessionSummary = getNotificationSessionSummary(selectedSession, currentInput);
+-
+-      // The conversation always has a stable backend-allocated session id
+-      // BEFORE the first websocket send: brand-new chats allocate one here
+-      // via the session gateway. There is no client-visible session-id
+-      // handoff later — this id stays valid for the conversation's lifetime.
+-      // Built once: the new session row records the same selection the send carries.
++      // A brand-new chat gets its stable session id before the first turn.
+       const sendOptions = queuedSubmission?.options ?? buildSendOptions(messageContent);
+-      let targetSessionId = selectedSession?.id || currentSessionId || null;
++      let targetSessionId = sessionKey;
+       if (!targetSessionId) {
+-        let createdSessionName = sessionSummary;
+         try {
+-          const response = await api.providers.createSession({
++          const created = await createComposerSession(messageContent, {
+             provider,
+-            projectPath: resolvedProjectPath,
+-            initialMessage: messageContent,
+-            model: sendOptions.model,
+-            effort: sendOptions.effort,
+-            permissionMode: sendOptions.permissionMode,
++            project: selectedProject,
++            summary: getNotificationSessionSummary(selectedSession, currentInput),
++            newSessionTrigger: sendNewSessionTrigger,
++            selection: {
++              model: sendOptions.model,
++              effort: sendOptions.effort,
++              permissionMode: sendOptions.permissionMode,
++            },
+           });
+-          if (!response.ok) {
+-            throw new Error(`Failed to create session (${response.status})`);
+-          }
+-          const body = await response.json();
+-          targetSessionId = body?.data?.sessionId || null;
+-          // A blank server name would leave the session unlabeled, so the local
+-          // summary stays the fallback unless a real name comes back.
+-          const returnedSessionName = typeof body?.data?.sessionName === 'string'
+-            ? body.data.sessionName.trim()
+-            : '';
+-          if (returnedSessionName) {
+-            createdSessionName = returnedSessionName;
+-          }
++          targetSessionId = created.id;
++          if (composerCommand && submittedScope && draftScopeRef.current === submittedScope
++            && newSessionTriggerRef.current === sendNewSessionTrigger) {
++            const draft = inputValueRef.current;
++            if (draft) {
++              writeDraftText(created.id, draft);
++              writeDraftText(submittedScope, '');
++            }
++          }
++          onSessionEstablished?.(created.id, created.context);
+         } catch (error) {
+           const message = error instanceof Error ? error.message : 'Unknown error';
+           console.error('Session creation failed:', error);
+@@ -1430,27 +1492,6 @@ export function useChatComposerState({
+           });
+           return;
+         }
+-
+-        if (!targetSessionId) {
+-          addMessage({
+-            type: 'error',
+-            content: 'Failed to start a new session: no session id returned.',
+-            timestamp: new Date(),
+-          });
+-          return;
+-        }
+-
+-        onSessionEstablished?.(targetSessionId, {
+-          provider,
+-          project: selectedProject,
+-          summary: createdSessionName,
+-          newSessionTrigger: sendNewSessionTrigger,
+-          selection: {
+-            model: sendOptions.model,
+-            effort: sendOptions.effort,
+-            permissionMode: sendOptions.permissionMode,
+-          },
+-        });
+       }
+ 
+       // A new turn replaces the CLI process a session's background work runs
+@@ -1568,7 +1609,6 @@ export function useChatComposerState({
+       askSideQuestionAndClear,
+       attachedFiles,
+       buildSendOptions,
+-      currentSessionId,
+       editingAnchorId,
+       executeCommand,
+       isLoading,
+@@ -1593,13 +1633,6 @@ export function useChatComposerState({
+     ],
+   );
+ 
+-  // Chat scopes with a submit still awaiting its upload or, for a brand-new
+-  // chat, its session id. The composer does not change until that returns (the
+-  // text stays, send stays enabled), so on a slow server the user submits
+-  // again — and each extra submit of a new chat allocated its own session and
+-  // sent it the same first message.
+-  const submittingScopesRef = useRef(new Set<string>());
+-
+   const handleSubmit = useCallback(
+     async (
+       event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>,
+@@ -2008,7 +2041,7 @@ export function useChatComposerState({
+   return {
+     input,
+     setInput,
+-    submitDraftAction,
++    scheduleDraft,
+     editingAnchorId,
+     beginEditMessage,
+     cancelEditMessage,
+diff --git a/src/modules/chat/tests/chatComposerSendMenu.test.tsx b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
+index 336753f..579c2db 100644
+--- a/src/modules/chat/tests/chatComposerSendMenu.test.tsx
++++ b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
+@@ -56,7 +56,7 @@ const props = (overrides: Partial<Props>): Props => ({
+   isEditingSentMessage: false,
+   onCancelEditMessage: () => undefined,
+   scheduledMessages: [],
+-  onScheduleMessage: () => undefined,
++  onScheduleMessage: async () => true,
+   onCancelScheduledMessage: () => undefined,
+   onEditQueuedDraft: () => undefined,
+   onDeleteQueuedDraft: () => undefined,
+diff --git a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+index 617a122..3eb1406 100644
+--- a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
++++ b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict';
+ 
+-import { act, render } from '@testing-library/react';
++import { render } from '@testing-library/react';
+ import { test, vi } from 'vitest';
+ 
+ import '@/modules/i18n';
+@@ -17,13 +17,11 @@ import type { Project, ProjectSession, ServerEvent } from '@/shared/types';
+ 
+ const harness = vi.hoisted(() => ({
+   sessionId: 'session-a',
+-  schedule: vi.fn(async () => true),
+-  onSchedule: undefined as ((date: Date) => Promise<void>) | undefined,
+   // The websocket context's own function; ChatInterface must pass this one on, not a stand-in.
+   subscribe: (_listener: (event: ServerEvent) => void) => () => {},
+   useScheduledMessages: vi.fn((_sessionId: string | null, _subscribe?: unknown) => ({
+     scheduledMessages: [],
+-    schedule: harness.schedule,
++    schedule: async () => true,
+     cancel: async () => false,
+   })),
+ }));
+@@ -60,18 +58,12 @@ vi.mock('@/modules/chat/hooks/useChatSessionState', () => ({
+ }));
+ vi.mock('@/modules/chat/hooks/useChatRealtimeHandlers', () => ({ useChatRealtimeHandlers: () => {} }));
+ vi.mock('@/modules/chat/hooks/useChatComposerState', () => ({
+-  useChatComposerState: () => ({ input: 'for the routed chat', setInput: () => {}, textareaRef: { current: null },
+-    submitDraftAction: (action: (text: string) => Promise<boolean>) => action('for the routed chat'),
+-  }),
++  useChatComposerState: () => ({ input: '', textareaRef: { current: null } }),
+ }));
+ vi.mock('@/modules/chat/hooks/useSessionStore', () => ({ useSessionStore: () => ({}) }));
+ vi.mock('@/modules/chat/transcript/ChatMessagesPane', () => ({ default: () => null }));
+-vi.mock('@/modules/chat/composer/ChatComposer', () => ({
+-  default: ({ onScheduleMessage }: { onScheduleMessage: (date: Date) => Promise<void> }) => {
+-    harness.onSchedule = onScheduleMessage;
+-    return null;
+-  },
+-}));
++vi.mock('@/modules/chat/composer/ChatComposer', () => ({ default: () => null }));
++vi.mock('@/modules/chat/composer/ChatControlPanel', () => ({ default: () => null }));
+ vi.mock('@/modules/chat/modals/CommandResultModal', () => ({ default: () => null }));
+ 
+ const { default: ChatInterface } = await import('@/modules/chat/ChatInterface');
+@@ -102,17 +94,11 @@ test('ChatInterface gives useScheduledMessages the websocket subscribe, so the b
+   }
+ });
+ 
+-
+-test('scheduling during a route switch cannot use the previous chat', async () => {
+-  harness.schedule.mockClear();
++test('the scheduled list cannot show the previous chat while the route resolves', () => {
+   const { rerender } = render(<ChatInterface isActive selectedProject={project}
+     selectedSession={session} routeSessionId="session-b" ws={null} sendMessage={() => {}} />);
+   assert.equal(harness.useScheduledMessages.mock.calls.at(-1)?.[0], null);
+-  await act(async () => { await harness.onSchedule!(new Date('2030-01-01')); });
+-  assert.equal(harness.schedule.mock.calls.length, 0);
+   rerender(<ChatInterface isActive selectedProject={project}
+     selectedSession={{ ...session, id: 'session-b' }} routeSessionId="session-b" ws={null} sendMessage={() => {}} />);
+-  await act(async () => { await harness.onSchedule!(new Date('2030-01-01')); });
+-  assert.equal(harness.schedule.mock.calls.length, 1);
+   assert.equal(harness.useScheduledMessages.mock.calls.at(-1)?.[0], 'session-b');
+ });
+diff --git a/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts b/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts
+index 2f67f29..cd5ccd9 100644
+--- a/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts
++++ b/src/modules/chat/tests/composerAsyncDraftOwnership.test.ts
+@@ -104,8 +104,8 @@ for (const switchRoute of [false, true]) {
+     const scheduled = deferred<boolean>();
+     const { view } = renderComposer();
+     await act(async () => { view.result.current.setInput('schedule A'); });
+-    let scheduling!: Promise<void>;
+-    await act(async () => { scheduling = view.result.current.submitDraftAction(() => scheduled.promise); });
++    let scheduling!: Promise<boolean>;
++    await act(async () => { scheduling = view.result.current.scheduleDraft(new Date(), () => scheduled.promise); });
+     if (switchRoute) {
+       writeDraftText('B', 'new draft');
+       await act(async () => { view.rerender({ route: 'B' }); });
+@@ -115,3 +115,15 @@ for (const switchRoute of [false, true]) {
+     if (switchRoute) assert.equal(readDraftText('A'), '');
+   });
+ }
++
++test('scheduling cannot use the previous chat while the route resolves', async () => {
++  const { view } = renderComposer();
++  writeDraftText('B', 'schedule B');
++  await act(async () => { view.rerender({ route: 'B' }); });
++  const schedule = vi.fn(async () => true);
++  await act(async () => {
++    assert.equal(await view.result.current.scheduleDraft(new Date(), schedule), false);
++  });
++  assert.equal(schedule.mock.calls.length, 0);
++  assert.equal(view.result.current.input, 'schedule B');
++});
+diff --git a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+index c72233c..fc26357 100644
+--- a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
++++ b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+@@ -71,7 +71,7 @@ const props = (overrides: Partial<Props>): Props => ({
+   isEditingSentMessage: false,
+   onCancelEditMessage: () => undefined,
+   scheduledMessages: [],
+-  onScheduleMessage: () => undefined,
++  onScheduleMessage: async () => true,
+   onCancelScheduledMessage: () => undefined,
+   onEditQueuedDraft: () => undefined,
+   onDeleteQueuedDraft: () => undefined,
+diff --git a/src/modules/i18n/locales/en/chat.json b/src/modules/i18n/locales/en/chat.json
+index 657ba8d..c3326aa 100644
+--- a/src/modules/i18n/locales/en/chat.json
++++ b/src/modules/i18n/locales/en/chat.json
+@@ -418,6 +418,7 @@
+     "heading": "Send later",
+     "customLabel": "Or pick a time",
+     "confirm": "Schedule",
++    "saveFailed": "Could not schedule this message. Try again.",
+     "in": {
+       "15": "In 15 minutes",
+       "60": "In an hour",

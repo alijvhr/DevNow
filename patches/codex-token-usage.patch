@@ -1,0 +1,26 @@
+diff --git a/server/modules/providers/services/provider-token-usage.service.ts b/server/modules/providers/services/provider-token-usage.service.ts
+index 5d7e103..09b5140 100644
+--- a/server/modules/providers/services/provider-token-usage.service.ts
++++ b/server/modules/providers/services/provider-token-usage.service.ts
+@@ -201,14 +201,18 @@ function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
+       let inputTokens = 0;
+       let outputTokens = 0;
+       let totalTokens = 0;
++      let cacheReadTokens = 0;
+       if (tokenInfo.total_token_usage) {
+-        inputTokens = readUsageNumber(tokenInfo.total_token_usage.input_tokens);
++        // Every model call re-reads the cached context and Codex counts it as input again,
++        // so usage leaves cache reads out, as Anthropic's input_tokens does for Claude.
++        cacheReadTokens = readUsageNumber(tokenInfo.total_token_usage.cached_input_tokens);
++        inputTokens = Math.max(0, readUsageNumber(tokenInfo.total_token_usage.input_tokens) - cacheReadTokens);
+         outputTokens = readUsageNumber(tokenInfo.total_token_usage.output_tokens);
+-        totalTokens = readUsageNumber(tokenInfo.total_token_usage.total_tokens)
+-          || inputTokens + outputTokens;
++        totalTokens = inputTokens + outputTokens;
+       }
+       return {
+         used: totalTokens,
++        ...(cacheReadTokens ? { cacheReadTokens } : {}),
+         total: readUsageNumber(tokenInfo.model_context_window) || 200_000,
+         inputTokens,
+         outputTokens,
