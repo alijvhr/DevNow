@@ -24,9 +24,8 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
   // Chats run the bundled `@openai/codex` CLI (or the user's own Codex when it
   // is newer), which takes model metadata from its own bundled catalog
   // (`codex debug models --bundled`), from a slug-prefix match against that
-  // catalog, or (signed in to ChatGPT) from OpenAI's remote catalog; anything
-  // else runs on fallback metadata. So every entry must be one of the bundled
-  // catalog's exact slugs, which codex-models.test.ts checks.
+  // catalog, or from OpenAI's refreshed catalog. Keep this last-resort list
+  // limited to exact slugs that have shipped in Codex's bundled catalog.
   OPTIONS: [
     {
       value: 'gpt-6-astra',
@@ -214,26 +213,36 @@ export class CodexProviderModels implements IProviderModels {
   }
 
   private async discoverModels(): Promise<ProviderModelsDefinition> {
-    try {
-      const cli = resolveCodexCli();
-      if (!cli) return CODEX_PREDEFINED_MODELS;
-      const [{ stdout }, configuredModel] = await Promise.all([
-        execFileAsync(cli.command, [...cli.commandArgs, 'debug', 'models', '--bundled'], {
-          env: createCodexProcessEnv(cli),
+    const cli = resolveCodexCli();
+    if (!cli) return CODEX_PREDEFINED_MODELS;
+
+    const [options, configuredModel] = await Promise.all([
+      this.readNativeOptions(cli),
+      readConfiguredModel(),
+    ]);
+    if (!options.length) return CODEX_PREDEFINED_MODELS;
+    const defaultModel = options.find(({ value }) => value === configuredModel)
+      ?? options.find(({ value }) => value === CODEX_PREDEFINED_MODELS.DEFAULT)
+      ?? options[0];
+    return { OPTIONS: options, DEFAULT: defaultModel.value };
+  }
+
+  private async readNativeOptions(cli: NonNullable<ReturnType<typeof resolveCodexCli>>): Promise<ProviderModelOption[]> {
+    const env = createCodexProcessEnv(cli);
+    for (const catalogArgs of [[], ['--bundled']]) {
+      try {
+        const { stdout } = await execFileAsync(cli.command, [...cli.commandArgs, 'debug', 'models', ...catalogArgs], {
+          env,
           timeout: 3000,
           maxBuffer: 8 * 1024 * 1024,
-        }),
-        readConfiguredModel(),
-      ]);
-      const options = parseNativeModels(stdout);
-      if (!options.length) return CODEX_PREDEFINED_MODELS;
-      const defaultModel = options.find(({ value }) => value === configuredModel)
-        ?? options.find(({ value }) => value === CODEX_PREDEFINED_MODELS.DEFAULT)
-        ?? options[0];
-      return { OPTIONS: options, DEFAULT: defaultModel.value };
-    } catch {
-      return CODEX_PREDEFINED_MODELS;
+        });
+        const options = parseNativeModels(stdout);
+        if (options.length) return options;
+      } catch {
+        // An unavailable refresh or an older CLI can still use a local catalog.
+      }
     }
+    return [];
   }
 
   async getCurrentActiveModel(): Promise<ProviderCurrentActiveModel> {
