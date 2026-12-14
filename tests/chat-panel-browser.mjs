@@ -98,6 +98,7 @@ try {
     const page = await browser.newPage({ serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light' });
     await page.clock.setFixedTime(new Date('2026-12-01T16:10:00Z'));
     await page.addInitScript((value) => localStorage.setItem('auth-token', value), token);
+    await page.addInitScript(() => localStorage.setItem('quickSettingsPanel', JSON.stringify({ pinned: true, tab: 'settings' })));
     await page.addInitScript(() => localStorage.setItem('CLOUDCLI_GITHUB_STARS', JSON.stringify({ count: 9000, timestamp: Date.now() })));
     await page.route(origin + '/health', (route) => route.fulfill({
         json: { status: 'ok', version: '0.0.0', installMode: 'npm' },
@@ -357,7 +358,11 @@ try {
     assert.equal(await page.getByLabel(restartWarning, { exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 
-    await page.getByRole('button', { name: 'Open settings panel', exact: true }).click();
+    const quickSettingsHandle = page.getByRole('button', { name: /^(Open|Close) settings panel$/i });
+    assert.equal(await quickSettingsHandle.count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Quick Settings', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
     const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
     assert.equal(await theme.inputValue(), 'system');
     await theme.selectOption('dark');
@@ -369,26 +374,8 @@ try {
     await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
     await page.emulateMedia({ colorScheme: 'light' });
     await page.waitForFunction(() => !document.documentElement.classList.contains('dark'));
-    const preferencesKey = `project-model:${registered.project.projectId}:codex`;
-    const modelSettings = await fetch(origin + '/api/providers/codex/models', {
-        headers: { Authorization: `Bearer ${token}` },
-    }).then((response) => response.json());
-    const model = modelSettings.data.models.OPTIONS.find((item) => item.effort?.values?.length);
-    const projectModel = page.getByRole('combobox', { name: 'Model for codex', exact: true });
-    assert.equal(await projectModel.inputValue(), '');
-    await projectModel.selectOption(model.value);
-    const effort = model.effort.values.find(({ value }) => value !== 'default').value;
-    const waitForPreference = (value) => page.waitForResponse((response) =>
-        response.url().endsWith('/api/user/preferences') && response.request().method() === 'PATCH'
-        && JSON.stringify(response.request().postDataJSON()[preferencesKey]) === JSON.stringify(value));
-    const saved = waitForPreference({ model: model.value, effort });
-    await page.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption(effort);
-    assert.deepEqual((await (await saved).json()).preferences[preferencesKey], { model: model.value, effort });
-    const cleared = waitForPreference(null);
-    await projectModel.selectOption('');
-    assert.equal((await (await cleared).json()).preferences[preferencesKey], null);
     await page.keyboard.press('Escape');
-    console.log('DevNow branding, repository stars, usage weekday, themes, and project model settings verified in Chromium.');
+    console.log('DevNow branding, repository stars, usage weekday, theme switching, and Quick Settings removal verified in Chromium.');
 
     const idleTasks = page.getByRole('button', { name: 'Agent tasks (0)', exact: true });
     assert.equal(await idleTasks.getByRole('img', { name: 'Active tasks' }).count(), 0);
@@ -509,6 +496,7 @@ try {
 
     const desktopViewport = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await quickSettingsHandle.count(), 0);
     await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
     await waitForPromptAtTop('Research the migration.');
     await jumpToLatest.click();

@@ -610,81 +610,6 @@ index d9fe729..2386029 100644
 +  await waitFor(() => assert.ok(screen.getByText('archived')));
 +  assert.deepEqual(requests, ['.', `${ROOT}/decisions`]);
  });
-diff --git a/src/modules/quick-settings-panel/ProjectModelDefaults.tsx b/src/modules/quick-settings-panel/ProjectModelDefaults.tsx
-new file mode 100644
-index 0000000..a3b4695
---- /dev/null
-+++ b/src/modules/quick-settings-panel/ProjectModelDefaults.tsx
-@@ -0,0 +1,69 @@
-+/** Lets the user set or clear model and effort defaults for the selected project and provider. */
-+import { useEffect, useState } from 'react';
-+
-+import { api } from '@/shared/api';
-+import { DEFAULT_EFFORT_VALUE } from '@/shared/constants';
-+import { useProjectModelDefault, writeProjectModelDefault } from '@/shared/hooks/useProjectModelDefault';
-+import type { LLMProvider, ProviderModelOption, ProviderModelsDefinition } from '@/shared/types';
-+import QuickSettingsSection from '@/modules/quick-settings-panel/QuickSettingsSection';
-+
-+type ProjectModelDefaultsProps = { projectId: string; provider: LLMProvider };
-+const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
-+
-+export default function ProjectModelDefaults({ projectId, provider }: ProjectModelDefaultsProps) {
-+  const configured = useProjectModelDefault(projectId, provider);
-+  const [models, setModels] = useState<ProviderModelOption[] | null>(null);
-+  const [error, setError] = useState(false);
-+
-+  useEffect(() => {
-+    let active = true;
-+    const load = async () => {
-+      try {
-+        const response = await api.providers.models(provider);
-+        const body = await response.json() as { success?: boolean; data?: { models?: ProviderModelsDefinition } };
-+        if (!response.ok || !body.success || !body.data?.models) throw new Error('Missing model catalog');
-+        if (active) setModels(body.data.models.OPTIONS);
-+      } catch {
-+        if (active) setError(true);
-+      }
-+    };
-+    void load();
-+    return () => { active = false; };
-+  }, [provider]);
-+
-+  const model = models?.find((option) => option.value === configured?.model);
-+  const efforts = model?.effort?.values ?? [];
-+
-+  return (
-+    <QuickSettingsSection title="Project model defaults">
-+      <label className="grid gap-1 text-sm">
-+        Model for {provider}
-+        <select
-+          className={selectClass}
-+          value={model?.value ?? ''}
-+          disabled={!models}
-+          onChange={({ target }) => writeProjectModelDefault(projectId, provider, target.value
-+            ? { model: target.value, effort: DEFAULT_EFFORT_VALUE }
-+            : null)}
-+        >
-+          <option value="">Use global setting</option>
-+          {models?.map(({ value, label }) => <option key={value} value={value}>{label || value}</option>)}
-+        </select>
-+      </label>
-+      {efforts.length > 0 && model && (
-+        <label className="grid gap-1 text-sm">
-+          Reasoning effort
-+          <select
-+            className={selectClass}
-+            value={efforts.some(({ value }) => value === configured?.effort) ? configured?.effort : DEFAULT_EFFORT_VALUE}
-+            onChange={({ target }) => writeProjectModelDefault(projectId, provider, { model: model.value, effort: target.value })}
-+          >
-+            <option value={DEFAULT_EFFORT_VALUE}>Model default</option>
-+            {efforts.map(({ value }) => <option key={value} value={value}>{value}</option>)}
-+          </select>
-+        </label>
-+      )}
-+      {error && <p role="status" className="text-sm text-destructive">Could not load the model catalog.</p>}
-+    </QuickSettingsSection>
-+  );
-+}
 diff --git a/src/shared/api.ts b/src/shared/api.ts
 index 6f84618..a78690a 100644
 --- a/src/shared/api.ts
@@ -706,7 +631,7 @@ index 0000000..e14757f
 --- /dev/null
 +++ b/src/shared/hooks/useProjectModelDefault.ts
 @@ -0,0 +1,22 @@
-+/** Shares account-backed project model preferences between Quick Settings and the composer. */
++/** Reads account-backed project model preferences for the composer. */
 +import { useSyncExternalStore } from 'react';
 +
 +import type { LLMProvider } from '@/shared/types';
