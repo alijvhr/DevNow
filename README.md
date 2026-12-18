@@ -62,7 +62,7 @@ Subscription usage loads automatically while the chat is visible and refreshes o
 
 **Agent tasks** counts running subagents and confirmed background jobs for the current chat, including Codex agents shown above the transcript after their parent turn ends. The popup shows short titles and elapsed time when the task has a recorded start. Open **History** for past tasks and **Load older tasks** for earlier entries. Select a subagent to view its transcript. Ordinary tool calls appear in the chat transcript.
 
-Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason.
+Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason. To talk to Claude while its background work runs, choose **Steer** in the send menu: the message starts a turn on the same process and the work keeps running.
 
 Choose a Ponytail action while the chat is idle, even if you have already typed a draft in a new chat. The action sends a separate turn and keeps the draft and attachments in the composer. The terminal supplies the native inline band and its host metrics.
 

@@ -149,6 +149,7 @@ try {
     path.join(root, 'patches', 'attachment-size.patch'),
     path.join(root, 'patches', 'scheduled-message-edit.patch'),
     path.join(root, 'patches', 'codex-token-usage.patch'),
+    path.join(root, 'patches', 'background-steer.patch'),
   ], { cwd: sourceDir, stdio: 'inherit' });
   execFileSync('git', ['apply', path.join(root, 'patches', 'provider-plugins.patch')], { cwd: sourceDir, stdio: 'inherit' });
   await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>

@@ -1,0 +1,70 @@
+diff --git a/src/modules/chat/composer/ComposerSendMenu.tsx b/src/modules/chat/composer/ComposerSendMenu.tsx
+index adb191d..715ebef 100644
+--- a/src/modules/chat/composer/ComposerSendMenu.tsx
++++ b/src/modules/chat/composer/ComposerSendMenu.tsx
+@@ -121,16 +121,19 @@ export default function ComposerSendMenu({ state, hasInput, hasText = hasInput,
+             trailing={queueShortcut ? <ShortcutHint>{queueShortcut}</ShortcutHint> : undefined}
+             onSelect={() => select('queue')}
+           />
+-          {state === 'responding' && supportsSteering && (
++          {supportsSteering && (
+             // Right under Queue: both send the message to this session, and
+             // differ only in when it is read. The first row stays Queue, so a
+-            // tap that lands early still does the safe thing.
++            // tap that lands early still does the safe thing. During background
++            // work the held process takes it as its next turn, work kept running.
+             <ComposerMenuItem
+               disabled={!hasInput}
+               isSelected={false}
+               role="menuitem"
+               label={t('sendMenu.steer.label', { defaultValue: 'Steer' })}
+-              description={t('sendMenu.steer.description', { defaultValue: 'Send into this turn; read at the next tool call' })}
++              description={state === 'background'
++                ? t('sendMenu.steer.backgroundDescription', { defaultValue: 'Send now; background work keeps running' })
++                : t('sendMenu.steer.description', { defaultValue: 'Send into this turn; read at the next tool call' })}
+               onSelect={() => select('steer')}
+             />
+           )}
+diff --git a/src/modules/chat/hooks/useChatComposerState.ts b/src/modules/chat/hooks/useChatComposerState.ts
+index 2601a25..5e19662 100644
+--- a/src/modules/chat/hooks/useChatComposerState.ts
++++ b/src/modules/chat/hooks/useChatComposerState.ts
+@@ -1347,7 +1347,10 @@ export function useChatComposerState({
+       // A turn is already in flight: stash this message instead of sending it.
+       // Upload attached files now so the queued record contains durable image
+       // descriptors that can be sent even if another session is open later.
+-      if (isLoading) {
++      // A steer during background work goes to the process that holds it.
++      const steersIntoBackground = submitOptions?.steerIntoTurn === true
++        && Boolean(sessionKey && processingSessionsRef.current?.get(sessionKey)?.background);
++      if (isLoading || steersIntoBackground) {
+         // A run can restart in the tiny gap between scheduling and flushing a
+         // queued submission. Put the same durable draft back without uploading
+         // its files again.
+diff --git a/src/modules/chat/tests/composerSendOverBackgroundWork.test.ts b/src/modules/chat/tests/composerSendOverBackgroundWork.test.ts
+index cdc7530..aa4c7f3 100644
+--- a/src/modules/chat/tests/composerSendOverBackgroundWork.test.ts
++++ b/src/modules/chat/tests/composerSendOverBackgroundWork.test.ts
+@@ -69,6 +69,7 @@ const render = (processingSessions: SessionActivityMap) => {
+       processingSessions,
+       canAbortSession: false,
+       tokenBudget: null,
++      supportsSteering: true,
+       sendMessage: (message) => { sent.push(message as { type: string }); },
+       scrollToBottom: () => undefined,
+       addMessage: () => undefined,
+@@ -216,3 +217,14 @@ test('a session with nothing in the background sends without asking', async () =
+   assert.equal(view.result.current.backgroundSendPrompt, null);
+   assert.equal(sends().length, 1);
+ });
++
++test('steer sends into the process holding the background work, without asking', async () => {
++  const { view } = render(backgroundOnly);
++  const sent = () => (view.result.current as unknown as { pendingSteers: Array<{ content: string }> }).pendingSteers;
++  await act(async () => { view.result.current.setInput('next request'); });
++  await act(async () => { await view.result.current.handleSendMenuChoice('steer'); });
++
++  assert.equal(view.result.current.backgroundSendPrompt, null, 'no prompt: steering stops nothing');
++  assert.deepEqual(sent().map((steer) => steer.content), ['next request']);
++  assert.equal(view.result.current.input, '');
++});

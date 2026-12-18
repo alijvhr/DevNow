@@ -209,3 +209,26 @@ test('Claude releases the background hold when the last task reports killed', as
   await done;
   assert.equal(messages.some(({ kind }) => kind === 'error'), false);
 });
+
+test('Claude runs a message steered into a held process as a turn on that process', async () => {
+  const { done, messages } = runScript(async function* () {
+    yield init;
+    yield {
+      type: 'assistant', session_id: nativeSessionId,
+      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tool_wakeup', name: 'ScheduleWakeup', input: { delaySeconds: 1500 } }] },
+    };
+    yield result;
+    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [] }]);
+    assert.equal(await claudeRuntime.steer(appSessionId, 'Next request', { messageId: 'steer-1' }), true);
+    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [], followUp: true }]);
+    yield { type: 'user', isReplay: true, uuid: 'steer-1', session_id: nativeSessionId, message: { role: 'user', content: 'Next request' } };
+    yield { type: 'assistant', session_id: nativeSessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'Steered reply' }] } };
+    yield result;
+    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
+    assert.equal(await claudeRuntime.steer(appSessionId, 'Too late', { messageId: 'steer-2' }), false);
+  });
+  await done;
+  assert.equal(messages.find(({ content }) => content === 'Steered reply')?.kind, 'text');
+  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
+  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0, 0]);
+});
