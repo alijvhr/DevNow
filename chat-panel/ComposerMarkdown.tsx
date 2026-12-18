@@ -192,10 +192,12 @@ export default function ComposerMarkdown(props: Props) {
     target.selectionStart = view.state.selection.main.from;
     target.selectionEnd = view.state.selection.main.to;
   }, []);
+  // Read the renderer through the ref: its identity changes on every keystroke, and
+  // a new extension would make CodeMirror reconfigure and remount its styles each time.
   const mentions = useMemo(() => EditorView.decorations.compute(['doc'], (state) => {
     const ranges: ReturnType<ReturnType<typeof Decoration.mark>['range']>[] = [];
     let offset = 0;
-    for (const child of Children.toArray(props.renderInputWithMentions(state.doc.toString()))) {
+    for (const child of Children.toArray(latest.current.renderInputWithMentions(state.doc.toString()))) {
       if (typeof child === 'string') { offset += child.length; continue; }
       if (!isValidElement<{ children?: ReactNode; className?: string }>(child)) continue;
       const text = typeof child.props.children === 'string' ? child.props.children : '';
@@ -205,7 +207,7 @@ export default function ComposerMarkdown(props: Props) {
       offset += text.length;
     }
     return Decoration.set(ranges);
-  }), [props.renderInputWithMentions]);
+  }), []);
   const extensions = useMemo(() => [
     composerLanguage, markdownStyle, markdownFormatting, mentions, EditorView.lineWrapping,
     EditorView.contentAttributes.of({ dir: 'auto', role: 'textbox', 'aria-multiline': 'true', 'aria-label': props.placeholder }),
