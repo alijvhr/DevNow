@@ -1,0 +1,152 @@
+diff --git a/src/shared/tests/pageTitle.test.ts b/src/shared/tests/pageTitle.test.ts
+--- a/src/shared/tests/pageTitle.test.ts
++++ b/src/shared/tests/pageTitle.test.ts
+@@ -45,9 +45,9 @@
+ });
+ 
+ test('falls back to the project title when no session is selected', () => {
+-  assert.equal(getPageTitle(project, null), 'My Project - CloudCLI UI');
++  assert.equal(getPageTitle(project, null), 'My Project - DevNow');
+ });
+ 
+ test('falls back to the app title when no project or session is selected', () => {
+-  assert.equal(getPageTitle(null, null), 'CloudCLI UI');
++  assert.equal(getPageTitle(null, null), 'DevNow');
+ });
+diff --git a/src/modules/settings/tests/providerCliVersion.test.tsx b/src/modules/settings/tests/providerCliVersion.test.tsx
+--- a/src/modules/settings/tests/providerCliVersion.test.tsx
++++ b/src/modules/settings/tests/providerCliVersion.test.tsx
+@@ -155,7 +155,7 @@
+   });
+ 
+   // Claude on Windows with no CLI to resolve: chats then run the SDK's bundled binary.
+-  it('offers no update for a CLI that ships with CloudCLI, and hides itself when the CLI is missing', async () => {
++  it('offers no update for a CLI that ships with DevNow, and hides itself when the CLI is missing', async () => {
+     responses.status = [claudeStatus({
+       installedVersion: '0.156.1',
+       latestVersion: null,
+@@ -164,7 +164,7 @@
+       updateUnavailableReason: 'bundled',
+     })];
+     const { unmount } = renderRow('0.156.1');
+-    expect(await screen.findByText('Ships with CloudCLI and is updated together with it.')).toBeTruthy();
++    expect(await screen.findByText('Ships with DevNow and is updated together with it.')).toBeTruthy();
+     expect(screen.queryByRole('button')).toBeNull();
+     unmount();
+ 
+diff --git a/src/modules/chat/tests/attachmentRejections.test.tsx b/src/modules/chat/tests/attachmentRejections.test.tsx
+--- a/src/modules/chat/tests/attachmentRejections.test.tsx
++++ b/src/modules/chat/tests/attachmentRejections.test.tsx
+@@ -11,7 +11,7 @@
+ import type { PermissionMode, Project } from '@/shared/types';
+ 
+ /**
+- * Attaching several files at once used to drop any file over the 10 MB limit
++ * Attaching several files at once used to drop any file over the 100 MB limit
+  * without a word: react-dropzone set it aside before `onDrop`, and the only
+  * error state was keyed to chips the refused file never got. Picking more than
+  * the count limit in one go refused the whole pick, also silently. Every
+@@ -87,7 +87,7 @@
+   await pick([
+     fileOfSize('notes.docx', 40 * 1024, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+     fileOfSize('medium.pdf', 5.5 * MB),
+-    fileOfSize('large.pdf', 12 * MB),
++    fileOfSize('large.pdf', 120 * MB),
+   ]);
+ 
+   await waitFor(() => assert.equal(latest.attachedFiles.length, 2));
+@@ -117,14 +117,14 @@
+ 
+ test('a clean pick clears the previous notice, and dismissing clears it too', async () => {
+   render(<ComposerHarness />);
+-  await pick([fileOfSize('large.pdf', 12 * MB)]);
++  await pick([fileOfSize('large.pdf', 120 * MB)]);
+   await waitFor(() => assert.equal(latest.attachmentRejections.length, 1));
+ 
+   await pick([fileOfSize('small.pdf', MB)]);
+   await waitFor(() => assert.equal(latest.attachedFiles.length, 1));
+   assert.deepEqual(latest.attachmentRejections, []);
+ 
+-  await pick([fileOfSize('large.pdf', 12 * MB)]);
++  await pick([fileOfSize('large.pdf', 120 * MB)]);
+   await waitFor(() => assert.equal(latest.attachmentRejections.length, 1));
+   act(() => latest.dismissAttachmentRejections());
+   assert.deepEqual(latest.attachmentRejections, []);
+@@ -132,7 +132,7 @@
+ 
+ test('an oversized pasted image is reported rather than ignored', async () => {
+   render(<ComposerHarness />);
+-  const image = fileOfSize('screenshot.png', 11 * MB, 'image/png');
++  const image = fileOfSize('screenshot.png', 110 * MB, 'image/png');
+   act(() => {
+     latest.handlePaste({
+       clipboardData: {
+@@ -160,7 +160,7 @@
+ 
+   const notice = screen.getByRole('alert');
+   assert.match(notice.textContent ?? '', /Couldn't attach 2 files/);
+-  assert.match(notice.textContent ?? '', /large\.pdf\s*is larger than 10 MB/);
++  assert.match(notice.textContent ?? '', /large\.pdf\s*is larger than 100 MB/);
+   assert.match(notice.textContent ?? '', /note11\.txt\s*is over the 10-file limit/);
+ 
+   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+diff --git a/src/modules/chat/tests/composerSendMenuSteer.test.tsx b/src/modules/chat/tests/composerSendMenuSteer.test.tsx
+--- a/src/modules/chat/tests/composerSendMenuSteer.test.tsx
++++ b/src/modules/chat/tests/composerSendMenuSteer.test.tsx
+@@ -66,10 +66,10 @@
+   assert.deepEqual(labels(open()), ['Queue', 'Side question', 'Stop']);
+ });
+ 
+-test('background-only work has no turn to steer, so the row is left out', () => {
++test('background-only work can be steered into the held process', () => {
+   renderMenu('background');
+ 
+-  assert.deepEqual(labels(open()), ['Queue', 'Side question', 'Send anyway']);
++  assert.deepEqual(labels(open()), ['Queue', 'Steer', 'Side question', 'Send anyway']);
+ });
+ 
+ test('without input, Steer is disabled like Queue', () => {
+diff --git a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+--- a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
++++ b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
+@@ -120,7 +120,7 @@
+ test('no question pending: the token usage sits in the input box, once', () => {
+   render(<UiPreferencesProvider><ChatComposer {...props({})} /></UiPreferencesProvider>);
+ 
+-  assert.ok(screen.queryByPlaceholderText('Message') !== null, 'the input is there');
++  assert.ok(screen.queryByRole('textbox', { name: 'Message' }) !== null, 'the input is there');
+   assert.equal(tokenUsageButtons().length, 1);
+ });
+ 
+@@ -132,7 +132,7 @@
+   );
+ 
+   assert.ok(screen.queryByText('Which way should we go?') !== null, 'the question panel is shown');
+-  assert.equal(screen.queryByPlaceholderText('Message'), null, 'the input is replaced by the question');
++  assert.equal(screen.queryByRole('textbox', { name: 'Message' }), null, 'the input is replaced by the question');
+   const buttons = tokenUsageButtons();
+   assert.equal(buttons.length, 1, 'token usage is still on screen, once');
+   assert.ok(buttons[0].textContent?.includes('42K'), 'it shows the used tokens');
+diff --git a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+--- a/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
++++ b/src/modules/chat/tests/chatInterfaceScheduledMessagesSubscribe.test.tsx
+@@ -61,7 +61,7 @@
+ vi.mock('@/modules/chat/hooks/useChatComposerState', () => ({
+   useChatComposerState: () => ({ input: '', textareaRef: { current: null } }),
+ }));
+-vi.mock('@/modules/chat/hooks/useSessionStore', () => ({ useSessionStore: () => ({}) }));
++vi.mock('@/modules/chat/hooks/useSessionStore', () => ({ useSessionStore: () => ({ getSessionSlot: () => undefined }) }));
+ vi.mock('@/modules/chat/transcript/ChatMessagesPane', () => ({ default: () => null }));
+ vi.mock('@/modules/chat/composer/ChatComposer', () => ({ default: () => null }));
+ vi.mock('@/modules/chat/composer/ChatControlPanel', () => ({ default: () => null }));
+diff --git a/vitest.config.ts b/vitest.config.ts
+--- a/vitest.config.ts
++++ b/vitest.config.ts
+@@ -25,5 +25,7 @@
+     setupFiles: ['./vitest.setup.ts'],
+     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+     restoreMocks: true,
++    // Node 25+ defines its own localStorage global, which hides jsdom's.
++    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
+   },
+ });

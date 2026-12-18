@@ -78,11 +78,12 @@ Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667
 
 ```bash
 "$DEVNOW_DIR/build-chat-frontend.sh" "$PWD"
+npx vitest run
 node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
 ```
 
-The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
+`npx vitest run` runs the upstream client tests, which `chat-panel/upstream-tests.patch` updates for DevNow’s behavior. The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
 
 ## Project files
 
