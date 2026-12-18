@@ -119,6 +119,8 @@ try {
       const secondOutput = await shellProbe(cwd, token, secondShell, [reconnect, 'SECOND_SHELL']);
       assert.match(secondOutput, label === 'patched' ? /SECOND_SHELL/ : /Reconnected/);
       if (label === 'patched') {
+        const nodeEnv = await shellProbe(cwd, token, 'printf "NODE_ENV=[%s]\\n" "$NODE_ENV"; sleep 1', ['NODE_ENV=[']);
+        assert.match(nodeEnv, /NODE_ENV=\[\]/, 'Terminals inherited the server NODE_ENV');
         const ponytail = origin + '/api/plugins/ponytail-controls/rpc';
         assert.equal((await fetch(ponytail + '/settings')).status, 401);
         const auth = { Authorization: `Bearer ${token}` };

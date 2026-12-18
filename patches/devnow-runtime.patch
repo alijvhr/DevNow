@@ -258,7 +258,7 @@
        // so it has no barrel contract to import through.
 --- a/server/index.ts
 +++ b/server/index.ts
-@@ -75,11 +75,7 @@
+@@ -75,14 +75,13 @@
          return null;
      }
  })();
@@ -269,9 +269,15 @@
 -});
 +const systemRoutes = createSystemModule();
  console.log('SERVER_PORT from env:', process.env.SERVER_PORT);
- 
+
  const app = express();
-@@ -387,12 +383,12 @@
++// Express has read the server's NODE_ENV by now. Agents and terminals started later
++// must not inherit it: production mode breaks project tests and skips dev installs.
++delete process.env.NODE_ENV;
+ const server = http.createServer(app);
+ const queryClaude = providerRuntimeService.getRunner('claude');
+ const queryCursor = providerRuntimeService.getRunner('cursor');
+@@ -387,12 +386,12 @@
  
              console.log('');
              console.log(terminalTextStyles.dim('═'.repeat(63)));

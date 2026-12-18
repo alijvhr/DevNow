@@ -50,6 +50,8 @@ The Shell attachment is keyed by authenticated user, with input accepted only fr
 
 The service unit is `/etc/systemd/system/devnow.service`, with no drop-ins. It replaced `cloudcli.service` and its six overrides on 2026-12-08. The optional `CLAUDE_TOOL_APPROVAL_TIMEOUT_MS` accepts zero or a positive number of milliseconds. The Ponytail control uses the standard Linux preference paths of this installation. The graphical settings do not supersede a Ponytail environment override.
 
+The unit sets `NODE_ENV=production` for the server. Agents and terminals used to inherit it, so tests run in DevNow sessions loaded React's production build and Vite treated Node built-ins as browser modules. In the upstream client suite, every vitest file failed on `assert.equal is not a function` or an undefined `localStorage`. `patches/devnow-runtime.patch` removes `NODE_ENV` from the server's environment once Express has read it. Plugins still default to `production`. `tests/smoke.mjs` checks that a terminal started by a production server sees an empty `NODE_ENV`.
+
 Chat attachments are capped at 100 MB per file and 10 files per send. `chat-panel/attachment-size.patch` sets the composer limit, and `patches/attachment-size.patch` sets the `/api/assets/files` server limit. All files of one send travel in one request, so the nginx site for this instance (`/etc/nginx/sites-enabled/devnow.conf`) allows `client_max_body_size 1024m`.
 
 ## Development checkout and live installation
