@@ -1,0 +1,65 @@
+diff --git a/src/modules/chat/hooks/useChatSessionState.ts b/src/modules/chat/hooks/useChatSessionState.ts
+--- a/src/modules/chat/hooks/useChatSessionState.ts
++++ b/src/modules/chat/hooks/useChatSessionState.ts
+@@ -17,6 +17,7 @@
+ import { getIntrinsicMessageKey } from '@/modules/chat/utils/messageKeys';
+ 
+ const INITIAL_VISIBLE_MESSAGES = 100;
++const CODEX_SUBAGENT_REFRESH_MS = 4_000;
+ 
+ /** Messages kept below a search hit so it lands mid-viewport rather than at the edge. */
+ const SEARCH_TARGET_CONTEXT_MESSAGES = 20;
+@@ -363,12 +364,22 @@
+   isActiveRef.current = isActive;
+   activeSessionIdRef.current = activeSessionId;
+ 
++  const storeMessages = activeSessionId ? sessionStore.getMessages(activeSessionId) : NO_MESSAGES;
++  const runningCodexSubagentIndex = storeMessages.findIndex((message) =>
++    message.provider === 'codex' && message.kind === 'tool_use' && message.subagent?.status === 'running',
++  );
++  const hasRunningCodexSubagent = runningCodexSubagentIndex !== -1;
++
+   const latestRefreshExecutorRef = useRef<(sessionId: string) => Promise<boolean | void>>(
+     async () => true,
+   );
+   latestRefreshExecutorRef.current = async (sessionId: string) => {
++    // Completion rewrites the launch row, which may be older than the latest page.
++    const limit = hasRunningCodexSubagent
++      ? Math.max(SESSION_MESSAGES_PAGE_SIZE, storeMessages.length - runningCodexSubagentIndex + 1)
++      : SESSION_MESSAGES_PAGE_SIZE;
+     const result = await sessionStore.refreshLatestFromServer(sessionId, {
+-      limit: SESSION_MESSAGES_PAGE_SIZE,
++      limit,
+       canRequest: () => (
+         isActiveRef.current
+         && activeSessionIdRef.current === sessionId
+@@ -398,6 +409,21 @@
+     refreshCoordinatorRef.current?.request(sessionId, allowNetwork) ?? Promise.resolve()
+   ), []);
+ 
++  useEffect(() => {
++    if (!isActive || !activeSessionId || !hasRunningCodexSubagent) return;
++    let stopped = false;
++    // Codex folds subagent completion into history without a live task notification.
++    const refresh = async () => {
++      await requestLatestMessages(activeSessionId);
++      if (!stopped) timer = window.setTimeout(refresh, CODEX_SUBAGENT_REFRESH_MS);
++    };
++    let timer = window.setTimeout(refresh, CODEX_SUBAGENT_REFRESH_MS);
++    return () => {
++      stopped = true;
++      window.clearTimeout(timer);
++    };
++  }, [activeSessionId, hasRunningCodexSubagent, isActive, requestLatestMessages]);
++
+   /* ---------------------------------------------------------------- */
+   /*  Derive chatMessages from the store                              */
+   /* ---------------------------------------------------------------- */
+@@ -437,7 +463,6 @@
+     setPendingUserMessage(null);
+   }, [activeSessionId, pendingUserMessage, sessionStore]);
+ 
+-  const storeMessages = activeSessionId ? sessionStore.getMessages(activeSessionId) : NO_MESSAGES;
+   const sideQuestions = useSideQuestions(activeSessionId);
+ 
+   const chatMessages = useMemo(() => {

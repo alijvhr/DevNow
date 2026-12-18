@@ -24,7 +24,7 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 - **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
 - Answer Codex questions above the composer using the offered choices or a typed reply. Unanswered asynchronous questions stay available when Codex finishes its turn or you reload the chat. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK.
 - For Codex, the composer's token count is input plus output, excluding cache reads. Codex counts the cached context as input again on every tool call, so with cache reads included a long task reaches tens of millions of tokens. The detailed report lists cache reads separately.
-- The chat header shows the provider session ID next to the project name. Click it to copy it, and use it to reference the session from another chat.
+- Click the session ID beside the project name to copy it. Codex shows the DevNow session ID while it waits for the Codex thread ID. Once the thread ID appears, use it to reference the Codex transcript from another chat.
 
 ## Build and rollback
 
