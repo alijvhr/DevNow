@@ -66,6 +66,10 @@ Claude can post a follow-up after the initial response when background work fini
 
 Choose a Ponytail action while the chat is idle, even if you have already typed a draft in a new chat. The action sends a separate turn and keeps the draft and attachments in the composer. The terminal supplies the native inline band and its host metrics.
 
+On desktop, Enter sends by default, and Shift+Enter adds a line or continues a list. Tab inserts a tab character. For inline code, type a backtick to insert a pair or wrap the selected text. To start a fenced code block, type three backticks and an optional language such as `js`, then press Shift+Enter. Press Down Arrow at the end of the block to move below it and add a closing fence if needed. Click a fence line to edit its Markdown source.
+
+Use Ctrl+B for bold, Ctrl+I for italics, Ctrl+Shift+X for strikethrough, or Ctrl+E for inline code. On macOS, use Command in place of Ctrl.
+
 Every code block and quote block in prompts and replies has its own copy button, which copies only that block. It appears on hover, or always on touch screens.
 
 An open tab or installed app checks for a newly deployed frontend when it becomes visible, comes back online, and every five minutes. Select **Reload** to switch to the new frontend while the server continues running.

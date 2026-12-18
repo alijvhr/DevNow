@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '/root/node_modules/playwright/index.mjs';
@@ -142,6 +143,7 @@ try {
     });
     const outbound = [];
     let chatSocket;
+    let asyncQuestionSteer;
     // Keep the real socket connection for status/replay while intercepting turns before any inference.
     await page.routeWebSocket(/\/ws\?/, (socket) => {
         chatSocket = socket;
@@ -151,6 +153,8 @@ try {
             if (frame.type === 'chat.send' || frame.type === 'chat.edit-send') {
                 outbound.push(frame);
                 if (frame.content === '/ponytail:ponytail lite') await writeFile(claudeMode, 'lite');
+            } else if (frame.type === 'chat.steer' && frame.content.startsWith('<send_user_message_question_reply>')) {
+                asyncQuestionSteer = frame;
             } else server.send(message);
         });
     });
@@ -167,6 +171,7 @@ try {
         } });
     });
     let olderPromptPageRequested = false;
+    let codexSubagentFinished = false;
     await page.route(`**/api/providers/sessions/${sessions.codex}/messages**`, (route) => {
         const query = new URL(route.request().url()).searchParams;
         const complete = !query.has('limit');
@@ -174,7 +179,7 @@ try {
         const recent = {
             id: 'tool-message', kind: 'tool_use', role: 'assistant', provider: 'codex',
             timestamp: '2026-12-01T15:00:00Z', sessionId: sessions.codex, toolId: 'child-tool', toolName: 'spawn_agent',
-            subagent: { id: 'child-test', name: 'Test migration agent', status: 'completed', model: 'gpt-6.2-sol' },
+            subagent: { id: 'child-test', name: 'Test migration agent', status: codexSubagentFinished ? 'completed' : 'running', model: 'gpt-6.2-sol' },
             subagentTools: [{ kind: 'text', content: 'Verified migration path' }],
         };
         const result = {
@@ -202,10 +207,11 @@ try {
             ...latestPrompt, id: 'first-prompt', timestamp: '2026-12-01T13:55:00Z', content: 'Review the migration requirements',
         };
         const shortReply = {
-            ...latestPrompt, id: 'short-reply', timestamp: '2026-12-01T15:00:15Z', role: 'assistant', content: 'Migration is ready.',
+            ...latestPrompt, id: 'short-reply', timestamp: '2026-12-01T15:00:10Z', role: 'assistant', content: 'Migration is ready.',
         };
-        const pages = [[recent, result, shortReply], [oldPrompt, oldReply, latestPrompt], [firstPrompt, older]];
-        const pageIndex = offset === 0 ? 0 : offset === 3 ? 1 : 2;
+        const latest = codexSubagentFinished ? [recent, shortReply, result] : [recent, shortReply];
+        const pages = [latest, [oldPrompt, oldReply, latestPrompt], [firstPrompt, older]];
+        const pageIndex = offset === 0 ? 0 : offset === latest.length ? 1 : 2;
         if (!complete && pageIndex === 1) olderPromptPageRequested = true;
         return route.fulfill({ json: {
             success: true,
@@ -244,10 +250,33 @@ try {
     } }));
 
     const devnowReleaseCheck = page.waitForRequest('https://api.github.com/repos/alijvhr/DevNow/releases/latest');
+    const pendingCodexId = page.waitForResponse(origin + `/api/providers/sessions/${sessions.codex}/provider-id`);
     await page.goto(origin + '/session/' + sessions.codex);
     await devnowReleaseCheck;
+    assert.equal((await pendingCodexId).status(), 409);
     assert.equal(upstreamReleaseChecks, 0);
     await page.getByRole('button', { name: 'ultra', pressed: true, exact: true }).waitFor();
+    await page.locator(`header button[data-session-id="${sessions.codex}"]`).waitFor();
+    const nativeCodexId = '01a00000-0000-7000-8000-000000000001';
+    const fixtureDatabase = new DatabaseSync(path.join(home, 'auth.db'));
+    fixtureDatabase.exec('PRAGMA busy_timeout = 5000');
+    try {
+        fixtureDatabase.prepare('UPDATE sessions SET provider_session_id = ? WHERE session_id = ?')
+            .run(nativeCodexId, sessions.codex);
+    } finally {
+        fixtureDatabase.close();
+    }
+    chatSocket.send(JSON.stringify({
+        kind: 'session_upserted', provider: 'codex', sessionId: sessions.codex, providerSessionId: nativeCodexId,
+        session: { id: sessions.codex, summary: 'Test codex' }, project: null,
+    }));
+    const codexTitleId = page.locator(`header button[data-session-id="${nativeCodexId}"]`);
+    await codexTitleId.waitFor();
+    await page.evaluate(() => {
+        navigator.clipboard.writeText = async (text) => { window.copiedSessionId = text; };
+    });
+    await codexTitleId.click();
+    assert.equal(await page.evaluate(() => window.copiedSessionId), nativeCodexId);
     const info = page.getByRole('button', { name: 'Chat information', exact: true });
     const informationPanel = page.getByRole('region', { name: 'Chat information', exact: true });
     const exportButton = page.getByRole('button', { name: 'Export conversation', exact: true });
@@ -378,10 +407,15 @@ try {
     console.log('DevNow branding, repository stars, usage weekday, theme switching, and Quick Settings removal verified in Chromium.');
 
     const idleTasks = page.getByRole('button', { name: 'Agent tasks (0)', exact: true });
-    assert.equal(await idleTasks.getByRole('img', { name: 'Active tasks' }).count(), 0);
-    await idleTasks.click();
+    const codexTasksStrip = page.getByRole('status', { name: 'Background tasks', exact: true });
+    await codexTasksStrip.waitFor();
+    await page.getByRole('button', { name: 'Agent tasks (1)', exact: true }).click();
     const popup = page.getByRole('dialog', { name: 'Subagents and background tasks' });
-    await popup.getByText('No active tasks.', { exact: true }).waitFor();
+    await popup.getByText('Test migration agent', { exact: true }).waitFor();
+    // This completion is only recorded in history; the socket emits no event.
+    codexSubagentFinished = true;
+    await codexTasksStrip.waitFor({ state: 'hidden', timeout: 12_000 });
+    await popup.getByText('No active tasks.', { exact: true }).waitFor({ timeout: 8_000 });
     assert.equal(await popup.getByText('Test migration agent', { exact: true }).count(), 0);
     assert.equal(await popup.getByRole('button', { name: 'Load older tasks', exact: true }).count(), 0);
     await popup.getByRole('button', { name: 'History', exact: true }).click();
@@ -397,6 +431,8 @@ try {
     await popup.getByText('Earlier research agent', { exact: true }).waitFor();
     await popup.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await popup.count(), 0);
+    await idleTasks.waitFor();
+    assert.equal(await idleTasks.getByRole('img', { name: 'Active tasks' }).count(), 0);
     await exportButton.click();
     const download = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: /^Markdown/ }).click();
@@ -497,6 +533,7 @@ try {
     const desktopViewport = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await quickSettingsHandle.count(), 0);
+    assert.ok(await codexTitleId.evaluate((button) => button.scrollWidth <= button.clientWidth));
     await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
     await waitForPromptAtTop('Research the migration.');
     await jumpToLatest.click();
@@ -504,6 +541,7 @@ try {
     await page.setViewportSize(desktopViewport);
     // A small scroll up from the end of an opened chat holds while a reply streams.
     await page.goto(origin + '/session/' + sessions.codex);
+    await codexTitleId.waitFor();
     const gapToEnd = () => pane.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
     await page.waitForFunction(() => {
         const viewport = document.querySelector('.chat-messages-pane');
@@ -523,6 +561,39 @@ try {
     assert.ok(await gapToEnd() >= 15, 'The streamed reply pulled the view back to the end.');
     console.log('Sticky prompt handoff across four turns, chat information and export, sidebar, and Scheduled Prompt icon verified in Chromium.');
 
+    const sendCodexToolEvent = (event) => chatSocket.send(JSON.stringify({
+        sessionId: sessions.codex, provider: 'codex', timestamp: new Date().toISOString(), ...event,
+    }));
+    const commandUse = {
+        kind: 'tool_use', id: 'live-command', toolId: 'live-command', toolName: 'Bash',
+        toolInput: { command: 'printf "fixture output"' },
+    };
+    sendCodexToolEvent({ ...commandUse, status: 'in_progress' });
+    const commandRow = pane.locator('[id="tool-result-live-command"]');
+    await commandRow.locator('.animate-spin').waitFor();
+    sendCodexToolEvent({ ...commandUse, status: 'in_progress' });
+    sendCodexToolEvent({
+        kind: 'tool_result', id: 'live-command-result', toolId: 'live-command', content: 'Partial output',
+    });
+    await commandRow.getByRole('button').filter({ hasText: 'printf' }).press('Enter');
+    await commandRow.getByText('Partial output', { exact: true }).waitFor();
+    await commandRow.locator('.animate-spin').waitFor();
+    sendCodexToolEvent({ ...commandUse, status: 'completed' });
+    sendCodexToolEvent({
+        kind: 'tool_result', id: 'live-command-result', toolId: 'live-command', content: 'Final output',
+    });
+    await commandRow.getByText('Final output', { exact: true }).waitFor();
+    assert.equal(await commandRow.count(), 1);
+    await commandRow.locator('.animate-spin').waitFor({ state: 'hidden' });
+    sendCodexToolEvent({
+        kind: 'tool_use', id: 'live-edit', toolId: 'live-edit', toolName: 'Edit', status: 'completed',
+        toolInput: { file_path: 'fixture-completed.txt', old_string: 'before', new_string: 'after' },
+    });
+    const completedEdit = pane.getByRole('button', { name: 'fixture-completed.txt', exact: true }).first();
+    await completedEdit.waitFor();
+    assert.equal(await completedEdit.locator('..').getByText('Running', { exact: true }).count(), 0);
+    console.log('Chromium verified that Codex tool progress and completion update a single transcript row.');
+
     await page.goto(origin + '/session/' + sessions.claude);
     await page.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
     // The header shows the provider's session id, so other sessions can reference this one.
@@ -541,6 +612,13 @@ try {
     await activeTasks.getByRole('img', { name: 'Active tasks' }).waitFor();
     await page.getByRole('status', { name: 'Background tasks', exact: true })
         .getByText('Run test suite', { exact: true }).waitFor();
+    // During background work Steer sends into the held process instead of replacing it.
+    const backgroundDraft = page.locator('form .cm-content[contenteditable=true]:visible').first();
+    await backgroundDraft.fill('Steer over background work');
+    await page.getByRole('button', { name: 'Send options' }).click();
+    await page.getByRole('menuitem', { name: /Steer.*background work keeps running/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await backgroundDraft.fill('');
     await activeTasks.click();
     const backgroundTasks = popup.getByRole('region', { name: 'Background tasks', exact: true });
     await backgroundTasks.getByText('Run test suite', { exact: true }).waitFor();
@@ -578,20 +656,59 @@ try {
     assert.equal(await draft.innerText(), 'Heading\nUse `npm test` here');
     await page.keyboard.press('Shift+Enter');
     assert.match(await draft.innerText(), /^Heading\nUse npm test here\n+$/);
+    const inlineCode = draft.getByText('npm test', { exact: true });
+    assert.match(await inlineCode.evaluate((element) => getComputedStyle(element).fontFamily), /monospace/);
     await page.keyboard.insertText('```');
     assert.match(await draft.innerText(), /```$/);
+    const draftSource = () => draft.evaluate((editor) => editor.closest('form').querySelector('textarea[aria-hidden="true"]').value);
+    for (const [shortcut, marker] of [
+        ['Backquote', '`'], ['Control+b', '**'], ['Control+i', '*'], ['Control+Shift+x', '~~'], ['Control+e', '`'],
+    ]) {
+        await page.keyboard.press('Control+A');
+        await page.keyboard.insertText('formatted');
+        await page.keyboard.press('Shift+Home');
+        await page.keyboard.press(shortcut);
+        assert.equal(await draftSource(), `${marker}formatted${marker}`);
+    }
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('Use ');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.insertText('inline');
+    assert.equal(await draftSource(), 'Use `inline`');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.insertText(' here');
+    assert.equal(await draftSource(), 'Use `inline` here');
     await page.keyboard.press('Control+A');
     await page.keyboard.insertText('- first');
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+Enter');
     await page.keyboard.insertText('second');
     assert.equal(await draft.innerText(), '• first\n• second');
     await page.keyboard.press('Control+A');
-    await page.keyboard.insertText('```js\nconst n = 1;\n```');
-    const code = draft.locator('.cm-composer-code span').filter({ hasText: 'const n = 1;' }).first();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.insertText('js');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('const n = 1;');
+    const header = draft.locator('.cm-composer-code-header');
+    assert.equal(await header.innerText(), 'JavaScript');
+    const code = draft.locator('.cm-composer-code .cm-composer-keyword').getByText('const', { exact: true });
     assert.ok(parseFloat(await code.evaluate((element) => getComputedStyle(element).fontSize)) < 14);
-    assert.match(await draft.innerText(), /```js/);
-    await page.keyboard.insertText('\nafter');
+    assert.equal(await draftSource(), '```js\n\tconst n = 1;');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.insertText('after');
+    assert.equal(await draftSource(), '```js\n\tconst n = 1;\n```\nafter');
     assert.doesNotMatch(await draft.innerText(), /```/);
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('```js\nconst n = 1;\n```');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.insertText('after');
+    assert.equal(await draftSource(), '```js\nconst n = 1;\n```\nafter');
+    assert.doesNotMatch(await draft.innerText(), /```/);
+    await header.click();
+    assert.equal(await header.innerText(), '```js');
     await page.keyboard.press('Control+A');
     await page.keyboard.insertText('Keep this draft');
     await page.setViewportSize({ width: 320, height: 720 });
@@ -717,17 +834,22 @@ try {
     await page.getByRole('tab', { name: 'Chat', exact: true }).click();
     const markdownDraft = page.locator('form .cm-content[contenteditable=true]:visible').first();
     await markdownDraft.click();
-    const markdown = '# Heading\n\n1. Example\n\n```js\nconst n = 1;\n```\n\n> Quoted note';
+    const markdown = '# Heading\n\n```js\nconst n = 1;\n```\n\n> Quoted note\n\n7. Example\n8. Continued';
     await page.keyboard.insertText('# Heading');
     await markdownDraft.press('Shift+Enter');
     await markdownDraft.press('Shift+Enter');
-    await page.keyboard.insertText(markdown.slice('# Heading\n\n'.length));
+    await page.keyboard.insertText(markdown.slice('# Heading\n\n'.length, -'\n8. Continued'.length));
+    await markdownDraft.press('Shift+Enter');
+    await page.keyboard.insertText('Continued');
     await markdownDraft.locator('.cm-composer-code').filter({ hasText: 'const n = 1;' }).waitFor();
-    await markdownDraft.press('Control+Enter');
+    await markdownDraft.press('Enter');
     for (let attempt = 0; attempt < 50 && outbound.at(-1)?.sessionId !== markdownSession.data.sessionId; attempt += 1) await delay(100);
     assert.equal(outbound.at(-1)?.sessionId, markdownSession.data.sessionId);
     assert.equal(outbound.at(-1)?.content, markdown);
-    console.log('Chromium verified that the composer sends the original Markdown source.');
+    const sentList = pane.locator('ol').filter({ hasText: 'Continued' });
+    await sentList.waitFor();
+    assert.equal(await sentList.evaluate((list) => list.start), 7);
+    console.log('Chromium verified the composer shortcuts, the original Markdown payload, and the rendered list start.');
 
     // Each code and quote block copies only its own text.
     await page.evaluate(() => {
@@ -907,6 +1029,95 @@ try {
     assert.ok((await savedKey).ok());
     assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
     console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and keyboard.');
+
+    const questionSession = (await post('/api/providers/sessions', {
+        provider: 'codex', projectPath: project, initialMessage: 'Async question fixture',
+    }, token)).data.sessionId;
+    const rollout = path.join(home, 'async-question.jsonl');
+    const questionRows = [
+        { type: 'event_msg', payload: { type: 'task_started', turn_id: 'question-turn' } },
+    ];
+    const writeQuestionRollout = () => writeFile(rollout, questionRows.map((row) => JSON.stringify({
+        timestamp: new Date().toISOString(), ...row,
+    })).join('\n') + '\n');
+    await writeQuestionRollout();
+    const questionDatabase = new DatabaseSync(path.join(home, 'auth.db'));
+    questionDatabase.exec('PRAGMA busy_timeout = 5000');
+    questionDatabase.prepare('UPDATE sessions SET provider_session_id = ?, jsonl_path = ? WHERE session_id = ?')
+        .run(randomUUID(), rollout, questionSession);
+    questionDatabase.close();
+    let answerFrame;
+    await page.route('**/api/user/drafts/queued-message', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        answerFrame = route.request().postDataJSON();
+        await route.fulfill({ json: { queuedMessage: answerFrame.queuedMessage, appended: false } });
+    });
+    await page.goto(origin + '/session/' + questionSession);
+    await markdownDraft.fill('Keep my current draft');
+    questionRows.push({ type: 'event_msg', payload: { type: 'item_completed', item: {
+        type: 'AgentMessage', delivery: 'async', id: 'question-fixture',
+        questions: [{ title: 'Which fixture region?', options: ['Europe', 'Asia'] }],
+    } } });
+    for (let i = 0; i < 30; i += 1) {
+        if (i === 25) questionRows.push({ type: 'event_msg', payload: {
+            type: 'user_message', message: 'Carry on with the independent work',
+        } });
+        questionRows.push({ type: 'response_item', payload: {
+            type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Work continued ${i}` }],
+        } });
+    }
+    await writeQuestionRollout();
+    const latestQuestionHistory = await fetch(origin + `/api/providers/sessions/${questionSession}/messages?limit=20`, {
+        headers: { Authorization: 'Bearer ' + token },
+    });
+    assert.ok(latestQuestionHistory.ok);
+    const { data: questionHistory } = await latestQuestionHistory.json();
+    assert.ok(!questionHistory.messages.some(({ toolId }) => toolId === 'question-fixture'));
+    assert.equal(questionHistory.pendingCodexQuestions[0].toolId, 'question-fixture');
+    await page.reload();
+    const answerChoice = page.getByRole('button', { name: /Europe/ });
+    await answerChoice.waitFor();
+    assert.equal(await pane.getByText('Skipped', { exact: true }).count(), 0);
+    await answerChoice.click();
+    const queuedAnswer = page.waitForRequest((request) => request.method() === 'POST'
+        && request.url().endsWith('/api/user/drafts/queued-message'));
+    await page.getByRole('button', { name: /^Submit/ }).click();
+    await queuedAnswer;
+    await answerChoice.waitFor({ state: 'hidden' });
+    assert.equal(answerFrame.scope, questionSession);
+    const answerContent = answerFrame.queuedMessage.content;
+    assert.deepEqual(JSON.parse(answerContent.split('\n')[1]), [{
+        questionItemId: JSON.stringify(['request_user_input_async', 'question-fixture', 0]),
+        question: 'Which fixture region?',
+        answer: 'Europe',
+    }]);
+    assert.equal(await markdownDraft.textContent(), 'Keep my current draft');
+    questionRows.push({ type: 'event_msg', payload: {
+        type: 'user_message', message: answerContent,
+    } });
+    await writeQuestionRollout();
+    await page.reload();
+    await pane.getByText('Europe', { exact: true }).first().waitFor();
+    assert.equal(await answerChoice.count(), 0);
+
+    const questionEvent = (event) => chatSocket.send(JSON.stringify({
+        sessionId: questionSession, provider: 'codex', timestamp: new Date().toISOString(), ...event,
+    }));
+    questionEvent({ kind: 'status', text: 'Working', canInterrupt: true });
+    questionEvent({
+        kind: 'tool_use', id: 'live-question', toolId: 'live-question', toolName: 'AskUserQuestion', status: 'completed',
+        toolInput: { itemId: 'live-question', questions: [{ question: 'Name the region', options: [], index: 0 }] },
+    });
+    await page.getByRole('button', { name: /Other/ }).click();
+    await page.getByPlaceholder(/answer/i).fill('Pacific');
+    await page.getByRole('button', { name: /^Submit/ }).click();
+    for (let attempt = 0; !asyncQuestionSteer && attempt < 30; attempt += 1) await delay(100);
+    assert.equal(asyncQuestionSteer?.sessionId, questionSession);
+    assert.equal(JSON.parse(asyncQuestionSteer.content.split('\n')[1])[0].answer, 'Pacific');
+    questionEvent({ kind: 'text', role: 'user', id: asyncQuestionSteer.messageId, content: asyncQuestionSteer.content });
+    await pane.getByText('Pacific', { exact: true }).first().waitFor();
+    assert.equal(await markdownDraft.textContent(), 'Keep my current draft');
+    console.log('Chromium verified Codex async question recovery, choice and typed replies, and draft preservation.');
 
     // A newly deployed build is announced in the open page.
     await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()
