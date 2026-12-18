@@ -91,6 +91,7 @@ const providers = 'modules/providers';
 await Promise.all([
   compile('patches/codex-models.provider.ts', `${providers}/list/codex/codex-models.provider.js`),
   compile('patches/codex-steering.ts', `${providers}/list/codex/codex-steering.js`),
+  compile('patches/codex-async-questions.ts', `${providers}/list/codex/codex-async-questions.js`),
   compile('patches/codex-runtime.provider.ts', `${providers}/list/codex/codex-runtime.provider.js`),
   compile('patches/claude-runtime.provider.ts', `${providers}/list/claude/claude-runtime.provider.js`),
   compile('patches/shell-websocket.service.ts', 'modules/websocket/services/shell-websocket.service.js'),
@@ -117,6 +118,7 @@ const sourceFiles = [
   'modules/assets/assets.routes.ts',
   'modules/plugins/plugin-process.service.ts',
   'modules/providers/list/codex/codex-app-server.client.ts',
+  'modules/providers/list/codex/codex-sessions.provider.ts',
   'modules/providers/services/provider-capabilities.service.ts',
   'modules/providers/services/provider-token-usage.service.ts',
   'modules/providers/services/sessions.service.ts',
@@ -141,11 +143,13 @@ try {
     path.join(root, 'patches', 'lazy-file-tree.patch'),
     path.join(root, 'patches', 'ponytail-environment.patch'),
     path.join(root, 'patches', 'codex-app-server-steering.patch'),
+    path.join(root, 'patches', 'codex-async-questions.patch'),
     path.join(root, 'patches', 'background-follow-up.patch'),
     path.join(root, 'patches', 'devnow-runtime.patch'),
     path.join(root, 'patches', 'attachment-size.patch'),
     path.join(root, 'patches', 'scheduled-message-edit.patch'),
     path.join(root, 'patches', 'codex-token-usage.patch'),
+    path.join(root, 'patches', 'background-steer.patch'),
   ], { cwd: sourceDir, stdio: 'inherit' });
   execFileSync('git', ['apply', path.join(root, 'patches', 'provider-plugins.patch')], { cwd: sourceDir, stdio: 'inherit' });
   await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>

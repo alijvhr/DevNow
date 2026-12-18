@@ -31,6 +31,7 @@ import type { ProviderPermissionDecision, SideQuestionOutcome, SideQuestionReque
 
 import { codexAppServer } from './codex-app-server.client.js';
 import { startSteerableCodexTurn } from './codex-steering.js';
+import { readCodexAsyncQuestions } from './codex-async-questions.js';
 import { createCodexProcessEnv, resolveCodexCli } from './codex-cli.js';
 
 type ActiveCodexSession = {
@@ -503,6 +504,16 @@ async function queryCodex(
       if (event.type === 'steer.echo') {
         sendMessage(ws, createNormalizedMessage({ id: event.id, kind: 'text', role: 'user', content: event.text, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
         continue;
+      }
+      if (event.type === 'item.completed' && event.item?.type === 'agent_message') {
+        const input = readCodexAsyncQuestions(event.item);
+        if (input) {
+          sendMessage(ws, createNormalizedMessage({
+            id: input.itemId, sessionId: sessionKey(), provider: 'codex', kind: 'tool_use',
+            toolId: input.itemId, toolName: 'AskUserQuestion', toolInput: input, status: 'completed',
+          }));
+          continue;
+        }
       }
       const transformed = transformCodexEvent(event);
       // Normalize the transformed event into NormalizedMessage(s) via adapter

@@ -1412,21 +1412,38 @@ async function queryClaudeSDK(
   // turn; a turn that ends before one runs it as a follow-up turn instead.
   // Refused once the turn has been reported complete: the client then sends
   // it as an ordinary new turn.
+  // A process held open for background work after its turn ended (agents, a
+  // Monitor, a ScheduleWakeup) is idle, so a message steered into it starts a
+  // turn of its own there and the pending work survives; a new run would
+  // replace the process and stop it.
+  const canSteer = () => !turnCompleteSent || Boolean(ownSession()?.waitingForBackgroundResult);
   const steerIntoTurn: SteerInput = async ({ command: steerCommand, images, files, messageId }) => {
-    if (turnCompleteSent) {
+    if (!canSteer()) {
       return false;
     }
     const [steerMessage] = await buildPromptMessages(steerCommand, images, files, options.cwd);
     // Reading attachments takes a moment; the turn may have ended meanwhile.
-    if (turnCompleteSent || !steerMessage) {
+    if (!canSteer() || !steerMessage) {
       return false;
     }
+    const reopens = turnCompleteSent;
     pendingSteerIds.add(messageId);
     steeredMessageIds.add(messageId);
     const pushed = pushPromptMessage({ ...steerMessage, priority: 'next', uuid: messageId });
     if (!pushed) {
       pendingSteerIds.delete(messageId);
       steeredMessageIds.delete(messageId);
+    } else if (reopens) {
+      // The turn's own `result` settles it again and sends its `complete`;
+      // meanwhile it is listed as an interruptible turn, and the idle ceiling
+      // is re-armed (or the process released) only once it ends.
+      turnCompleteSent = false;
+      const entry = ownSession();
+      if (entry) entry.followUpActive = true;
+      if (idleReleaseTimer) {
+        clearTimeout(idleReleaseTimer);
+        idleReleaseTimer = null;
+      }
     }
     return pushed;
   };

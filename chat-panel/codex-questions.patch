@@ -20,3 +20,326 @@
                      value={otherTexts.get(currentStep) || ''}
                      onChange={(e) => setOtherText(currentStep, e.target.value)}
                      onKeyDown={(e) => {
+diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
+index f14e4e1..88209df 100644
+--- a/src/modules/chat/ChatInterface.tsx
++++ b/src/modules/chat/ChatInterface.tsx
+@@ -1,3 +1,4 @@
+-import React, { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
++import { buildCodexQuestionReply, getCodexQuestionRequests } from '@/modules/chat/utils/codexAsyncQuestions';
++import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { LocateFixed } from 'lucide-react';
+@@ -303,4 +304,5 @@ function ChatInterface({
+     handleAbortSession,
+     handlePermissionDecision,
++    sendCodexQuestionReply,
+     handleGrantToolPermission,
+     handleInputFocusChange,
+@@ -453,4 +455,40 @@ function ChatInterface({
+   );
+
++  const codexQuestionSession = selectedSession?.id || currentSessionId;
++  const [sendingCodexQuestion, setSendingCodexQuestion] = useState<string | null>(null);
++  const [dismissedCodexQuestions, setDismissedCodexQuestions] = useState<Set<string>>(() => new Set());
++  const savedCodexQuestions = codexQuestionSession
++    ? sessionStore.getSessionSlot(codexQuestionSession)?.pendingCodexQuestions
++    : undefined;
++  const codexQuestions = useMemo(() => {
++    if (provider !== 'codex' || !codexQuestionSession) return null;
++    const outgoing = pendingSteers.map(({ content }) => content);
++    if (queuedDraft) outgoing.push(queuedDraft.content);
++    return getCodexQuestionRequests(chatMessages, outgoing, codexQuestionSession, savedCodexQuestions);
++  }, [provider, codexQuestionSession, pendingSteers, queuedDraft, chatMessages, savedCodexQuestions]);
++  const composerPermissionRequests = [
++    ...pendingPermissionRequests,
++    ...Array.from(codexQuestions?.values() ?? []).filter(({ requestId }) =>
++      requestId !== sendingCodexQuestion && !dismissedCodexQuestions.has(requestId)),
++  ];
++  const handleComposerPermissionDecision: typeof handlePermissionDecision = (ids, decision) => {
++    const id = typeof ids === 'string' ? ids : null;
++    const request = id && codexQuestions?.get(id);
++    if (!id || !request || !codexQuestionSession) {
++      handlePermissionDecision(ids, decision);
++      return;
++    }
++    if (!decision.allow) {
++      setDismissedCodexQuestions((current) => new Set([...current, id]));
++      return;
++    }
++    const content = buildCodexQuestionReply(request.input, decision.updatedInput);
++    if (!content) return;
++    setSendingCodexQuestion(id);
++    void sendCodexQuestionReply(content, codexQuestionSession).finally(() => {
++      setSendingCodexQuestion((current) => current === id ? null : current);
++    });
++  };
++
+   const permissionContextValue = useMemo(() => ({
+     pendingPermissionRequests,
+@@ -612,6 +650,6 @@ function ChatInterface({
+             />
+           }
+-          pendingPermissionRequests={pendingPermissionRequests}
+-          handlePermissionDecision={handlePermissionDecision}
++          pendingPermissionRequests={composerPermissionRequests}
++          handlePermissionDecision={handleComposerPermissionDecision}
+           handleGrantToolPermission={handleGrantToolPermission}
+           activity={sessionActivity}
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index b8df6d6..187bb0d 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -1,2 +1,3 @@
++import { formatCodexQuestionReply } from '@/modules/chat/utils/codexAsyncQuestions';
+ import { useTranslation } from 'react-i18next';
+ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+@@ -365,10 +366,10 @@ export default function ChatComposer({
+
+       {pendingSteers.map((steer) => (
+-        <SteeredMessageCard key={steer.messageId} steer={steer} providerLabel={providerLabel} />
++        <SteeredMessageCard key={steer.messageId} steer={{ ...steer, content: formatCodexQuestionReply(steer.content) ?? steer.content }} providerLabel={providerLabel} />
+       ))}
+
+       {queuedDraft && (
+         <QueuedMessageCard
+-          content={queuedDraft.content}
++          content={formatCodexQuestionReply(queuedDraft.content) ?? queuedDraft.content}
+           attachmentCount={
+             queuedDraft.uploadedAttachments?.length ?? queuedDraft.attachments.length
+diff --git a/src/modules/chat/hooks/useChatComposerState.ts b/src/modules/chat/hooks/useChatComposerState.ts
+index 2601a25..1a5fbee 100644
+--- a/src/modules/chat/hooks/useChatComposerState.ts
++++ b/src/modules/chat/hooks/useChatComposerState.ts
+@@ -1172,5 +1172,5 @@ export function useChatComposerState({
+   // agent reads it. Attachments must already be uploaded.
+   const steerIntoRunningTurn = useCallback(
+-    (message: { content: string; attachments: File[]; uploadedAttachments: unknown[] }, steerSessionKey: string, submittedScope: string | null, submittedRevision: number) => {
++    (message: { content: string; attachments: File[]; uploadedAttachments: unknown[] }, steerSessionKey: string, submittedScope: string | null, submittedRevision: number | null) => {
+       const messageId = createSteerMessageId();
+       updatePendingSteers((current) => [...current, {
+@@ -1190,4 +1190,5 @@ export function useChatComposerState({
+       });
+       recordSentMessage(message.content, steerSessionKey);
++      if (submittedRevision === null) return;
+       // Attachments are not kept per chat: the steered ones leave even when another chat is open now.
+       setAttachedFiles((files) => files.filter((file) => !message.attachments.includes(file)));
+@@ -1983,4 +1984,14 @@ export function useChatComposerState({
+   );
+
++  const sendCodexQuestionReply = useCallback(async (content: string, targetSessionId: string) => {
++    if (provider !== 'codex' || sessionKey !== targetSessionId || refuseUnresolvedRouteSession()) return;
++    const reply = { content, attachments: [], uploadedAttachments: [] };
++    if (isLoading && supportsSteering) {
++      steerIntoRunningTurn(reply, targetSessionId, targetSessionId, null);
++    } else {
++      await queueMessage({ ...reply, options: buildSendOptions(content) }, targetSessionId, { fromComposer: false });
++    }
++  }, [provider, sessionKey, refuseUnresolvedRouteSession, isLoading, supportsSteering, steerIntoRunningTurn, queueMessage, buildSendOptions]);
++
+   const handlePermissionDecision = useCallback(
+     (
+@@ -2088,4 +2099,5 @@ export function useChatComposerState({
+     handleAbortSession,
+     handlePermissionDecision,
++    sendCodexQuestionReply,
+     handleGrantToolPermission,
+     handleInputFocusChange,
+diff --git a/src/modules/chat/hooks/useSessionStore.ts b/src/modules/chat/hooks/useSessionStore.ts
+index ae515da..6230926 100644
+--- a/src/modules/chat/hooks/useSessionStore.ts
++++ b/src/modules/chat/hooks/useSessionStore.ts
+@@ -49,4 +49,5 @@ export type SessionSlot = {
+   offset: number;
+   tokenUsage: unknown;
++  pendingCodexQuestions?: NormalizedMessage[];
+ };
+
+@@ -82,4 +83,5 @@ type SessionHistoryPage = {
+   hasMore: boolean;
+   tokenUsage?: unknown;
++  pendingCodexQuestions?: NormalizedMessage[];
+ };
+
+@@ -120,4 +122,5 @@ async function requestSessionHistoryPage(
+     total: typeof data.total === 'number' ? data.total : messages.length,
+     hasMore: Boolean(data.hasMore),
++    pendingCodexQuestions: Array.isArray(data.pendingCodexQuestions) ? data.pendingCodexQuestions : undefined,
+     ...(
+       data && typeof data === 'object' && 'tokenUsage' in data
+@@ -522,4 +525,8 @@ async function refreshLatestSlotFromServer(
+
+   let changed = false;
++  if (latestPage.pendingCodexQuestions !== undefined) {
++    slot.pendingCodexQuestions = latestPage.pendingCodexQuestions;
++    changed = true;
++  }
+   if (
+     latestPage.tokenUsage !== undefined
+@@ -612,4 +619,5 @@ export function useSessionStore() {
+         const data = await requestSessionHistoryPage(sessionId, requestOptions);
+         slot.serverMessages = data.messages;
++        slot.pendingCodexQuestions = data.pendingCodexQuestions;
+         slot.total = data.total;
+         slot.hasMore = data.hasMore;
+diff --git a/src/modules/chat/tools/ContentRenderers/QuestionAnswerContent.tsx b/src/modules/chat/tools/ContentRenderers/QuestionAnswerContent.tsx
+index b648d76..1141a39 100644
+--- a/src/modules/chat/tools/ContentRenderers/QuestionAnswerContent.tsx
++++ b/src/modules/chat/tools/ContentRenderers/QuestionAnswerContent.tsx
+@@ -7,4 +7,5 @@ type QuestionAnswerContentProps = {
+   answers: Record<string, string>;
+   className?: string;
++  showSkipped?: boolean;
+ };
+
+@@ -18,4 +19,5 @@ export const QuestionAnswerContent: React.FC<QuestionAnswerContentProps> = ({
+   answers,
+   className = '',
++  showSkipped = true,
+ }) => {
+   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+@@ -117,5 +119,5 @@ export const QuestionAnswerContent: React.FC<QuestionAnswerContentProps> = ({
+                 )}
+
+-                {!isExpanded && skipped && hasAnyAnswer && (
++                {!isExpanded && showSkipped && skipped && hasAnyAnswer && (
+                   <span className="mt-1 inline-block text-[10px] italic text-gray-400 dark:text-gray-500">
+                     Skipped
+@@ -192,5 +194,5 @@ export const QuestionAnswerContent: React.FC<QuestionAnswerContentProps> = ({
+                   ))}
+
+-                  {skipped && hasAnyAnswer && (
++                  {showSkipped && skipped && hasAnyAnswer && (
+                     <div className="px-2.5 py-1 text-[11px] italic text-gray-400 dark:text-gray-500">
+                       No answer provided
+@@ -204,5 +206,5 @@ export const QuestionAnswerContent: React.FC<QuestionAnswerContentProps> = ({
+       })}
+
+-      {!hasAnyAnswer && total === 1 && (
++      {showSkipped && !hasAnyAnswer && total === 1 && (
+         <div className="text-[11px] italic text-gray-400 dark:text-gray-500">
+           Skipped
+diff --git a/src/modules/chat/tools/ToolRenderer.tsx b/src/modules/chat/tools/ToolRenderer.tsx
+index 10ebe36..e15cbf0 100644
+--- a/src/modules/chat/tools/ToolRenderer.tsx
++++ b/src/modules/chat/tools/ToolRenderer.tsx
+@@ -309,4 +309,5 @@ export const ToolRenderer: React.FC<ToolRendererProps> = memo(({
+             questions={contentProps.questions || []}
+             answers={contentProps.answers || {}}
++            showSkipped={contentProps.showSkipped}
+           />
+         );
+diff --git a/src/modules/chat/tools/configs/toolConfigs.ts b/src/modules/chat/tools/configs/toolConfigs.ts
+index add036b..70c2044 100644
+--- a/src/modules/chat/tools/configs/toolConfigs.ts
++++ b/src/modules/chat/tools/configs/toolConfigs.ts
+@@ -664,4 +664,5 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
+       getContentProps: (input: any) => ({
+         questions: input.questions || [],
++        showSkipped: typeof input.itemId !== 'string',
+         answers: input.answers || {}
+       }),
+diff --git a/src/modules/chat/transcript/MessageComponent.tsx b/src/modules/chat/transcript/MessageComponent.tsx
+index 332fbc5..3b6c69b 100644
+--- a/src/modules/chat/transcript/MessageComponent.tsx
++++ b/src/modules/chat/transcript/MessageComponent.tsx
+@@ -1,2 +1,3 @@
++import { formatCodexQuestionReply } from '@/modules/chat/utils/codexAsyncQuestions';
+ import { memo, useCallback, useContext, useMemo, useRef } from 'react';
+ import { useTranslation } from 'react-i18next';
+@@ -84,5 +85,6 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
+     });
+   }, [dismissSideQuestion, message.sideQuestion]);
+-  const userCopyContent = String(message.content || '');
++  const userContent = String(message.content || '');
++  const userCopyContent = provider === 'codex' ? formatCodexQuestionReply(userContent) ?? userContent : userContent;
+   const formattedMessageContent = useMemo(
+     () => {
+@@ -201,5 +203,5 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
+                     className="prose prose-sm max-w-none font-serif dark:prose-invert"
+                   >
+-                    {message.content}
++                    {userCopyContent}
+                   </Markdown>
+                 </div>
+diff --git a/src/modules/chat/utils/codexAsyncQuestions.ts b/src/modules/chat/utils/codexAsyncQuestions.ts
+new file mode 100644
+index 0000000..3443912
+--- /dev/null
++++ b/src/modules/chat/utils/codexAsyncQuestions.ts
+@@ -0,0 +1,75 @@
++import type { ChatMessage, NormalizedMessage, PendingPermissionRequest, Question } from '@/shared/types';
++
++type CodexQuestion = Question & { index: number };
++type CodexQuestionInput = { itemId: string; questions: CodexQuestion[] };
++type CodexReply = { questionItemId: string; question: string; answer: string };
++
++const OPEN = '<send_user_message_question_reply>';
++const CLOSE = '</send_user_message_question_reply>';
++const questionId = (itemId: string, index: number) => JSON.stringify(['request_user_input_async', itemId, index]);
++
++export function readCodexQuestionReplies(content = ''): CodexReply[] {
++  return [...content.matchAll(/<send_user_message_question_reply>\s*(\[[^\n]*\])\s*<\/send_user_message_question_reply>/g)]
++    .flatMap(([, body]) => {
++      try {
++        const replies: unknown = JSON.parse(body);
++        return Array.isArray(replies) ? replies.filter((reply): reply is CodexReply =>
++          typeof reply?.questionItemId === 'string' && typeof reply.question === 'string' && typeof reply.answer === 'string') : [];
++      } catch {
++        return [];
++      }
++    });
++}
++
++export function formatCodexQuestionReply(content: string) {
++  if (!content.startsWith(OPEN) || !content.endsWith(CLOSE)) return undefined;
++  const replies = readCodexQuestionReplies(content);
++  return replies.length ? replies.map(({ question, answer }) => `> ${question}
++
++${answer}`).join('\n\n') : undefined;
++}
++
++export function buildCodexQuestionReply(input: CodexQuestionInput, updatedInput: unknown) {
++  const answers = (updatedInput as { answers?: string[][] } | undefined)?.answers;
++  const replies = input.questions.flatMap(({ index, question }, step) => {
++    const answer = answers?.[step]?.join(', ');
++    return answer ? [{ questionItemId: questionId(input.itemId, index), question: question.replace(/[\r\n]/g, ' ').slice(0, 512), answer }] : [];
++  });
++  // Keep arbitrary answer text inside the JSON body of the Codex reply envelope.
++  return replies.length ? `${OPEN}
++${JSON.stringify(replies).replace(/</g, '\\u003c')}
++${CLOSE}` : '';
++}
++
++export function getCodexQuestionRequests(
++  messages: ChatMessage[],
++  outgoing: string[],
++  sessionId: string,
++  saved: NormalizedMessage[] = [],
++) {
++  const answered = new Set(outgoing.flatMap((content) => readCodexQuestionReplies(content).map((reply) => reply.questionItemId)));
++  for (const message of messages) {
++    if (message.type !== 'user') continue;
++    for (const reply of readCodexQuestionReplies(message.content)) answered.add(reply.questionItemId);
++  }
++
++  const requests = new Map<string, PendingPermissionRequest & { input: CodexQuestionInput }>();
++  for (const message of [...saved, ...messages]) {
++    if (message.toolName !== 'AskUserQuestion' || !message.toolInput) continue;
++    try {
++      const input = (typeof message.toolInput === 'string'
++        ? JSON.parse(message.toolInput) : message.toolInput) as CodexQuestionInput;
++      if (typeof input?.itemId !== 'string' || !Array.isArray(input.questions)) continue;
++      const questions = input.questions.filter(({ index }) => !answered.has(questionId(input.itemId, index)));
++      const requestId = `codex-async:${input.itemId}:${questions.map(({ index }) => index).join(',')}`;
++      if (!questions.length) continue;
++      requests.set(requestId, {
++        requestId, sessionId, toolName: 'AskUserQuestion', input: { ...input, questions },
++        context: { answerFormat: 'label-lists' },
++      });
++    } catch {
++      // Other providers' persisted tool inputs can use a different shape.
++    }
++  }
++  return requests;
++}

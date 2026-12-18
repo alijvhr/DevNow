@@ -22,9 +22,9 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 - Use **Settings → Appearance → Theme** to select Light, Dark, or System.
 - Open **Settings → Agents → Claude or Codex → Plugins** to search installed plugins and plugins from configured marketplaces. Install, enable, or disable user-profile plugins and start a new session to load changes. Claude project and local installations are listed with their scope. Add marketplaces through the provider CLI.
 - **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
-- Answer Codex questions in the conversation. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK without these controls.
+- Answer Codex questions above the composer using the offered choices or a typed reply. Unanswered asynchronous questions stay available when Codex finishes its turn or you reload the chat. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK.
 - For Codex, the composer's token count is input plus output, excluding cache reads. Codex counts the cached context as input again on every tool call, so with cache reads included a long task reaches tens of millions of tokens. The detailed report lists cache reads separately.
-- The chat header shows the provider session ID next to the project name. Click it to copy it, and use it to reference the session from another chat.
+- Click the session ID beside the project name to copy it. Codex shows the DevNow session ID while it waits for the Codex thread ID. Once the thread ID appears, use it to reference the Codex transcript from another chat.
 
 ## Build and rollback
 
@@ -62,9 +62,13 @@ Subscription usage loads automatically while the chat is visible and refreshes o
 
 **Agent tasks** counts running subagents and confirmed background jobs for the current chat, including Codex agents shown above the transcript after their parent turn ends. The popup shows short titles and elapsed time when the task has a recorded start. Open **History** for past tasks and **Load older tasks** for earlier entries. Select a subagent to view its transcript. Ordinary tool calls appear in the chat transcript.
 
-Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason.
+Claude can post a follow-up after the initial response when background work finishes. Queued messages wait for that follow-up. If Claude exits or stops waiting before reporting back, the chat shows the reason. To talk to Claude while its background work runs, choose **Steer** in the send menu: the message starts a turn on the same process and the work keeps running.
 
 Choose a Ponytail action while the chat is idle, even if you have already typed a draft in a new chat. The action sends a separate turn and keeps the draft and attachments in the composer. The terminal supplies the native inline band and its host metrics.
+
+On desktop, Enter sends by default, and Shift+Enter adds a line or continues a list. Tab inserts a tab character. For inline code, type a backtick to insert a pair or wrap the selected text. To start a fenced code block, type three backticks and an optional language such as `js`, then press Shift+Enter. Press Down Arrow at the end of the block to move below it and add a closing fence if needed. Click a fence line to edit its Markdown source.
+
+Use Ctrl+B for bold, Ctrl+I for italics, Ctrl+Shift+X for strikethrough, or Ctrl+E for inline code. On macOS, use Command in place of Ctrl.
 
 Every code block and quote block in prompts and replies has its own copy button, which copies only that block. It appears on hover, or always on touch screens.
 
@@ -74,11 +78,12 @@ Build the frontend from upstream tag `v1.37.11` at commit `de4c768b04a162aa81667
 
 ```bash
 "$DEVNOW_DIR/build-chat-frontend.sh" "$PWD"
+npx vitest run
 node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
 ```
 
-The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
+`npx vitest run` runs the upstream client tests, which `chat-panel/upstream-tests.patch` updates for DevNow’s behavior. The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
 
 ## Project files
 
