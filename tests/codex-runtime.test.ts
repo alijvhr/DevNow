@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -7,6 +9,8 @@ import type { Thread, ThreadOptions } from '@openai/codex-sdk';
 
 import { codexRuntime } from '@/modules/providers/list/codex/codex-runtime.provider.js';
 import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
+import { CodexSessionsProvider } from '@/modules/providers/list/codex/codex-sessions.provider.js';
+import { sessionsDb } from '@/modules/database/index.js';
 import type { ProviderRuntimeContext } from '@/shared/index.js';
 
 // Exercise the SDK fallback explicitly; the App Server is the default.
@@ -153,6 +157,36 @@ for (const failure of ['transport aborted unexpectedly', 'unexpected status 404 
   });
 }
 
+test('Codex history pages exclude cache reads from session token usage', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'devnow-codex-usage-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const rollout = path.join(directory, 'rollout.jsonl');
+  await writeFile(rollout, JSON.stringify({
+    type: 'event_msg',
+    payload: {
+      type: 'token_count',
+      info: {
+        total_token_usage: { input_tokens: 899_990, cached_input_tokens: 800_000, output_tokens: 10, total_tokens: 900_000 },
+        model_context_window: 475_000,
+      },
+    },
+  }) + '\n');
+  t.mock.method(sessionsDb, 'getSessionById', () => ({ jsonl_path: rollout }));
+
+  const provider = new CodexSessionsProvider();
+  for (const offset of [0, 1]) {
+    const { tokenUsage } = await provider.fetchHistory('app-id', { limit: 1, offset });
+    assert.deepEqual(tokenUsage, {
+      used: 100_000,
+      total: 475_000,
+      inputTokens: 99_990,
+      outputTokens: 10,
+      cacheReadTokens: 800_000,
+      breakdown: { input: 99_990, output: 10 },
+    });
+  }
+});
+
 test('Codex answers an inline question and steers the existing app-server turn by default', async (t) => {
   const prior = process.env.DEVNOW_CODEX_STEERING;
   delete process.env.DEVNOW_CODEX_STEERING;
@@ -179,6 +213,11 @@ test('Codex answers an inline question and steers the existing app-server turn b
       if (method === 'turn/start') {
         write({ id, result: { turn: { id: 'original' } } });
         notify('turn/started', { turn: { id: 'original' } });
+        notify('item/completed', { item: {
+          type: 'agentMessage', id: 'async-call', delivery: 'async',
+          text: 'Which region? Europe or Asia?',
+          questions: [{ title: 'Which region?', options: ['Europe', 'Asia'] }],
+        } });
         write({ id: 'question-1', method: 'item/tool/requestUserInput', params: {
           threadId: 'thread', turnId: 'original', questions: [
             { id: 'q-1', question: 'Continue?', header: 'Choice', options: [{ label: 'Yes', description: '' }] },
@@ -227,6 +266,14 @@ test('Codex answers an inline question and steers the existing app-server turn b
   assert.deepEqual(question?.context, { answerFormat: 'label-lists' });
   assert.equal(question?.input.questions[1].secret, true);
   assert.equal(pendingQuestions.length, 1);
+  const asyncQuestion = messages.find(({ id }) => id === 'async-call');
+  assert.equal(asyncQuestion?.toolName, 'AskUserQuestion');
+  assert.deepEqual(asyncQuestion.toolInput, {
+    itemId: 'async-call',
+    questions: [{ question: 'Which region?', options: [
+      { label: 'Europe', description: '' }, { label: 'Asia', description: '' },
+    ], index: 0 }],
+  });
   assert.ok(messages.some(({ kind }) => kind === 'permission_resolved'));
   assert.deepEqual(codexRuntime.permissions.listPending('app-id'), []);
   assert.ok(messages.some(({ id, kind, role, content }) => id === 'steer-1' && kind === 'text' && role === 'user' && content === 'Keep working'));
@@ -235,4 +282,44 @@ test('Codex answers an inline question and steers the existing app-server turn b
   const budget = messages.find(({ text }) => text === 'token_budget')?.tokenBudget;
   assert.deepEqual([budget?.used, budget?.inputTokens, budget?.cacheReadTokens], [100_000, 99_990, 800_000]);
   assert.equal(await codexRuntime.steer('app-id', 'Too late', { messageId: 'steer-2' }), false);
+});
+
+test('Codex history restores unanswered async questions outside the current page', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'devnow-codex-question-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const rollout = path.join(directory, 'rollout.jsonl');
+  const rows: Array<{ type: string; payload: Record<string, unknown> }> = [
+    { type: 'response_item', payload: { type: 'function_call', name: 'request_user_input_async', call_id: 'question-call' } },
+    { type: 'event_msg', payload: {
+      type: 'item_completed',
+      item: { type: 'AgentMessage', id: 'question-call', delivery: 'async', questions: [{ title: 'Type a reply', options: null }] },
+    } },
+    { type: 'response_item', payload: { type: 'function_call_output', call_id: 'question-call', output: 'accepted' } },
+    { type: 'response_item', payload: {
+      type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Other work after the question' }],
+    } },
+  ];
+  const writeRollout = () => writeFile(rollout, rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  await writeRollout();
+  t.mock.method(sessionsDb, 'getSessionById', () => ({ jsonl_path: rollout }));
+  const provider = new CodexSessionsProvider();
+  const { messages, pendingCodexQuestions } = await provider.fetchHistory('app-id', { limit: 1 });
+  assert.equal(messages[0].content, 'Other work after the question');
+  assert.equal(pendingCodexQuestions?.length, 1);
+  assert.equal(pendingCodexQuestions[0].toolId, 'question-call');
+  assert.equal(pendingCodexQuestions[0].toolName, 'AskUserQuestion');
+  assert.deepEqual(pendingCodexQuestions[0].toolInput, {
+    itemId: 'question-call', questions: [{ question: 'Type a reply', options: [], index: 0 }],
+  });
+
+  const answer = JSON.stringify([{
+    questionItemId: JSON.stringify(['request_user_input_async', 'question-call', 0]),
+    question: 'Type a reply',
+    answer: 'Done',
+  }]);
+  rows.push({ type: 'event_msg', payload: {
+    type: 'user_message', message: `<send_user_message_question_reply>\n${answer}\n</send_user_message_question_reply>`,
+  } });
+  await writeRollout();
+  assert.deepEqual((await provider.fetchHistory('app-id')).pendingCodexQuestions, []);
 });
