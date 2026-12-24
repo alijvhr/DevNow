@@ -1,0 +1,235 @@
+diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
+index 7fd03b88..6cd18207 100644
+--- a/src/modules/chat/composer/ChatComposer.tsx
++++ b/src/modules/chat/composer/ChatComposer.tsx
+@@ -488,7 +488,7 @@ export default function ChatComposer({
+         </PromptInputBody>
+ 
+         <PromptInputFooter className="flex-wrap gap-y-1">
+-          <PromptInputTools className="min-w-0">
++          <PromptInputTools className="min-w-0 flex-wrap" role="group" aria-label={t('composer.groupContext', { defaultValue: 'Attachments and context' })}>
+             <PromptInputButton
+               tooltip={{ content: t('input.attachFiles') }}
+               onClick={openAttachmentPicker}
+@@ -542,12 +542,15 @@ export default function ChatComposer({
+ 
+           </PromptInputTools>
+ 
+-          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+-            <ScheduleMessagePopover
+-              disabled={!input.trim()}
+-              onSchedule={onScheduleMessage}
+-            />
+-            {informationMenu}
++          <div className="flex w-full min-w-0 items-center gap-1.5 sm:ml-auto sm:w-auto sm:shrink-0 sm:gap-2">
++            <div className="flex shrink-0 items-center gap-1" role="group" aria-label={t('composer.groupMessage', { defaultValue: 'Message options' })}>
++              <ScheduleMessagePopover
++                disabled={!input.trim()}
++                onSchedule={onScheduleMessage}
++              />
++              {informationMenu}
++            </div>
++            <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border" />
+ 
+             <ComposerModelMenu
+               effort={effort}
+diff --git a/src/modules/chat/composer/ComposerModelMenu.tsx b/src/modules/chat/composer/ComposerModelMenu.tsx
+index 9f0482c7..5394c376 100644
+--- a/src/modules/chat/composer/ComposerModelMenu.tsx
++++ b/src/modules/chat/composer/ComposerModelMenu.tsx
+@@ -87,7 +87,7 @@ function ComposerModelMenu({
+           updateAnchor();
+           setIsOpen((current) => !current);
+         }}
+-        className="flex h-8 max-w-20 shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-muted/40 px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:max-w-56"
++        className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border border-border/60 bg-muted/40 px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:max-w-56 sm:flex-none sm:shrink-0"
+         aria-haspopup="menu"
+         aria-expanded={isOpen}
+         aria-label={ariaLabel}
+diff --git a/src/modules/chat/composer/PromptInput.tsx b/src/modules/chat/composer/PromptInput.tsx
+index d4b0e19e..48c1833e 100644
+--- a/src/modules/chat/composer/PromptInput.tsx
++++ b/src/modules/chat/composer/PromptInput.tsx
+@@ -158,6 +158,7 @@ export const PromptInputButton = React.forwardRef<HTMLButtonElement, PromptInput
+         variant="ghost"
+         size="icon"
+         className={cn('h-8 w-8 [&_svg]:size-4', className)}
++        aria-label={typeof tooltip?.content === 'string' ? tooltip.content : undefined}
+         {...props}
+       >
+         {children}
+diff --git a/src/modules/project-workspace/WorkspaceHeader.tsx b/src/modules/project-workspace/WorkspaceHeader.tsx
+index b8c9b88c..cf2f82ee 100644
+--- a/src/modules/project-workspace/WorkspaceHeader.tsx
++++ b/src/modules/project-workspace/WorkspaceHeader.tsx
+@@ -97,8 +97,8 @@ export default function WorkspaceHeader({
+ 
+   return (
+     <header className="pwa-header-safe flex-shrink-0 border-b border-border/60 bg-background/95 px-3 py-1.5 backdrop-blur-sm sm:px-4">
+-      <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+-        <div className="flex min-w-0 items-center gap-2 sm:max-w-[min(34%,24rem)] sm:flex-[1_1_18rem]">
++      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
++        <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-[min(34%,24rem)] sm:flex-[1_1_18rem]">
+           {isMobile && <MobileMenuButton onMenuClick={onMenuClick} />}
+           <WorkspaceTitle
+             activeTab={activeTab}
+@@ -110,7 +110,7 @@ export default function WorkspaceHeader({
+           <WorkspaceConnectionStatus />
+         </div>
+ 
+-        <div className="-mx-3 min-w-0 sm:mx-0 sm:flex-1">
++        <div className="min-w-0 max-w-[62%] flex-none sm:max-w-none sm:flex-1">
+           <div className="relative ml-auto w-fit max-w-full">
+             {canScrollLeft && (
+               <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-background via-background/90 to-transparent" />
+@@ -119,7 +119,7 @@ export default function WorkspaceHeader({
+               ref={scrollRef}
+               onScroll={updateScrollState}
+               className={cn(
+-                'scrollbar-hide max-w-full scroll-smooth overflow-x-auto overscroll-x-contain px-3 [-webkit-overflow-scrolling:touch]',
++                'scrollbar-hide max-w-full scroll-smooth overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]',
+                 hasOverflow ? 'sm:px-9' : 'sm:pl-3 sm:pr-0',
+               )}
+             >
+diff --git a/src/modules/project-workspace/WorkspaceTabs.tsx b/src/modules/project-workspace/WorkspaceTabs.tsx
+index 21c7b117..b346b4b9 100644
+--- a/src/modules/project-workspace/WorkspaceTabs.tsx
++++ b/src/modules/project-workspace/WorkspaceTabs.tsx
+@@ -163,7 +163,7 @@ export default function WorkspaceTabs({
+                 isActive={isActive}
+                 onClick={() => setActiveTab(tab.id)}
+                 onKeyDown={handleTabKeyDown}
+-                className="h-7 max-w-44 px-2.5 py-1"
++                className="h-8 max-w-44 px-2.5 py-1 sm:h-7"
+               >
+                 {tab.kind === 'builtin' ? (
+                   <tab.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={isActive ? 2.2 : 1.8} />
+@@ -174,7 +174,7 @@ export default function WorkspaceTabs({
+                     className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
+                   />
+                 )}
+-                <span className={`${isActive ? 'inline max-w-28' : 'hidden'} truncate sm:max-w-36`}>
++                <span className="hidden max-w-36 truncate sm:inline">
+                   {displayLabel}
+                 </span>
+               </Pill>
+diff --git a/src/modules/sidebar/SidebarContent.tsx b/src/modules/sidebar/SidebarContent.tsx
+index 98c44e4c..2831543c 100644
+--- a/src/modules/sidebar/SidebarContent.tsx
++++ b/src/modules/sidebar/SidebarContent.tsx
+@@ -1,5 +1,5 @@
+ import { type ReactNode } from 'react';
+-import { Activity, Archive, Folder, MessageSquare, RotateCcw, Search, Trash2 } from 'lucide-react';
++import { Activity, Archive, Folder, MessageSquare, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+ import type { TFunction } from 'i18next';
+ 
+ import { LLMProviderLogo, ScrollArea } from '@/shared/ui';
+@@ -210,6 +210,20 @@ export default function SidebarContent({
+         t={t}
+       />
+ 
++      {searchMode === 'projects' && !isLoading && projectListProps.selectedProject && (
++        <div className="flex-shrink-0 px-3 pb-2 md:px-3">
++          <button
++            type="button"
++            title={`${t('sessions.newSession')} · ${projectListProps.selectedProject.displayName}`}
++            onClick={() => projectListProps.onNewSession(projectListProps.selectedProject!)}
++            className="flex h-8 w-full items-center justify-center gap-2 rounded-md bg-primary text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
++          >
++            <Plus className="h-3 w-3" />
++            {t('sessions.newSession')}
++          </button>
++        </div>
++      )}
++
+       <ScrollArea className="flex-1 overflow-y-auto overscroll-contain md:px-1.5 md:py-2">
+         {(showPinsAboveLists || showConversationSearch) && (
+           <SidebarPinnedSessions
+diff --git a/src/modules/sidebar/SidebarHeader.tsx b/src/modules/sidebar/SidebarHeader.tsx
+index d64c18f0..421d8270 100644
+--- a/src/modules/sidebar/SidebarHeader.tsx
++++ b/src/modules/sidebar/SidebarHeader.tsx
+@@ -5,7 +5,6 @@ import { Button, Input } from '@/shared/ui';
+ import { CLOUDCLI_WORDMARK_FONT_FAMILY } from '@/shared/constants';
+ import { IS_PLATFORM } from '@/shared/utils';
+ import type { SidebarSearchMode } from '@/shared/types';
+-import GitHubStarBadge from '@/modules/sidebar/GitHubStarBadge';
+ import SidebarModeTabs from '@/modules/sidebar/SidebarModeTabs';
+ 
+ const MOD_KEY =
+@@ -135,8 +134,6 @@ export default function SidebarHeader({
+           </div>
+         </div>
+ 
+-        <GitHubStarBadge />
+-
+         {/* Search bar */}
+         {showSearchTools && (
+           <div className="mt-2.5 space-y-2">
+diff --git a/src/modules/sidebar/SidebarModeTabs.tsx b/src/modules/sidebar/SidebarModeTabs.tsx
+index 52b863f3..6ef3a802 100644
+--- a/src/modules/sidebar/SidebarModeTabs.tsx
++++ b/src/modules/sidebar/SidebarModeTabs.tsx
+@@ -80,7 +80,7 @@ export default function SidebarModeTabs({
+             )}
+           </span>
+         ) : (
+-          <Icon className="h-3 w-3" />
++          !tab.showLabel && <Icon className="h-3 w-3" />
+         )}
+         {tab.showLabel && <span className="truncate">{tab.label}</span>}
+       </button>
+diff --git a/src/shared/hooks/useSidebarWidth.ts b/src/shared/hooks/useSidebarWidth.ts
+index ddb24d6d..28f9e227 100644
+--- a/src/shared/hooks/useSidebarWidth.ts
++++ b/src/shared/hooks/useSidebarWidth.ts
+@@ -1,9 +1,9 @@
+ import { useCallback, useEffect, useState } from 'react';
+ 
+-export const SIDEBAR_WIDTH_STORAGE_KEY = 'sidebar-width';
++export const SIDEBAR_WIDTH_STORAGE_KEY = 'devnow-sidebar-width';
+ export const SIDEBAR_WIDTH_DEFAULT = 288; // the previous fixed md:w-72
+ export const SIDEBAR_WIDTH_MIN = 220;
+-export const SIDEBAR_WIDTH_MAX = 640;
++export const SIDEBAR_WIDTH_MAX = 480;
+ export const SIDEBAR_WIDTH_KEYBOARD_STEP = 16;
+ 
+ export const clampSidebarWidth = (value: number): number =>
+--- a/src/modules/sidebar/SidebarProjectSessions.tsx
++++ b/src/modules/sidebar/SidebarProjectSessions.tsx
+@@ -17,6 +17,8 @@
+   project: Project;
+   isExpanded: boolean;
+   includeOffPagePins?: boolean;
++  /** The sidebar header already offers New Session for the selected project. */
++  showNewSession?: boolean;
+   sessions: SessionWithProvider[];
+   selectedSession: ProjectSession | null;
+   initialSessionsLoaded: boolean;
+@@ -72,6 +74,7 @@
+   project,
+   isExpanded,
+   includeOffPagePins = true,
++  showNewSession = true,
+   sessions,
+   selectedSession,
+   initialSessionsLoaded,
+@@ -201,7 +204,7 @@
+ 
+   return (
+     <div className="ml-1.5 space-y-1 border-l border-border/70 pl-1.5">
+-      {isCompact ? (
++      {!showNewSession ? null : isCompact ? (
+         <div className="px-3 pb-1 pt-1">
+           <button
+             className="flex h-8 w-full items-center justify-center gap-2 rounded-md bg-primary text-xs font-medium text-primary-foreground transition-all duration-150 hover:bg-primary/90 active:scale-[0.98]"
+--- a/src/modules/sidebar/SidebarProjectItem.tsx
++++ b/src/modules/sidebar/SidebarProjectItem.tsx
+@@ -447,6 +447,7 @@
+         project={project}
+         isExpanded={isExpanded}
+         includeOffPagePins={includeOffPagePins}
++        showNewSession={!isSelected}
+         sessions={sessions}
+         selectedSession={selectedSession}
+         initialSessionsLoaded={initialSessionsLoaded}

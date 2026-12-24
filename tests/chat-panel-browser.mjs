@@ -320,10 +320,9 @@ try {
         await chatTab.click();
         await informationPanel.waitFor({ state: 'hidden' });
     }
-    const star = page.getByRole('link', { name: 'Star 7', exact: true });
-    await star.waitFor();
-    assert.equal(await star.getAttribute('href'), 'https://github.com/alijvhr/DevNow');
     await page.getByRole('heading', { name: 'DevNow', exact: true }).waitFor();
+    // The star badge no longer takes space in the sidebar header; it stays in Settings > About.
+    assert.equal(await page.getByRole('link', { name: /^Star\b/ }).count(), 0);
     assert.doesNotMatch(await page.title(), /CloudCLI/);
 
     const pane = page.locator('.chat-messages-pane');

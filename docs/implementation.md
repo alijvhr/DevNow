@@ -41,6 +41,12 @@ The provider calls `codex debug models` with the service account's Codex configu
 
 Each frontend release previously copied the whole `assets/` directory of the release before it, so every deployment carried all earlier ones. After 35 deployments a release held 2,207 files, 231 MB, and 35 copies of the 3.7 MB main bundle. `install-chat-frontend.mjs` now copies only the assets reachable from the previous release's `index.html` through chunk imports (about 11 MB) and deletes releases older than the previous one. `build-chat-frontend.sh` passes `--emptyOutDir`, so a reused output directory cannot collect older builds either.
 
+## Color themes and layout
+
+`chat-panel/color-themes.patch` adds the color themes as CSS variable overrides under `:root[data-theme=…]` and `:root.dark[data-theme=…]`. An inline script in `index.html` applies `localStorage['devnow-color-theme']` before the first paint. CodeMirror builds its theme from the same variables, except Default, which keeps oneDark and the stock light theme. The Shell terminal reads them for its background, foreground, cursor, selection, and six ANSI hues. Glass enables translucent panels and `backdrop-filter` only inside `@supports`. A WCAG check found contrast of at least 4.5:1 for body, muted, button, syntax, and ANSI text in every variant. The editor toolbar and diff colors and the terminal's black, white, and gray ANSI colors keep the base palette.
+
+`chat-panel/layout.patch` places the workspace tabs on the title row at every width, with icons only below 640 px. It removes the star badge from the sidebar header; Settings → About still shows it. It adds a fixed **New Session** for the selected project, and that project's in-list button is hidden. It groups the composer toolbar and labels its icon buttons, and lets the model picker fill the free width on phones. The existing sidebar resize handle now stores its width as `devnow-sidebar-width`, capped at 480 px. A width saved under the old `sidebar-width` key is not migrated.
+
 ## Timings
 
 A paired browser/API smoke sample started stock CloudCLI in 2.09 s and the patched build in 3.63 s. The first authenticated model request took 14 ms and 111 ms, respectively. The first patched request includes executable resolution and catalog loading. Startup timings varied materially between subsequent runs.
