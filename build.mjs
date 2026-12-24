@@ -144,6 +144,7 @@ else if (installedFrontend.isSymbolicLink()
 const providers = 'modules/providers';
 await Promise.all([
   compile('patches/codex-models.provider.ts', `${providers}/list/codex/codex-models.provider.js`),
+  compile('patches/claude-models.provider.ts', `${providers}/list/claude/claude-models.provider.js`),
   compile('patches/codex-steering.ts', `${providers}/list/codex/codex-steering.js`),
   compile('patches/codex-async-questions.ts', `${providers}/list/codex/codex-async-questions.js`),
   compile('patches/codex-runtime.provider.ts', `${providers}/list/codex/codex-runtime.provider.js`),
