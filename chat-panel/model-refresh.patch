@@ -1,0 +1,86 @@
+diff --git a/src/modules/chat/hooks/useChatProviderState.ts b/src/modules/chat/hooks/useChatProviderState.ts
+index 8f44ea18..cf58a6b5 100644
+--- a/src/modules/chat/hooks/useChatProviderState.ts
++++ b/src/modules/chat/hooks/useChatProviderState.ts
+@@ -287,10 +287,10 @@ export function useChatProviderState({
+     localStorage.setItem(`${targetProvider}-effort`, effort);
+   }, []);
+ 
+-  const loadProviderModels = useCallback(async () => {
++  const loadProviderModels = useCallback(async (quiet = false) => {
+     const requestId = providerModelsRequestIdRef.current + 1;
+     providerModelsRequestIdRef.current = requestId;
+-    setProviderModelsLoading(true);
++    if (!quiet) setProviderModelsLoading(true);
+ 
+     try {
+       // Each provider lands in the catalog as soon as it answers, so a slow
+@@ -320,6 +320,16 @@ export function useChatProviderState({
+ 
+   useEffect(() => {
+     void loadProviderModels();
++    // Pick up models released while the page stayed open; the server caches discovery.
++    const refresh = () => {
++      if (document.visibilityState === 'visible') void loadProviderModels(true);
++    };
++    window.addEventListener('focus', refresh);
++    document.addEventListener('visibilitychange', refresh);
++    return () => {
++      window.removeEventListener('focus', refresh);
++      document.removeEventListener('visibilitychange', refresh);
++    };
+   }, [loadProviderModels]);
+ 
+   useEffect(() => {
+diff --git a/src/modules/chat/tests/providerModelRefresh.test.tsx b/src/modules/chat/tests/providerModelRefresh.test.tsx
+new file mode 100644
+index 00000000..a3a9ae57
+--- /dev/null
++++ b/src/modules/chat/tests/providerModelRefresh.test.tsx
+@@ -0,0 +1,46 @@
++import assert from 'node:assert/strict';
++
++import { act, renderHook, waitFor } from '@testing-library/react';
++import { test, vi } from 'vitest';
++
++import type { LLMProvider, ProviderModelsDefinition } from '@/shared/types';
++
++const catalog = (values: string[]): ProviderModelsDefinition => ({
++  OPTIONS: values.map((value) => ({ value, label: value })),
++  DEFAULT: values[0],
++  EFFORT_LEVELS: [],
++});
++let claudeModels = catalog(['default']);
++const okJson = (data: unknown) => Promise.resolve({ ok: true, json: async () => data });
++
++vi.mock('@/shared/api', () => ({
++  api: {
++    user: {
++      preferences: () => okJson({ success: true, preferences: {} }),
++      savePreferences: () => okJson({ success: true, preferences: {} }),
++    },
++    providers: {
++      models: (provider: LLMProvider) => okJson({ success: true, data: provider === 'claude' ? { models: claudeModels } : null }),
++      capabilities: () => okJson({ success: true, data: null }),
++      sessionActiveModel: () => okJson({ success: true, data: null }),
++    },
++  },
++}));
++vi.mock('@/modules/task-master', () => ({ NextTaskBanner: () => null }));
++
++test('returning to the page reloads the model catalog without a loading state', async () => {
++  const { useChatProviderState } = await import('@/modules/chat/hooks/useChatProviderState');
++  const { result } = renderHook(() => useChatProviderState({ selectedSession: null, selectedProject: null }));
++  await waitFor(() => assert.equal(result.current.providerModelsLoading, false));
++  assert.deepEqual(result.current.currentProviderModelOptions.map(({ value }) => value), ['default']);
++
++  claudeModels = catalog(['default', 'claude-nova-6']);
++  const loading: boolean[] = [];
++  act(() => { window.dispatchEvent(new Event('focus')); });
++  loading.push(result.current.providerModelsLoading);
++  await waitFor(() => assert.deepEqual(
++    result.current.currentProviderModelOptions.map(({ value }) => value),
++    ['default', 'claude-nova-6'],
++  ));
++  assert.deepEqual(loading, [false]);
++});
