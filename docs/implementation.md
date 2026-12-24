@@ -31,6 +31,12 @@ Sources: [CloudCLI](https://github.com/siteboon/claudecodeui), [TwiCC](https://g
 
 The provider calls `codex debug models` with the service account's Codex configuration. Codex handles authentication and catalog refresh. DevNow keeps the returned order, uses visible entries, and prefers a configured model when it appears in the catalog. If the call fails or returns no visible models, DevNow tries `codex debug models --bundled` and then its curated fallback. Each CLI call has a three-second timeout. Concurrent requests share the catalog lookup for 60 seconds. The regression test covers a refreshed-only model and reasoning level, hidden models, the configured default, and both fallbacks.
 
+## Install size
+
+`build.mjs` scans the upstream `dist-server` for imported package names and copies only their dependency closure (`dependencies`, `optionalDependencies`, and `peerDependencies`) into `runtime/node_modules`. Each build replaces the previous copy. On the original host this reduced `runtime/node_modules` from 1.5 GB to 141 MB. The SDK's bundled Claude Code binary (384 MB) is omitted outside Windows, because `resolveClaudeCodeExecutablePath` returns the bare `claude` command there and the SDK never falls back to its own binary. The bundled Codex binary (436 MB) is omitted when the build host has `codex` on `PATH`. Its 0.166 release was older than the host's 0.178 CLI, which `resolveCodexCli` already preferred. Eight upstream tests compiled into `dist-server` expect the bundled Codex package and fail without it. The same suite already had 16 environment failures in the full runtime, such as missing development packages (`tsx`) and Windows-only path checks.
+
+Each frontend release previously copied the whole `assets/` directory of the release before it, so every deployment carried all earlier ones. After 35 deployments a release held 2,207 files, 231 MB, and 35 copies of the 3.7 MB main bundle. `install-chat-frontend.mjs` now copies only the assets reachable from the previous release's `index.html` through chunk imports (about 11 MB) and deletes releases older than the previous one. `build-chat-frontend.sh` passes `--emptyOutDir`, so a reused output directory cannot collect older builds either.
+
 ## Timings
 
 A paired browser/API smoke sample started stock CloudCLI in 2.09 s and the patched build in 3.63 s. The first authenticated model request took 14 ms and 111 ms, respectively. The first patched request includes executable resolution and catalog loading. Startup timings varied materially between subsequent runs.

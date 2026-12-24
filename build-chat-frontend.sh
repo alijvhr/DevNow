@@ -26,5 +26,5 @@ fi
 cp "$project_dir/chat-panel/"{ChatControlPanel.tsx,ComposerMarkdown.tsx,TokenUsagePopover.tsx,tasks.ts,token-usage.ts,usage.ts} src/modules/chat/composer/
 cp "$project_dir/chat-panel/ProviderPlugins.tsx" src/modules/settings/tabs/agents-settings/sections/content/
 devnow_version=$(node "$project_dir/devnow-version.mjs")
-DEVNOW_VERSION=$devnow_version npm run build:client -- --outDir "${2:-dist}"
+DEVNOW_VERSION=$devnow_version npm run build:client -- --outDir "${2:-dist}" --emptyOutDir
 printf '%s\n' "$devnow_version" > "${2:-dist}/.devnow-version"

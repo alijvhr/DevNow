@@ -1,6 +1,7 @@
 // Publish a tested frontend atomically and keep old hashed chunks available to open tabs.
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +24,11 @@ try {
     }
     assert.match(page, /<script type="module"[^>]+src="\/assets\//);
     await cp(built, staging, { recursive: true });
-    await cp(path.join(previous, 'assets'), path.join(staging, 'assets'), { recursive: true, force: false });
+    // Only the previous build's own chunks: copying its whole folder would carry every
+    // earlier release along too.
+    for (const asset of await reachableAssets(previous)) {
+        await cp(path.join(previous, 'assets', asset), path.join(staging, 'assets', asset), { force: false });
+    }
     await symlink(path.relative(path.dirname(served), staging), link, 'dir');
     await rename(link, served);
 } catch (error) {
@@ -31,4 +36,24 @@ try {
     await rm(staging, { force: true, recursive: true });
     throw error;
 }
+// Keep the live release and the one before it, for rollback.
+for (const entry of await readdir(releases)) {
+    const release = path.join(releases, entry);
+    if (release !== staging && release !== previous) await rm(release, { recursive: true, force: true });
+}
 console.log(staging);
+
+/** Asset file names reachable from a release's index.html through its chunk imports. */
+async function reachableAssets(release) {
+    const found = new Set();
+    const pending = [path.join(release, 'index.html')];
+    while (pending.length) {
+        const text = await readFile(pending.pop(), 'utf8').catch(() => '');
+        for (const [, name] of text.matchAll(/(?:assets\/|\.\/)([\w.-]+\.(?:js|css|woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp|wasm))\b/g)) {
+            if (found.has(name)) continue;
+            found.add(name);
+            if (/\.(?:js|css)$/.test(name)) pending.push(path.join(release, 'assets', name));
+        }
+    }
+    return [...found].filter((name) => existsSync(path.join(release, 'assets', name)));
+}

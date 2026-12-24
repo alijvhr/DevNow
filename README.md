@@ -28,7 +28,7 @@ The source includes server replacements, the chat composer patch, the Ponytail c
 
 ## Build and rollback
 
-The maintained source replacements are in `patches/`. The server build uses `@cloudcli-ai/cloudcli@1.37.11` at `/usr/lib/node_modules/@cloudcli-ai/cloudcli` as an input and copies its dependencies into the DevNow runtime. Set `DEVNOW_UPSTREAM_DIR` to use a separate unpacked copy of that pinned package with its dependencies installed. Both builds read the DevNow version from the checkout's tag history. For a source archive without Git metadata, set `DEVNOW_VERSION` to the archive's release version for both builds. From the DevNow checkout, run:
+The maintained source replacements are in `patches/`. The server build uses `@cloudcli-ai/cloudcli@1.37.11` at `/usr/lib/node_modules/@cloudcli-ai/cloudcli` as an input and copies into the DevNow runtime only the dependencies its server code imports, about 140 MB. Upstream also lists its frontend packages, and the served frontend is prebuilt. The runtime omits the Claude Agent SDK's bundled Claude Code binary, because DevNow always starts the `claude` on `PATH` outside Windows. It also omits the bundled Codex binary when the build host has `codex` on `PATH`; DevNow then uses that CLI. Set `DEVNOW_UPSTREAM_DIR` to use a separate unpacked copy of that pinned package with its dependencies installed. Both builds read the DevNow version from the checkout's tag history. For a source archive without Git metadata, set `DEVNOW_VERSION` to the archive's release version for both builds. From the DevNow checkout, run:
 
 ```bash
 node build.mjs
@@ -46,7 +46,7 @@ node install-chat-frontend.mjs /path/to/verified/dist
 
 Run the plugin installer for new installs and upgrades. It preserves existing plugin settings. The service script checks that `devnow.service` starts this installation's runtime, restarts it when agent sessions are idle, and waits for the health check. The health port and existing runtime metadata under `/root/.cloudcli/` support host compatibility. To roll back, select the previous verified DevNow server and frontend together and activate them when agent sessions are idle.
 
-After building the server, run `node --test tests/chat-usage.test.mjs tests/token-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. Run `node --test tests/codex-models.test.mjs` to verify Codex model discovery and its offline fallbacks. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
+After building the server, run `node --test tests/chat-usage.test.mjs tests/token-usage.test.mjs tests/chat-panel-tasks.test.mjs tests/workspace-file-tree.test.mjs` for the chat and file tree tests. Run `node --test tests/codex-models.test.mjs` to verify Codex model discovery and its offline fallbacks. Run `node --test tests/install-chat-frontend.test.mjs` to verify frontend activation and release pruning. The smoke test (`node tests/smoke.mjs`) starts disposable servers, accounts, and terminals and requires permission to bind loopback ports and launch Chromium.
 
 On the original host, develop in `/var/www/devnow`. The live `devnow.service` runs the installation under the service user's home. [Host layout](docs/implementation.md#development-checkout-and-live-installation)
 
@@ -83,7 +83,7 @@ node "$DEVNOW_DIR/tests/chat-panel-browser.mjs" "$PWD/dist"
 node "$DEVNOW_DIR/install-chat-frontend.mjs" "$PWD/dist"
 ```
 
-`npx vitest run` runs the upstream client tests, which `chat-panel/upstream-tests.patch` updates for DevNow’s behavior. The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps older hashed assets available for open tabs. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
+`npx vitest run` runs the upstream client tests, which `chat-panel/upstream-tests.patch` updates for DevNow’s behavior. The browser test uses a disposable server, mocked quota responses, and WebSocket interception. The last command activates the frontend in the checkout named by `DEVNOW_DIR`. To deploy a verified build to the live service, run `install-chat-frontend.mjs` from the home installation directory with the verified build as its argument. Activation switches that runtime’s frontend symlink atomically and keeps the previous build's hashed assets available for open tabs. It deletes releases older than the previous one. For a frontend-only rollback, use a previous verified DevNow frontend that matches the running server.
 
 ## Project files
 
