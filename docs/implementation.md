@@ -81,6 +81,10 @@ Rate-limit snapshots from the rollouts were regressed per hour against token del
 
 `chat-panel/codex-tool-progress.patch` replaces live Codex tool-use and tool-result messages when a later event has the same message ID and kind. The replacement keeps the first event's timestamp and transcript position. The renderer uses an explicit completed status when the provider sends no separate result. The browser test streams partial output, completes the command, and checks that one row remains with the final output and no spinner.
 
+## Browser runtime
+
+The Browser tab kept asking to install the runtime although Playwright 1.66.1 and Chromium 1260 were installed. The server had loaded an older Playwright from `/root/node_modules` at startup and kept it in Node's module cache. Updating the package deleted that version's Chromium revision, so the cached module reported Chromium missing, and **Install runtime** could not help because it reinstalls the same package without reloading it. `patches/browser-runtime-reload.patch` reads the installed Playwright version on each readiness probe and reloads the package when the version changes. It was checked by swapping the version of a stand-in Playwright package under a test runtime.
+
 ## Workspace settings
 
 `chat-panel/quick-settings.patch` removes the edge handle and drawer from the workspace shell. The sidebar opens the main Settings dialog. Existing account-backed project model defaults still apply to new chats.
