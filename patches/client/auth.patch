@@ -70,3 +70,16 @@ index 743551dfc6cd7cbbb96da55c162eb7296efe7696..54c0c6fd37d8b92dfd8461c1b23ce742
          clearSession();
          return;
        }
+diff --git a/src/modules/auth/tests/authTokenRefreshRemount.test.tsx b/src/modules/auth/tests/authTokenRefreshRemount.test.tsx
+index 9a2046a5bcbd3e79be9364abd94b9f15503e5695..45c5fe2ba7eb41dfb67fee18f93c41981bafccc7 100644
+--- a/src/modules/auth/tests/authTokenRefreshRemount.test.tsx
++++ b/src/modules/auth/tests/authTokenRefreshRemount.test.tsx
+@@ -141,6 +141,8 @@ test('tokens refreshed while the workspace is open do not remount it', async ()
+   renderApp();
+   await screen.findByText('workspace');
+   assert.equal(workspaceMounts, 1);
++  // The aged token itself is refreshed once, which may start after the workspace shows.
++  await waitFor(() => assert.ok(requestedPaths.includes('/api/auth/refresh')));
+   const bootstrapRequests = requestedPaths.length;
+ 
+   // In-flight requests that still carried the aged token each come back with
