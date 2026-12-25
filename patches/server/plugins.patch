@@ -1,0 +1,417 @@
+diff --git a/server/modules/plugins/index.ts b/server/modules/plugins/index.ts
+index 9143f0e8a48b5bfee05a27aba8b6785f762a048a..d0c41dfc788017df9f4165c7faae4e384227b3f0 100644
+--- a/server/modules/plugins/index.ts
++++ b/server/modules/plugins/index.ts
+@@ -5,5 +5,5 @@ export { pluginsRoutes } from './plugins.module.js';
+ export { startEnabledPluginServers } from './plugin-process.service.js';
+ // stopAllPlugins: used by the server entrypoint to stop plugin subprocesses during shutdown.
+ export { stopAllPlugins } from './plugin-process.service.js';
+-// getPluginPort: used by WebSocket setup in the server entrypoint to proxy plugin connections.
+-export { getPluginPort } from './plugin-process.service.js';
++// openPluginServer: used by WebSocket setup in the server entrypoint to proxy plugin connections.
++export { openPluginServer } from './plugins.module.js';
+diff --git a/server/modules/plugins/plugin-process.service.ts b/server/modules/plugins/plugin-process.service.ts
+index 97d1c8712b437926e4848d0542ea5cf82537ec54..1a776148f9c528795efcd3a6e7692fb69c4d1e1a 100644
+--- a/server/modules/plugins/plugin-process.service.ts
++++ b/server/modules/plugins/plugin-process.service.ts
+@@ -10,6 +10,41 @@ import { scanPlugins, getPluginsConfig, getPluginDir } from './plugin-registry.s
+ const runningPlugins = new Map();
+ // Map<pluginName, Promise<port>> — in-flight start operations
+ const startingPlugins = new Map();
++// Map<pluginName, Promise<void>> — processes told to stop that have not exited yet
++const stoppingPlugins = new Map();
++// Map<pluginName, number> — in-flight requests and open sockets
++const holds = new Map();
++const idleTimers = new Map();
++
++const IDLE_STOP_MS = 10 * 60_000;
++
++// Plugins that work without being asked, so they start at boot and never idle out.
++const ALWAYS_ON = new Set([
++  'workspace-scheduled-prompts', // fires schedules from an in-process timer
++  'task-queue', // records the exit status of the agent runs it launched
++]);
++
++function scheduleIdleStop(name) {
++  clearTimeout(idleTimers.get(name));
++  if (ALWAYS_ON.has(name) || holds.get(name) || !runningPlugins.has(name)) return;
++  idleTimers.set(name, setTimeout(() => void stopPluginServer(name), IDLE_STOP_MS).unref());
++}
++
++/**
++ * Keep a plugin's server from idle-stopping until the returned function is
++ * called. Take the hold before looking up the port, so no stop can come between.
++ */
++export function holdPluginServer(name) {
++  holds.set(name, (holds.get(name) ?? 0) + 1);
++  clearTimeout(idleTimers.get(name));
++  let released = false;
++  return () => {
++    if (released) return;
++    released = true;
++    holds.set(name, holds.get(name) - 1);
++    scheduleIdleStop(name);
++  };
++}
+ 
+ /**
+  * Build the environment handed to a plugin server subprocess.
+@@ -30,6 +65,12 @@ function buildPluginEnv(name) {
+     PLUGIN_NAME: name,
+   };
+ 
++  if (name === 'ponytail-controls') {
++    for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PONYTAIL_DEFAULT_MODE', 'XDG_CONFIG_HOME']) {
++      if (process.env[key] !== undefined) env[key] = process.env[key];
++    }
++  }
++
+   if (process.platform === 'win32') {
+     const WINDOWS_ESSENTIALS = [
+       'SystemRoot', 'windir', 'SystemDrive',
+@@ -95,10 +136,7 @@ export function startPluginServer(name, pluginDir, serverEntry) {
+             clearTimeout(timeout);
+             resolved = true;
+             runningPlugins.set(name, { process: pluginProcess, port: msg.port });
+-
+-            pluginProcess.on('exit', () => {
+-              runningPlugins.delete(name);
+-            });
++            scheduleIdleStop(name);
+ 
+             console.log(`[Plugins] Server started for "${name}" on port ${msg.port}`);
+             resolve(msg.port);
+@@ -123,7 +161,8 @@ export function startPluginServer(name, pluginDir, serverEntry) {
+ 
+     pluginProcess.on('exit', (code) => {
+       clearTimeout(timeout);
+-      runningPlugins.delete(name);
++      // A replacement may already be registered under this name.
++      if (runningPlugins.get(name)?.process === pluginProcess) runningPlugins.delete(name);
+       if (!resolved) {
+         resolved = true;
+         reject(new Error(`Plugin server exited with code ${code} before reporting ready`));
+@@ -138,34 +177,32 @@ export function startPluginServer(name, pluginDir, serverEntry) {
+ }
+ 
+ /**
+- * Stop a plugin's server subprocess.
+- * Returns a Promise that resolves when the process has fully exited.
++ * Stop a plugin's server subprocess, waiting out a start that is in flight.
++ * Returns a Promise that resolves when the process has fully exited. The port
++ * is forgotten at once, so a request arriving meanwhile starts a new process.
+  */
+ export function stopPluginServer(name) {
++  const starting = startingPlugins.get(name);
++  if (starting) return starting.then(() => stopPluginServer(name), () => {});
++
+   const entry = runningPlugins.get(name);
+-  if (!entry) return Promise.resolve();
++  if (!entry) return stoppingPlugins.get(name) ?? Promise.resolve();
++  runningPlugins.delete(name);
++  clearTimeout(idleTimers.get(name));
+ 
+-  return new Promise((resolve) => {
+-    const cleanup = () => {
++  const stopped = new Promise((resolve) => {
++    // Force kill after 5 seconds if still running
++    const forceKillTimer = setTimeout(() => entry.process.kill('SIGKILL'), 5000);
++    entry.process.once('exit', () => {
+       clearTimeout(forceKillTimer);
+-      runningPlugins.delete(name);
++      stoppingPlugins.delete(name);
+       resolve();
+-    };
+-
+-    entry.process.once('exit', cleanup);
+-
++    });
+     entry.process.kill('SIGTERM');
+-
+-    // Force kill after 5 seconds if still running
+-    const forceKillTimer = setTimeout(() => {
+-      if (runningPlugins.has(name)) {
+-        entry.process.kill('SIGKILL');
+-        cleanup();
+-      }
+-    }, 5000);
+-
+     console.log(`[Plugins] Server stopped for "${name}"`);
+   });
++  stoppingPlugins.set(name, stopped);
++  return stopped;
+ }
+ 
+ /**
+@@ -186,23 +223,20 @@ export function isPluginRunning(name) {
+  * Stop all running plugin servers (called on host shutdown).
+  */
+ export function stopAllPlugins() {
+-  const stops = [];
+-  for (const [name] of runningPlugins) {
+-    stops.push(stopPluginServer(name));
+-  }
+-  return Promise.all(stops);
++  const names = new Set([...runningPlugins.keys(), ...startingPlugins.keys(), ...stoppingPlugins.keys()]);
++  return Promise.all([...names].map(stopPluginServer));
+ }
+ 
+ /**
+- * Start servers for all enabled plugins that have a server entry.
+- * Called once on host server boot.
++ * Start the enabled always-on plugin servers. Called once on host server boot;
++ * every other plugin server starts at its first request.
+  */
+ export async function startEnabledPluginServers() {
+   const plugins = scanPlugins();
+   const config = getPluginsConfig();
+ 
+   for (const plugin of plugins) {
+-    if (!plugin.server) continue;
++    if (!plugin.server || !ALWAYS_ON.has(plugin.name)) continue;
+     if (config[plugin.name]?.enabled === false) continue;
+ 
+     const pluginDir = getPluginDir(plugin.name);
+diff --git a/server/modules/plugins/plugins.module.ts b/server/modules/plugins/plugins.module.ts
+index 62f5a8316c494c51d6e753ee0f5ce1dce50ba47d..8034c4ad469e2d40fef1b398601e65d41e33bda5 100644
+--- a/server/modules/plugins/plugins.module.ts
++++ b/server/modules/plugins/plugins.module.ts
+@@ -8,7 +8,7 @@ import {
+   resolvePluginAssetPath, savePluginsConfig, scanPlugins, uninstallPlugin, updatePluginFromGit,
+ } from './plugin-registry.service.js';
+ import {
+-  getPluginPort, isPluginRunning, startPluginServer, stopPluginServer,
++  getPluginPort, holdPluginServer, isPluginRunning, startPluginServer, stopPluginServer,
+ } from './plugin-process.service.js';
+ import { createPluginsRouter } from './plugins.routes.js';
+ import { createPluginsService } from './plugins.service.js';
+@@ -24,10 +24,13 @@ const pluginsService = createPluginsService({
+   uninstall: async (pluginName) => { await uninstallPlugin(pluginName); },
+   startServer: startPluginServer,
+   stopServer: async (pluginName) => { await stopPluginServer(pluginName); },
+-  getServerPort: getPluginPort, isServerRunning: isPluginRunning,
++  getServerPort: getPluginPort, isServerRunning: isPluginRunning, holdServer: holdPluginServer,
+   joinPath: path.join,
+   logError: (message, error) => console.error(message, error),
+ });
+ 
+ /** Plugin router assembled with filesystem, loader, and process adapters. */
+ export const pluginsRoutes = createPluginsRouter(pluginsService);
++
++/** Starts a plugin's server if needed and holds it until `release` is called. */
++export const openPluginServer = (pluginName: string) => pluginsService.prepareRpc(pluginName);
+diff --git a/server/modules/plugins/plugins.routes.ts b/server/modules/plugins/plugins.routes.ts
+index 9174f04c10a63e69d298c192d58cdf6b9b3420a2..339cac0a36b839040397b2d874259b9e0ddc3d22 100644
+--- a/server/modules/plugins/plugins.routes.ts
++++ b/server/modules/plugins/plugins.routes.ts
+@@ -38,7 +38,10 @@ export function createPluginsRouter(service: ReturnType<typeof createPluginsServ
+   router.post('/:name/update', respond((req) => service.update(routeParameter(req.params.name))));
+   router.all('/:name/rpc/*', async (req, res, next) => {
+     try {
+-      const { port, secrets } = await service.prepareRpc(routeParameter(req.params.name));
++      const { port, secrets, release } = await service.prepareRpc(routeParameter(req.params.name));
++      // The client may have left while the server was starting.
++      if (res.closed) release();
++      else res.once('close', release);
+       const headers: Record<string, string> = {
+         'content-type': String(req.headers['content-type'] ?? 'application/json'),
+       };
+diff --git a/server/modules/plugins/plugins.service.ts b/server/modules/plugins/plugins.service.ts
+index f7d13f698bcde7185ef57fe086c58b08ebbfa515..779f3927c6bb06101268010ee6e6bce8816f0683 100644
+--- a/server/modules/plugins/plugins.service.ts
++++ b/server/modules/plugins/plugins.service.ts
+@@ -25,6 +25,7 @@ type PluginDependencies = {
+   stopServer(pluginName: string): Promise<void>;
+   getServerPort(pluginName: string): number | undefined;
+   isServerRunning(pluginName: string): boolean;
++  holdServer(pluginName: string): () => void;
+   joinPath(...parts: string[]): string;
+   logError(message: string, error: unknown): void;
+ };
+@@ -99,9 +100,8 @@ export function createPluginsService(dependencies: PluginDependencies) {
+       config[pluginName] = { ...config[pluginName], enabled };
+       dependencies.saveConfig(config);
+       if (plugin.server && enabled) await startServerIfAvailable(plugin);
+-      if (plugin.server && !enabled && dependencies.isServerRunning(pluginName)) {
+-        await dependencies.stopServer(pluginName);
+-      }
++      // Unconditional: the server may still be starting.
++      if (plugin.server && !enabled) await dependencies.stopServer(pluginName);
+       return { success: true, name: pluginName, enabled };
+     },
+     async install(urlInput: unknown) {
+@@ -135,25 +135,32 @@ export function createPluginsService(dependencies: PluginDependencies) {
+       if (wasRunning) await startServerIfAvailable(plugin);
+       return { success: true, plugin };
+     },
++    /** Starts the server if needed. The caller must call `release` when its request or socket ends. */
+     async prepareRpc(pluginName: string) {
+       validatePluginName(pluginName);
+-      let port = dependencies.getServerPort(pluginName);
+-      if (!port) {
+-        const plugin = this.getManifest(pluginName);
+-        if (!plugin.server) throw new AppError('Plugin server is not running', { code: 'PLUGIN_SERVER_UNAVAILABLE', statusCode: 503 });
+-        if (!plugin.enabled) throw new AppError('Plugin is disabled', { code: 'PLUGIN_DISABLED', statusCode: 503 });
+-        const pluginDirectory = dependencies.joinPath(
+-          dependencies.getPluginsDirectory(),
+-          plugin.dirName ?? plugin.name,
+-        );
+-        port = await dependencies.startServer(pluginName, pluginDirectory, plugin.server);
++      const release = dependencies.holdServer(pluginName);
++      try {
++        let port = dependencies.getServerPort(pluginName);
++        if (!port) {
++          const plugin = this.getManifest(pluginName);
++          if (!plugin.server) throw new AppError('Plugin server is not running', { code: 'PLUGIN_SERVER_UNAVAILABLE', statusCode: 503 });
++          if (!plugin.enabled) throw new AppError('Plugin is disabled', { code: 'PLUGIN_DISABLED', statusCode: 503 });
++          const pluginDirectory = dependencies.joinPath(
++            dependencies.getPluginsDirectory(),
++            plugin.dirName ?? plugin.name,
++          );
++          port = await dependencies.startServer(pluginName, pluginDirectory, plugin.server);
++        }
++        const secrets = dependencies.readConfig()[pluginName]?.secrets ?? {};
++        return { port, secrets, release };
++      } catch (error) {
++        release();
++        throw error;
+       }
+-      const secrets = dependencies.readConfig()[pluginName]?.secrets ?? {};
+-      return { port, secrets };
+     },
+     async uninstall(pluginName: string) {
+       validatePluginName(pluginName);
+-      if (dependencies.isServerRunning(pluginName)) await dependencies.stopServer(pluginName);
++      await dependencies.stopServer(pluginName);
+       await dependencies.uninstall(pluginName);
+       return { success: true, name: pluginName };
+     },
+diff --git a/server/modules/plugins/tests/plugin-process.service.test.ts b/server/modules/plugins/tests/plugin-process.service.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5c2b893f72a2b9114ac1240b9d74c8b757cfa32
+--- /dev/null
++++ b/server/modules/plugins/tests/plugin-process.service.test.ts
+@@ -0,0 +1,83 @@
++import assert from 'node:assert/strict';
++import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
++import os from 'node:os';
++import path from 'node:path';
++import test, { after } from 'node:test';
++
++const IDLE_MS = 10 * 60_000;
++const originalHome = process.env.HOME;
++const home = await mkdtemp(path.join(os.tmpdir(), 'plugin-process-'));
++process.env.HOME = home;
++
++// The registry reads HOME when it is loaded, so import after setting it.
++const processes = await import('../plugin-process.service.js');
++
++const SERVER = "require('http').createServer((q, r) => r.end()).listen(0, function () {"
++  + ' console.log(JSON.stringify({ ready: true, port: this.address().port })); });';
++
++async function plugin(name: string) {
++  const directory = path.join(home, '.claude-code-ui', 'plugins', name);
++  await mkdir(directory, { recursive: true });
++  await writeFile(path.join(directory, 'server.js'), SERVER);
++  await writeFile(path.join(directory, 'manifest.json'),
++    JSON.stringify({ name, displayName: name, entry: 'server.js', server: 'server.js' }));
++  return directory;
++}
++
++after(async () => {
++  await processes.stopAllPlugins();
++  process.env.HOME = originalHome;
++  await rm(home, { recursive: true, force: true });
++});
++
++test('only always-on plugins start at boot, and they never idle out', async (t) => {
++  await plugin('workspace-scheduled-prompts');
++  await plugin('lazy');
++  t.mock.timers.enable({ apis: ['setTimeout'] });
++  await processes.startEnabledPluginServers();
++  assert.equal(processes.isPluginRunning('workspace-scheduled-prompts'), true);
++  assert.equal(processes.isPluginRunning('lazy'), false);
++  t.mock.timers.tick(IDLE_MS * 2);
++  assert.equal(processes.isPluginRunning('workspace-scheduled-prompts'), true);
++});
++
++test('concurrent first requests start one process, which stops once idle', async (t) => {
++  const directory = await plugin('demo');
++  t.mock.timers.enable({ apis: ['setTimeout'] });
++  const releases = [processes.holdPluginServer('demo'), processes.holdPluginServer('demo')];
++  const [first, second] = await Promise.all([
++    processes.startPluginServer('demo', directory, 'server.js'),
++    processes.startPluginServer('demo', directory, 'server.js'),
++  ]);
++  assert.equal(first, second);
++
++  // One request or socket still open: no stop, however long it lasts.
++  releases[0]();
++  releases[0]();
++  t.mock.timers.tick(IDLE_MS * 2);
++  assert.equal(processes.isPluginRunning('demo'), true);
++
++  releases[1]();
++  t.mock.timers.tick(IDLE_MS - 1);
++  // A new request restarts the idle period.
++  processes.holdPluginServer('demo')();
++  t.mock.timers.tick(IDLE_MS - 1);
++  assert.equal(processes.isPluginRunning('demo'), true);
++  t.mock.timers.tick(1);
++  assert.equal(processes.getPluginPort('demo'), null);
++
++  // A request right after the idle stop gets a new process that outlives the old one's exit.
++  const release = processes.holdPluginServer('demo');
++  const port = await processes.startPluginServer('demo', directory, 'server.js');
++  await processes.stopPluginServer('unknown');
++  assert.equal(processes.getPluginPort('demo'), port);
++  release();
++});
++
++test('stopping during a start leaves no process behind', async () => {
++  const directory = await plugin('starting');
++  const started = processes.startPluginServer('starting', directory, 'server.js');
++  await processes.stopPluginServer('starting');
++  await started;
++  assert.equal(processes.isPluginRunning('starting'), false);
++});
+diff --git a/server/modules/plugins/tests/plugins.service.test.ts b/server/modules/plugins/tests/plugins.service.test.ts
+index f8f9be20d7da98b1799dd992389e86ec94eb4c0a..f6f903f4e6e7bfbfa6159efcbad6fa113e668fc5 100644
+--- a/server/modules/plugins/tests/plugins.service.test.ts
++++ b/server/modules/plugins/tests/plugins.service.test.ts
+@@ -14,7 +14,7 @@ function dependencies(overrides: Partial<Dependencies> = {}): Dependencies {
+     update: async () => ({ name: 'plugin', dirName: 'plugin' }),
+     uninstall: async () => undefined, startServer: async () => 4000,
+     stopServer: async () => undefined, getServerPort: () => undefined,
+-    isServerRunning: () => false, joinPath: (...parts) => parts.join('/'),
++    isServerRunning: () => false, holdServer: () => () => undefined, joinPath: (...parts) => parts.join('/'),
+     logError: () => undefined, ...overrides,
+   };
+ }
+@@ -57,3 +57,26 @@ test('setEnabled persists configuration and starts an enabled plugin server', as
+   await service.setEnabled('demo', true);
+   assert.deepEqual(operations, ['save', 'start']);
+ });
++
++test('prepareRpc starts the server on the first request and holds it until release', async () => {
++  const operations: string[] = [];
++  const service = createPluginsService(dependencies({
++    scanPlugins: () => [{ name: 'demo', dirName: 'demo', enabled: true, server: 'server.js' }],
++    holdServer: () => { operations.push('hold'); return () => operations.push('release'); },
++    startServer: async () => { operations.push('start'); return 4000; },
++  }));
++  const { port, release } = await service.prepareRpc('demo');
++  assert.equal(port, 4000);
++  release();
++  assert.deepEqual(operations, ['hold', 'start', 'release']);
++});
++
++test('prepareRpc releases its hold when the plugin is disabled', async () => {
++  const operations: string[] = [];
++  const service = createPluginsService(dependencies({
++    scanPlugins: () => [{ name: 'demo', enabled: false, server: 'server.js' }],
++    holdServer: () => () => operations.push('release'),
++  }));
++  await assert.rejects(service.prepareRpc('demo'), /disabled/);
++  assert.deepEqual(operations, ['release']);
++});

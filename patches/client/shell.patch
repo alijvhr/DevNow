@@ -1,0 +1,192 @@
+diff --git a/src/modules/shell/Shell.tsx b/src/modules/shell/Shell.tsx
+index 075e07e17ae818fc37abc384fd36ffa8d65bb032..e38b469e5fff48c7140fc2a62525f9344d32403f 100644
+--- a/src/modules/shell/Shell.tsx
++++ b/src/modules/shell/Shell.tsx
+@@ -357,7 +357,7 @@ export default function Shell({
+                     sendInput(opt.number);
+                     setCliPromptOptions(null);
+                   }}
+-                  className="max-w-36 truncate rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
++                  className="max-w-36 truncate rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                   title={`${opt.number}. ${opt.label}`}
+                 >
+                   {opt.number}. {opt.label}
+diff --git a/src/modules/shell/ShellConnectionOverlay.tsx b/src/modules/shell/ShellConnectionOverlay.tsx
+index fe2dacb05d818620e5225c6cc864078fbbb57d40..1c39baa60ca115854b6bb6f1b1b867c30abcd948 100644
+--- a/src/modules/shell/ShellConnectionOverlay.tsx
++++ b/src/modules/shell/ShellConnectionOverlay.tsx
+@@ -24,7 +24,7 @@ export default function ShellConnectionOverlay({
+     return (
+       <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/90">
+         <div className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+-          <Loader2 className="h-4 w-4 animate-spin text-blue-600 dark:text-blue-300" aria-hidden="true" />
++          <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+           <span>{loadingLabel}</span>
+         </div>
+       </div>
+diff --git a/src/modules/shell/ShellHeader.tsx b/src/modules/shell/ShellHeader.tsx
+index 9d4543be5f6500bd3f8dc89f3f5a3e8a41ff1544..1fcefe2c70d82308b6dfd1e2476d7d140ef3d8c1 100644
+--- a/src/modules/shell/ShellHeader.tsx
++++ b/src/modules/shell/ShellHeader.tsx
+@@ -57,14 +57,14 @@ export default function ShellHeader({
+           <div className={`h-2 w-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+ 
+           {hasSession && sessionDisplayNameShort && (
+-            <span className="text-xs text-blue-600 dark:text-blue-300">({sessionDisplayNameShort}...)</span>
++            <span className="text-xs text-primary">({sessionDisplayNameShort}...)</span>
+           )}
+ 
+           {!hasSession && <span className="text-xs text-muted-foreground">{statusNewSessionText}</span>}
+ 
+           {!isInitialized && <span className="text-xs text-yellow-700 dark:text-yellow-400">{statusInitializingText}</span>}
+ 
+-          {isRestarting && <span className="text-xs text-blue-600 dark:text-blue-400">{statusRestartingText}</span>}
++          {isRestarting && <span className="text-xs text-primary">{statusRestartingText}</span>}
+         </div>
+ 
+         <div className="flex items-center gap-2">
+@@ -105,7 +105,7 @@ export default function ShellHeader({
+             type="button"
+             onClick={onRestart}
+             disabled={disableRestart}
+-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground shadow-sm transition-colors hover:border-blue-400/70 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-400/70 focus:ring-offset-2 focus:ring-offset-card disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-60 disabled:shadow-none"
++            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground shadow-sm transition-colors hover:border-primary/70 hover:bg-primary hover:text-white focus:outline-none focus:ring-2 focus:ring-primary/70 focus:ring-offset-2 focus:ring-offset-card disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-60 disabled:shadow-none"
+             title={restartTitle}
+           >
+             <RotateCcw className={`h-3.5 w-3.5 ${isRestarting ? 'animate-spin' : ''}`} aria-hidden="true" />
+diff --git a/src/modules/shell/TerminalShortcutsPanel.tsx b/src/modules/shell/TerminalShortcutsPanel.tsx
+index 5d8179fe30abbc6db42cdf81cda1526b111be8df..71235dda449300b64cb76308d46dbf2478733097 100644
+--- a/src/modules/shell/TerminalShortcutsPanel.tsx
++++ b/src/modules/shell/TerminalShortcutsPanel.tsx
+@@ -47,11 +47,11 @@ type TerminalShortcutsPanelProps = {
+ const preventFocusSteal = (e: React.PointerEvent) => e.preventDefault();
+ 
+ const KEY_BTN =
+-  'shrink-0 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors select-none active:bg-blue-600 active:text-white active:border-blue-600 disabled:cursor-not-allowed disabled:opacity-40';
++  'shrink-0 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors select-none active:bg-primary active:text-white active:border-primary disabled:cursor-not-allowed disabled:opacity-40';
+ const KEY_BTN_ACTIVE =
+-  'shrink-0 rounded-md border border-blue-500 bg-blue-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors select-none disabled:cursor-not-allowed disabled:opacity-40';
++  'shrink-0 rounded-md border border-primary bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors select-none disabled:cursor-not-allowed disabled:opacity-40';
+ const ICON_BTN =
+-  'shrink-0 rounded-md border border-border bg-muted p-1.5 text-foreground transition-colors select-none active:bg-blue-600 active:text-white active:border-blue-600 disabled:cursor-not-allowed disabled:opacity-40';
++  'shrink-0 rounded-md border border-border bg-muted p-1.5 text-foreground transition-colors select-none active:bg-primary active:text-white active:border-primary disabled:cursor-not-allowed disabled:opacity-40';
+ 
+ /** Rendered by Shell's full and minimal views to send keys a mobile keyboard cannot produce, such as Esc, Tab, Ctrl and the arrows. */
+ export default function TerminalShortcutsPanel({
+diff --git a/src/modules/shell/hooks/useShellTerminal.ts b/src/modules/shell/hooks/useShellTerminal.ts
+index 89604736e49437055e5b0a768f073d41c8a33d96..a47416e3147f9aad83d5c91693be1502ddc256be 100644
+--- a/src/modules/shell/hooks/useShellTerminal.ts
++++ b/src/modules/shell/hooks/useShellTerminal.ts
+@@ -5,14 +5,15 @@ import { FitAddon } from '@xterm/addon-fit';
+ import { WebLinksAddon } from '@xterm/addon-web-links';
+ import { WebglAddon } from '@xterm/addon-webgl';
+ import { Terminal } from '@xterm/xterm';
+-import type { ITerminalOptions } from '@xterm/xterm';
++import type { ITerminalOptions, ITheme } from '@xterm/xterm';
+ 
+-import { useTheme } from '@/shared/context/ThemeContext';
++import { useTheme, type ColorTheme } from '@/shared/context/ThemeContext';
+ import type { MobileTerminalSelectionManager, Project } from '@/shared/types';
+ import { copyTextToClipboard } from '@/shared/utils';
+ import { TERMINAL_INIT_DELAY_MS } from '@/shared/constants';
+ import { installMobileTerminalSelection } from '@/modules/shell/utils/mobileTerminalSelection';
+ import { sendSocketMessage } from '@/modules/shell/utils/socket';
++import { readThemeColor } from '@/shared/themeColors';
+ import { ensureXtermFocusStyles } from '@/modules/shell/utils/terminalStyles';
+ 
+ const TERMINAL_RESIZE_DELAY_MS = 50;
+@@ -120,6 +121,40 @@ const LIGHT_TERMINAL_COLORS: TerminalColorOptions = {
+   },
+ };
+ 
++// Non-default color themes take background, foreground, cursor, selection and the
++// six ANSI hues from the CSS variables in index.css; the rest stays as above.
++const ANSI_HUES = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan'] as const;
++
++function getTerminalColors(isDarkMode: boolean, colorTheme: ColorTheme): TerminalColorOptions {
++  const base = isDarkMode ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS;
++  if (colorTheme === 'default') {
++    return base;
++  }
++  const background = readThemeColor('--background') ?? base.theme?.background;
++  const foreground = readThemeColor('--foreground') ?? base.theme?.foreground;
++  const primary = readThemeColor('--primary');
++  const ansi: ITheme = {};
++  for (const hue of ANSI_HUES) {
++    const color = readThemeColor(`--c-${hue}`);
++    if (color) {
++      ansi[hue] = color;
++      ansi[`bright${hue[0].toUpperCase()}${hue.slice(1)}` as 'brightRed'] = color;
++    }
++  }
++  return {
++    ...base,
++    theme: {
++      ...base.theme,
++      ...ansi,
++      background,
++      foreground,
++      cursor: foreground,
++      cursorAccent: background,
++      ...(primary && { selectionBackground: `${primary}66`, selectionForeground: undefined }),
++    },
++  };
++}
++
+ // CLIs running inside the pty (e.g. `claude auth login`'s "press c to copy"
+ // device-flow prompt) write to the clipboard via an OSC 52 escape sequence,
+ // not a browser event — xterm.js ignores OSC 52 unless a clipboard addon is
+@@ -184,12 +219,13 @@ export function useShellTerminal({
+   isRestarting,
+   closeSocket,
+ }: UseShellTerminalOptions): UseShellTerminalResult {
+-  const { isDarkMode } = useTheme();
++  const { isDarkMode, colorTheme } = useTheme();
+   const [isInitialized, setIsInitialized] = useState(false);
+   // Read through a ref when the terminal is created: with the theme in that
+   // effect's dependencies, a toggle would dispose the terminal and close the
+   // socket instead of repainting the session that is running.
+   const isDarkModeRef = useRef(isDarkMode);
++  const colorThemeRef = useRef(colorTheme);
+   const resizeTimeoutRef = useRef<number | null>(null);
+   const mobileSelectionRef = useRef<MobileTerminalSelectionManager | null>(null);
+   const selectedProjectKey = selectedProject?.fullPath || selectedProject?.path || '';
+@@ -231,7 +267,7 @@ export function useShellTerminal({
+ 
+     const nextTerminal = new Terminal({
+       ...TERMINAL_OPTIONS,
+-      ...(isDarkModeRef.current ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS),
++      ...getTerminalColors(isDarkModeRef.current, colorThemeRef.current),
+     });
+     terminalRef.current = nextTerminal;
+ 
+@@ -419,16 +455,17 @@ export function useShellTerminal({
+ 
+   useEffect(() => {
+     isDarkModeRef.current = isDarkMode;
++    colorThemeRef.current = colorTheme;
+ 
+     const currentTerminal = terminalRef.current;
+     if (!currentTerminal) {
+       return;
+     }
+ 
+-    const colors = isDarkMode ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS;
++    const colors = getTerminalColors(isDarkMode, colorTheme);
+     currentTerminal.options.theme = colors.theme;
+     currentTerminal.options.minimumContrastRatio = colors.minimumContrastRatio;
+-  }, [isDarkMode, terminalRef]);
++  }, [isDarkMode, colorTheme, terminalRef]);
+ 
+   return {
+     isInitialized,
+diff --git a/src/modules/shell/index.ts b/src/modules/shell/index.ts
+index 4fbe589d9a3045eb88cc32b7bff08c8a98a1cd2a..028d3aa977e6fe37ca49ee1e676c6f048d992b11 100644
+--- a/src/modules/shell/index.ts
++++ b/src/modules/shell/index.ts
+@@ -1 +1,4 @@
+-export { default as Shell } from '@/modules/shell/Shell';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const Shell = lazy(() => import('@/modules/shell/Shell'));

@@ -1,0 +1,3090 @@
+diff --git a/src/modules/i18n/LanguageSelector.tsx b/src/modules/i18n/LanguageSelector.tsx
+index dec22bdf6288dfef01fa8ccf37895557fa3b02a9..c30686674d49adc6ab8ad21c2e6095977536ae7c 100644
+--- a/src/modules/i18n/LanguageSelector.tsx
++++ b/src/modules/i18n/LanguageSelector.tsx
+@@ -1,27 +1,18 @@
+ 
+ 
+ import { useTranslation } from 'react-i18next';
+-import { Languages } from 'lucide-react';
+ 
+ import { languages } from '@/modules/i18n/languages';
+ 
+-type LanguageSelectorProps = {
+-  compact?: boolean;
+-};
+-
+ /**
+  * Language Selector Component
+  *
+  * A dropdown component for selecting the application language.
+  * Automatically updates the i18n language and persists it as a user preference.
+  *
+- * Used by the settings module (appearance tab) and the quick-settings-panel module
+- * so the user can switch language from either surface.
+- *
+- * Props:
+- * @param {boolean} compact - If true, uses compact style (default: false)
++ * Used by the settings module (appearance tab).
+  */
+-export default function LanguageSelector({ compact = false }: LanguageSelectorProps) {
++export default function LanguageSelector() {
+   const { i18n, t } = useTranslation('settings');
+ 
+   const handleLanguageChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+@@ -29,30 +20,6 @@ export default function LanguageSelector({ compact = false }: LanguageSelectorPr
+     i18n.changeLanguage(newLanguage);
+   };
+ 
+-  // Compact style for QuickSettingsPanel
+-  if (compact) {
+-    return (
+-      <div className="flex items-center justify-between rounded-lg border border-transparent bg-muted/50 p-3 transition-colors hover:border-border hover:bg-accent">
+-        <span className="flex items-center gap-2 text-sm text-foreground">
+-          <Languages className="h-4 w-4 text-muted-foreground" />
+-          {t('account.language')}
+-        </span>
+-        <select
+-          value={i18n.language}
+-          onChange={handleLanguageChange}
+-          className="w-auto min-w-[120px] max-w-[160px] rounded-lg border border-input bg-card p-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+-        >
+-          {languages.map((lang) => (
+-            <option key={lang.value} value={lang.value}>
+-              {lang.nativeName}
+-            </option>
+-          ))}
+-        </select>
+-      </div>
+-    );
+-  }
+-
+-  // Full style for Settings page
+   return (
+     <div className="flex items-center justify-between px-4 py-3.5">
+       <div>
+diff --git a/src/modules/i18n/config.ts b/src/modules/i18n/config.ts
+index 6bcc026a5c85220253fab01dfc9fe3d44849e5f9..4d142f9c70a0d8753acac59a7a8aec36ecaca2a8 100644
+--- a/src/modules/i18n/config.ts
++++ b/src/modules/i18n/config.ts
+@@ -1,168 +1,12 @@
+ /**
+- * i18n Configuration
+- *
+- * Configures i18next for internationalization support.
+- * Features:
+- * - Lazy-loading of translation namespaces
+- * - Language detection from localStorage
+- * - Fallback to English for missing translations
+- * - Development mode warnings for missing keys
++ * i18next setup: English is bundled, because every other language falls back
++ * to it, and the chosen language's files are fetched when it is first used.
+  */
+ 
+ import i18n from 'i18next';
++import type { BackendModule } from 'i18next';
+ import { initReactI18next } from 'react-i18next';
+ 
+-// Import translation resources
+-import enCommon from '@/modules/i18n/locales/en/common.json';
+-import enSettings from '@/modules/i18n/locales/en/settings.json';
+-import enAuth from '@/modules/i18n/locales/en/auth.json';
+-import enSidebar from '@/modules/i18n/locales/en/sidebar.json';
+-import enChat from '@/modules/i18n/locales/en/chat.json';
+-import enCodeEditor from '@/modules/i18n/locales/en/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import enTasks from '@/modules/i18n/locales/en/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import enGit from '@/modules/i18n/locales/en/git.json';
+-
+-import frCommon from '@/modules/i18n/locales/fr/common.json';
+-import frSettings from '@/modules/i18n/locales/fr/settings.json';
+-import frAuth from '@/modules/i18n/locales/fr/auth.json';
+-import frSidebar from '@/modules/i18n/locales/fr/sidebar.json';
+-import frChat from '@/modules/i18n/locales/fr/chat.json';
+-import frCodeEditor from '@/modules/i18n/locales/fr/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import frTasks from '@/modules/i18n/locales/fr/tasks.json';
+-
+-import esCommon from '@/modules/i18n/locales/es/common.json';
+-import esSettings from '@/modules/i18n/locales/es/settings.json';
+-import esAuth from '@/modules/i18n/locales/es/auth.json';
+-import esSidebar from '@/modules/i18n/locales/es/sidebar.json';
+-import esChat from '@/modules/i18n/locales/es/chat.json';
+-import esCodeEditor from '@/modules/i18n/locales/es/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import esTasks from '@/modules/i18n/locales/es/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import esGit from '@/modules/i18n/locales/es/git.json';
+-
+-import koCommon from '@/modules/i18n/locales/ko/common.json';
+-import koSettings from '@/modules/i18n/locales/ko/settings.json';
+-import koAuth from '@/modules/i18n/locales/ko/auth.json';
+-import koSidebar from '@/modules/i18n/locales/ko/sidebar.json';
+-import koChat from '@/modules/i18n/locales/ko/chat.json';
+-import koCodeEditor from '@/modules/i18n/locales/ko/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import koTasks from '@/modules/i18n/locales/ko/tasks.json';
+-
+-import zhCommon from '@/modules/i18n/locales/zh-CN/common.json';
+-import zhSettings from '@/modules/i18n/locales/zh-CN/settings.json';
+-import zhAuth from '@/modules/i18n/locales/zh-CN/auth.json';
+-import zhSidebar from '@/modules/i18n/locales/zh-CN/sidebar.json';
+-import zhChat from '@/modules/i18n/locales/zh-CN/chat.json';
+-import zhCodeEditor from '@/modules/i18n/locales/zh-CN/codeEditor.json';
+-import zhTasks from '@/modules/i18n/locales/zh-CN/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import zhGit from '@/modules/i18n/locales/zh-CN/git.json';
+-
+-import jaCommon from '@/modules/i18n/locales/ja/common.json';
+-import jaSettings from '@/modules/i18n/locales/ja/settings.json';
+-import jaAuth from '@/modules/i18n/locales/ja/auth.json';
+-import jaSidebar from '@/modules/i18n/locales/ja/sidebar.json';
+-import jaChat from '@/modules/i18n/locales/ja/chat.json';
+-import jaCodeEditor from '@/modules/i18n/locales/ja/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import jaTasks from '@/modules/i18n/locales/ja/tasks.json';
+-
+-import ruCommon from '@/modules/i18n/locales/ru/common.json';
+-import ruSettings from '@/modules/i18n/locales/ru/settings.json';
+-import ruAuth from '@/modules/i18n/locales/ru/auth.json';
+-import ruSidebar from '@/modules/i18n/locales/ru/sidebar.json';
+-import ruChat from '@/modules/i18n/locales/ru/chat.json';
+-import ruCodeEditor from '@/modules/i18n/locales/ru/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import ruTasks from '@/modules/i18n/locales/ru/tasks.json';
+-
+-import deCommon from '@/modules/i18n/locales/de/common.json';
+-import deSettings from '@/modules/i18n/locales/de/settings.json';
+-import deAuth from '@/modules/i18n/locales/de/auth.json';
+-import deSidebar from '@/modules/i18n/locales/de/sidebar.json';
+-import deChat from '@/modules/i18n/locales/de/chat.json';
+-import deCodeEditor from '@/modules/i18n/locales/de/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import deTasks from '@/modules/i18n/locales/de/tasks.json';
+-
+-import trCommon from '@/modules/i18n/locales/tr/common.json';
+-import trSettings from '@/modules/i18n/locales/tr/settings.json';
+-import trAuth from '@/modules/i18n/locales/tr/auth.json';
+-import trSidebar from '@/modules/i18n/locales/tr/sidebar.json';
+-import trChat from '@/modules/i18n/locales/tr/chat.json';
+-import trCodeEditor from '@/modules/i18n/locales/tr/codeEditor.json';
+-import trTasks from '@/modules/i18n/locales/tr/tasks.json';
+-import trGit from '@/modules/i18n/locales/tr/git.json';
+-import itCommon from '@/modules/i18n/locales/it/common.json';
+-import itSettings from '@/modules/i18n/locales/it/settings.json';
+-import itAuth from '@/modules/i18n/locales/it/auth.json';
+-import itSidebar from '@/modules/i18n/locales/it/sidebar.json';
+-import itChat from '@/modules/i18n/locales/it/chat.json';
+-import itCodeEditor from '@/modules/i18n/locales/it/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import itTasks from '@/modules/i18n/locales/it/tasks.json';
+-
+-import idCommon from '@/modules/i18n/locales/id/common.json';
+-import idSettings from '@/modules/i18n/locales/id/settings.json';
+-import idAuth from '@/modules/i18n/locales/id/auth.json';
+-import idSidebar from '@/modules/i18n/locales/id/sidebar.json';
+-import idChat from '@/modules/i18n/locales/id/chat.json';
+-import idCodeEditor from '@/modules/i18n/locales/id/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import idTasks from '@/modules/i18n/locales/id/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import idGit from '@/modules/i18n/locales/id/git.json';
+-
+-import csCommon from '@/modules/i18n/locales/cs/common.json';
+-import csSettings from '@/modules/i18n/locales/cs/settings.json';
+-import csAuth from '@/modules/i18n/locales/cs/auth.json';
+-import csSidebar from '@/modules/i18n/locales/cs/sidebar.json';
+-import csChat from '@/modules/i18n/locales/cs/chat.json';
+-import csCodeEditor from '@/modules/i18n/locales/cs/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import csTasks from '@/modules/i18n/locales/cs/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import csGit from '@/modules/i18n/locales/cs/git.json';
+-
+-import heCommon from '@/modules/i18n/locales/he/common.json';
+-import heSettings from '@/modules/i18n/locales/he/settings.json';
+-import heAuth from '@/modules/i18n/locales/he/auth.json';
+-import heSidebar from '@/modules/i18n/locales/he/sidebar.json';
+-import heChat from '@/modules/i18n/locales/he/chat.json';
+-import heCodeEditor from '@/modules/i18n/locales/he/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import heTasks from '@/modules/i18n/locales/he/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import heGit from '@/modules/i18n/locales/he/git.json';
+-
+-import zhTWCommon from '@/modules/i18n/locales/zh-TW/common.json';
+-import zhTWSettings from '@/modules/i18n/locales/zh-TW/settings.json';
+-import zhTWAuth from '@/modules/i18n/locales/zh-TW/auth.json';
+-import zhTWSidebar from '@/modules/i18n/locales/zh-TW/sidebar.json';
+-import zhTWChat from '@/modules/i18n/locales/zh-TW/chat.json';
+-import zhTWCodeEditor from '@/modules/i18n/locales/zh-TW/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import zhTWTasks from '@/modules/i18n/locales/zh-TW/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import zhTWGit from '@/modules/i18n/locales/zh-TW/git.json';
+-
+-import ptBRCommon from '@/modules/i18n/locales/pt-BR/common.json';
+-import ptBRSettings from '@/modules/i18n/locales/pt-BR/settings.json';
+-import ptBRAuth from '@/modules/i18n/locales/pt-BR/auth.json';
+-import ptBRSidebar from '@/modules/i18n/locales/pt-BR/sidebar.json';
+-import ptBRChat from '@/modules/i18n/locales/pt-BR/chat.json';
+-import ptBRCodeEditor from '@/modules/i18n/locales/pt-BR/codeEditor.json';
+-// oxlint-disable-next-line importx/order
+-import ptBRTasks from '@/modules/i18n/locales/pt-BR/tasks.json';
+-// oxlint-disable-next-line importx/order
+-import ptBRGit from '@/modules/i18n/locales/pt-BR/git.json';
+-
+-// Import supported languages configuration
+ import { languages } from '@/modules/i18n/languages';
+ import {
+   readUserPreference,
+@@ -170,6 +14,25 @@ import {
+   writeUserPreference,
+ } from '@/shared/userSettings';
+ 
++type Messages = Record<string, unknown>;
++
++const english = import.meta.glob<Messages>('./locales/en/*.json', { eager: true, import: 'default' });
++const translations = import.meta.glob<Messages>(['./locales/*/*.json', '!./locales/en/*.json'], { import: 'default' });
++
++const translationFiles: BackendModule = {
++  type: 'backend',
++  init: () => undefined,
++  read: (language, namespace, done) => {
++    // Not every language has every file; what is missing shows in English.
++    const load = translations[`./locales/${language}/${namespace}.json`];
++    if (!load) {
++      done(null, {});
++      return;
++    }
++    load().then((messages) => done(null, messages), (error: Error) => done(error, false));
++  },
++};
++
+ // The chosen language lives in auth.db so it follows the user between devices.
+ // It is read synchronously from the preference mirror because i18n has to be
+ // configured at module load, long before any request could resolve.
+@@ -182,188 +45,23 @@ const getSavedLanguage = (): string => {
+   return 'en';
+ };
+ 
+-// Initialize i18next
+-i18n
+-  .use(initReactI18next) // Pass i18n instance to react-i18next
++/** Resolves once the saved language can be shown; the app renders after it. */
++export const i18nReady = i18n
++  .use(initReactI18next)
++  .use(translationFiles)
+   .init({
+-    // Resources containing all translations
+     resources: {
+-      en: {
+-        common: enCommon,
+-        settings: enSettings,
+-        auth: enAuth,
+-        sidebar: enSidebar,
+-        chat: enChat,
+-        codeEditor: enCodeEditor,
+-        tasks: enTasks,
+-git: enGit,
+-      },
+-      fr: {
+-        common: frCommon,
+-        settings: frSettings,
+-        auth: frAuth,
+-        sidebar: frSidebar,
+-        chat: frChat,
+-        codeEditor: frCodeEditor,
+-        tasks: frTasks,
+-      },
+-      es: {
+-        common: esCommon,
+-        settings: esSettings,
+-        auth: esAuth,
+-        sidebar: esSidebar,
+-        chat: esChat,
+-        codeEditor: esCodeEditor,
+-        tasks: esTasks,
+-        git: esGit,
+-      },
+-      ko: {
+-        common: koCommon,
+-        settings: koSettings,
+-        auth: koAuth,
+-        sidebar: koSidebar,
+-        chat: koChat,
+-        codeEditor: koCodeEditor,
+-        tasks: koTasks,
+-      },
+-      'zh-CN': {
+-        common: zhCommon,
+-        settings: zhSettings,
+-        auth: zhAuth,
+-        sidebar: zhSidebar,
+-        chat: zhChat,
+-        codeEditor: zhCodeEditor,
+-        tasks: zhTasks,
+-        git: zhGit,
+-      },
+-      ja: {
+-        common: jaCommon,
+-        settings: jaSettings,
+-        auth: jaAuth,
+-        sidebar: jaSidebar,
+-        chat: jaChat,
+-        codeEditor: jaCodeEditor,
+-        tasks: jaTasks,
+-      },
+-      ru: {
+-        common: ruCommon,
+-        settings: ruSettings,
+-        auth: ruAuth,
+-        sidebar: ruSidebar,
+-        chat: ruChat,
+-        codeEditor: ruCodeEditor,
+-        tasks: ruTasks,
+-      },
+-      de: {
+-        common: deCommon,
+-        settings: deSettings,
+-        auth: deAuth,
+-        sidebar: deSidebar,
+-        chat: deChat,
+-        codeEditor: deCodeEditor,
+-        tasks: deTasks,
+-      },
+-      tr: {
+-        common: trCommon,
+-        settings: trSettings,
+-        auth: trAuth,
+-        sidebar: trSidebar,
+-        chat: trChat,
+-        codeEditor: trCodeEditor,
+-        tasks: trTasks,
+-        git: trGit,
+-      },
+-      it: {
+-        common: itCommon,
+-        settings: itSettings,
+-        auth: itAuth,
+-        sidebar: itSidebar,
+-        chat: itChat,
+-        codeEditor: itCodeEditor,
+-        tasks: itTasks,
+-      },
+-      id: {
+-        common: idCommon,
+-        settings: idSettings,
+-        auth: idAuth,
+-        sidebar: idSidebar,
+-        chat: idChat,
+-        codeEditor: idCodeEditor,
+-        tasks: idTasks,
+-        git: idGit,
+-      },
+-      cs: {
+-        common: csCommon,
+-        settings: csSettings,
+-        auth: csAuth,
+-        sidebar: csSidebar,
+-        chat: csChat,
+-        codeEditor: csCodeEditor,
+-        tasks: csTasks,
+-        git: csGit,
+-      },
+-      he: {
+-        common: heCommon,
+-        settings: heSettings,
+-        auth: heAuth,
+-        sidebar: heSidebar,
+-        chat: heChat,
+-        codeEditor: heCodeEditor,
+-        tasks: heTasks,
+-        git: heGit,
+-      },
+-      'zh-TW': {
+-        common: zhTWCommon,
+-        settings: zhTWSettings,
+-        auth: zhTWAuth,
+-        sidebar: zhTWSidebar,
+-        chat: zhTWChat,
+-        codeEditor: zhTWCodeEditor,
+-        tasks: zhTWTasks,
+-        git: zhTWGit,
+-      },
+-      'pt-BR': {
+-        common: ptBRCommon,
+-        settings: ptBRSettings,
+-        auth: ptBRAuth,
+-        sidebar: ptBRSidebar,
+-        chat: ptBRChat,
+-        codeEditor: ptBRCodeEditor,
+-        tasks: ptBRTasks,
+-        git: ptBRGit,
+-      },
++      en: Object.fromEntries(Object.entries(english).map(([file, messages]) => [file.slice('./locales/en/'.length, -'.json'.length), messages])),
+     },
+-
+-    // Default language
++    partialBundledLanguages: true,
+     lng: getSavedLanguage(),
+-
+-    // Fallback language when a translation is missing
+     fallbackLng: 'en',
+-
+-    // Enable debug mode in development (logs missing keys to console)
+-    debug: false,
+-
+-    // Namespaces - load only what's needed
+     ns: ['common', 'settings', 'auth', 'sidebar', 'chat', 'codeEditor', 'tasks', 'git'],
+     defaultNS: 'common',
+-
+-    // Key separator for nested keys (default: '.')
+-    keySeparator: '.',
+-
+-    // Namespace separator (default: ':')
+-    nsSeparator: ':',
+-
+-    // Save missing translations (disabled - requires manual review)
+-    saveMissing: false,
+-
+-    // Interpolation settings
+     interpolation: {
+       escapeValue: false, // React already escapes values
+     },
+-
+-    // React-specific settings
+     react: {
+-      useSuspense: true, // Use Suspense for lazy-loading
+       bindI18n: 'languageChanged', // Re-render on language change
+       bindI18nStore: false, // Don't re-render on resource changes
+     },
+diff --git a/src/modules/i18n/index.ts b/src/modules/i18n/index.ts
+index 73016318d6bc47464cbcc40ebe988f2e25be81e9..85cece4eb689499311ffc9db789b4e8ee460654e 100644
+--- a/src/modules/i18n/index.ts
++++ b/src/modules/i18n/index.ts
+@@ -1,2 +1,2 @@
+-export { default as i18n } from '@/modules/i18n/config';
++export { default as i18n, i18nReady } from '@/modules/i18n/config';
+ export { default as LanguageSelector } from '@/modules/i18n/LanguageSelector';
+diff --git a/src/modules/i18n/languages.ts b/src/modules/i18n/languages.ts
+index 118493fdbaed7616b0c0522b9a4280f101013af2..82eeaa97dd5edba7ad74f309107df942ba5640ef 100644
+--- a/src/modules/i18n/languages.ts
++++ b/src/modules/i18n/languages.ts
+@@ -91,18 +91,3 @@ export const languages: Language[] = [
+     nativeName: 'Português (Brasil)',
+   },
+ ];
+-
+-/** Get language object by value, or undefined when it is not supported. */
+-export const getLanguage = (value: string): Language | undefined => {
+-  return languages.find(lang => lang.value === value);
+-};
+-
+-/** Get all supported language codes. */
+-export const getLanguageValues = (): string[] => {
+-  return languages.map(lang => lang.value);
+-};
+-
+-/** Check whether a language code is supported. */
+-export const isLanguageSupported = (value: string): boolean => {
+-  return languages.some(lang => lang.value === value);
+-};
+diff --git a/src/modules/i18n/locales/cs/auth.json b/src/modules/i18n/locales/cs/auth.json
+index 405ab10a6339d4a9ad1b32dc40fae03120c905e1..61be8466945219dbba5435d0925d975766837fa1 100644
+--- a/src/modules/i18n/locales/cs/auth.json
++++ b/src/modules/i18n/locales/cs/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Vítejte zpět",
+-    "description": "Přihlaste se ke svému účtu CloudCLI na vlastním serveru",
++    "description": "Přihlaste se ke svému účtu DevNow na vlastním serveru",
+     "username": "Uživatelské jméno",
+     "password": "Heslo",
+     "submit": "Přihlásit se",
+@@ -15,7 +15,7 @@
+       "username": "Zadejte uživatelské jméno",
+       "password": "Zadejte heslo"
+     },
+-    "footerText": "Pro přístup do CloudCLI zadejte přihlašovací údaje"
++    "footerText": "Pro přístup do DevNow zadejte přihlašovací údaje"
+   },
+   "register": {
+     "title": "Vytvoření účtu",
+@@ -84,6 +84,6 @@
+     "hide": "Skrýt heslo",
+     "show": "Zobrazit heslo",
+     "loadingState": "Načítání stavu přihlášení…",
+-    "openSource": "CloudCLI je open source"
++    "openSource": "DevNow je open source"
+   }
+ }
+diff --git a/src/modules/i18n/locales/cs/chat.json b/src/modules/i18n/locales/cs/chat.json
+index 440b260b2c9d7db73cecfb0c6bdecf03c5460fc0..8290f4a7eefe4aa1682494a70eb3696b52d25556 100644
+--- a/src/modules/i18n/locales/cs/chat.json
++++ b/src/modules/i18n/locales/cs/chat.json
+@@ -185,7 +185,8 @@
+       "willSend": "Odešle se po dokončení",
+       "edit": "Upravit zprávu ve frontě",
+       "delete": "Smazat zprávu ve frontě"
+-    }
++    },
++    "routeSessionUnresolved": "Tato konverzace se ještě načítá. Chvíli počkejte, nebo ji znovu otevřete v postranním panelu a odešlete znovu."
+   },
+   "composer": {
+     "reasoning": "Uvažování",
+diff --git a/src/modules/i18n/locales/cs/common.json b/src/modules/i18n/locales/cs/common.json
+index 92dc71673699a7e54e71ebb8a2711e9d693914d2..15a657e2f261cbefa1074b6e92386840d3fb9559 100644
+--- a/src/modules/i18n/locales/cs/common.json
++++ b/src/modules/i18n/locales/cs/common.json
+@@ -103,7 +103,7 @@
+     "openInEditor": "Otevřít v editoru"
+   },
+   "mainContent": {
+-    "loading": "Načítání CloudCLI",
++    "loading": "Načítání DevNow",
+     "settingUpWorkspace": "Připravuje se váš pracovní prostor...",
+     "chooseProject": "Vyberte projekt",
+     "selectProjectDescription": "Vyberte projekt v postranním panelu a začněte programovat s asistentem Claude. Každý projekt obsahuje vaše relace chatu a historii souborů.",
+diff --git a/src/modules/i18n/locales/cs/settings.json b/src/modules/i18n/locales/cs/settings.json
+index acd98ecc71f8faa48e6f94408aa719c66535c67f..1c9a8b16859dd90609ec5ffc5ba2ce59114cba9a 100644
+--- a/src/modules/i18n/locales/cs/settings.json
++++ b/src/modules/i18n/locales/cs/settings.json
+@@ -135,16 +135,10 @@
+       "unsupported": "Tento systém nepodporuje desktopová oznámení."
+     },
+     "sound": {
+-      "title": "Zvuk",
+-      "description": "Přehrát krátký tón, když běh chatu skončí nebo čeká na schválení nástroje.",
+-      "enabled": "Zapnuto",
+       "test": "Vyzkoušet zvuk"
+     },
+     "events": {
+-      "title": "Typy událostí",
+-      "actionRequired": "Vyžadována akce",
+-      "stop": "Běh zastaven",
+-      "error": "Běh selhal"
++      "title": "Typy událostí"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -159,7 +153,6 @@
+       "remove": "Odebrat",
+       "confirmRemove": "Odebrat tento webhook? Jeho URL a podpisový klíč budou smazány.",
+       "payloadNote": "Každá událost obsahuje jen svůj typ, poskytovatele, ID relace a výsledek. Prompty, zprávy ani výstupy se nikdy neodesílají.",
+-      "eventsNote": "Webhooky se řídí volbami „Běh zastaven“ a „Běh selhal“ v sekci Typy událostí.",
+       "secret": {
+         "title": "Podpisový klíč",
+         "description": "Umožňuje příjemci ověřit každý požadavek (podpis Standard Webhooks).",
+@@ -435,7 +428,7 @@
+       "versionUnavailable": "Verzi se nepodařilo zjistit",
+       "updateAvailable": "K dispozici je aktualizace: v{{version}}",
+       "upToDate": "Aktuální",
+-      "bundled": "Dodává se s CloudCLI a aktualizuje se spolu s ním.",
++      "bundled": "Dodává se s DevNow a aktualizuje se spolu s ním.",
+       "platform": "Spravováno hostingovou platformou.",
+       "updateTo": "Aktualizovat na v{{version}}",
+       "runUpdater": "Spustit aktualizaci",
+@@ -601,7 +594,7 @@
+     },
+     "managed": {
+       "badge": "Spravováno",
+-      "hint": "Spravuje CloudCLI."
++      "hint": "Spravuje DevNow."
+     },
+     "help": {
+       "title": "O MCP pro Codex",
+@@ -633,7 +626,7 @@
+     "docs": "Dokumentace",
+     "sections": {
+       "officialTitle": "Oficiální pluginy",
+-      "officialDescription": "Spravuje je tým CloudCLI a jsou připravené k přímé instalaci.",
++      "officialDescription": "Spravuje je tým DevNow a jsou připravené k přímé instalaci.",
+       "unofficialTitle": "Další pluginy",
+       "unofficialDescription": "Neoficiální pluginy a integrace od jiných uživatelů. Před instalací zkontrolujte zdrojový kód."
+     },
+@@ -655,10 +648,10 @@
+       "description": "Plánujte prompty v pracovním prostoru, procházejte historii běhů a spravujte opakované lokální úkoly.",
+       "install": "Instalovat"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "neoficiální",
+-      "description": "Analýza relací Claude Code přímo v CloudCLI. Zjistěte, proč vaše relace spalují tokeny, aniž byste opustili prohlížeč.",
++      "description": "Analýza relací Claude Code přímo v DevNow. Zjistěte, proč vaše relace spalují tokeny, aniž byste opustili prohlížeč.",
+       "install": "Instalovat"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/cs/sidebar.json b/src/modules/i18n/locales/cs/sidebar.json
+index 59b498e1e68545930735d14d878ee10836c7110c..ff30b538731d087033b72c0531929dccb7e80284 100644
+--- a/src/modules/i18n/locales/cs/sidebar.json
++++ b/src/modules/i18n/locales/cs/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Začněte spuštěním Claude CLI v adresáři projektu"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Rozhraní AI asistenta pro programování"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/de/auth.json b/src/modules/i18n/locales/de/auth.json
+index 0a1d5226e3c3212b3832fd7bd3a073ccd181e1d1..bdb82067b107098c4880c8f87045004a8d88cdaa 100644
+--- a/src/modules/i18n/locales/de/auth.json
++++ b/src/modules/i18n/locales/de/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Willkommen zurück",
+-    "description": "Meld dich bei deinem CloudCLI-Konto an",
++    "description": "Meld dich bei deinem DevNow-Konto an",
+     "username": "Benutzername",
+     "password": "Passwort",
+     "submit": "Anmelden",
+diff --git a/src/modules/i18n/locales/de/chat.json b/src/modules/i18n/locales/de/chat.json
+index b800e0d4369bf2174ac715efdc3eef488716cb90..c8aaa4bf0d49535882568a723d8a8dc27bd11645 100644
+--- a/src/modules/i18n/locales/de/chat.json
++++ b/src/modules/i18n/locales/de/chat.json
+@@ -150,7 +150,8 @@
+       "willRead": "{{provider}} liest es beim nächsten Tool-Aufruf",
+       "attachments_one": "{{count}} Datei angehängt",
+       "attachments_other": "{{count}} Dateien angehängt"
+-    }
++    },
++    "routeSessionUnresolved": "Diese Unterhaltung wird noch geladen. Bitte kurz warten oder sie in der Seitenleiste erneut öffnen und dann senden."
+   },
+   "providerSelection": {
+     "title": "KI-Assistent wählen",
+diff --git a/src/modules/i18n/locales/de/common.json b/src/modules/i18n/locales/de/common.json
+index 3f4c5bc5a4ad6a119d265224a038c59011349023..7c85ec826e7baa9187a497d1d1c341c051c68c22 100644
+--- a/src/modules/i18n/locales/de/common.json
++++ b/src/modules/i18n/locales/de/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Im Editor öffnen"
+   },
+   "mainContent": {
+-    "loading": "CloudCLI wird geladen",
++    "loading": "DevNow wird geladen",
+     "settingUpWorkspace": "Arbeitsbereich wird eingerichtet...",
+     "chooseProject": "Projekt auswählen",
+     "selectProjectDescription": "Wähl ein Projekt aus der Seitenleiste, um mit Claude zu programmieren. Jedes Projekt enthält deine Chat-Sitzungen und den Dateiverlauf.",
+diff --git a/src/modules/i18n/locales/de/settings.json b/src/modules/i18n/locales/de/settings.json
+index 67ffe2314e93dd436c09a3bb097245ba36336cf5..73cfe2866cdfd331c16e46696a56e75b50b4aa7b 100644
+--- a/src/modules/i18n/locales/de/settings.json
++++ b/src/modules/i18n/locales/de/settings.json
+@@ -129,16 +129,10 @@
+       "denied": "Push-Benachrichtigungen sind blockiert. Bitte erlaube sie in den Browsereinstellungen."
+     },
+     "sound": {
+-      "title": "Ton",
+-      "description": "Spielt einen kurzen Ton ab, wenn ein Chat-Lauf abgeschlossen ist.",
+-      "enabled": "Aktiviert",
+       "test": "Ton testen"
+     },
+     "events": {
+-      "title": "Ereignistypen",
+-      "actionRequired": "Aktion erforderlich",
+-      "stop": "Lauf gestoppt",
+-      "error": "Lauf fehlgeschlagen"
++      "title": "Ereignistypen"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -153,7 +147,6 @@
+       "remove": "Entfernen",
+       "confirmRemove": "Diesen Webhook entfernen? Seine URL und das Signaturgeheimnis werden gelöscht.",
+       "payloadNote": "Jedes Ereignis enthält nur Typ, Anbieter, Sitzungs-ID und Ergebnis. Prompts, Nachrichten und Ausgaben werden nie gesendet.",
+-      "eventsNote": "Webhooks folgen den Optionen \"Lauf gestoppt\" und \"Lauf fehlgeschlagen\" unter Ereignistypen.",
+       "secret": {
+         "title": "Signaturgeheimnis",
+         "description": "Damit kann dein Empfänger jede Anfrage prüfen (Standard-Webhooks-Signatur).",
+@@ -416,7 +409,7 @@
+       "versionUnavailable": "Version konnte nicht gelesen werden",
+       "updateAvailable": "Update verfügbar: v{{version}}",
+       "upToDate": "Aktuell",
+-      "bundled": "Wird mit CloudCLI ausgeliefert und zusammen damit aktualisiert.",
++      "bundled": "Wird mit DevNow ausgeliefert und zusammen damit aktualisiert.",
+       "platform": "Wird von der Hosting-Plattform verwaltet.",
+       "updateTo": "Auf v{{version}} aktualisieren",
+       "runUpdater": "Updater ausführen",
+diff --git a/src/modules/i18n/locales/de/sidebar.json b/src/modules/i18n/locales/de/sidebar.json
+index efa86e73e6dd3ce927ff8459f8442181b42d789e..78b8e8f074a034bea648d2f2120f1e04bb4c3358 100644
+--- a/src/modules/i18n/locales/de/sidebar.json
++++ b/src/modules/i18n/locales/de/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Führ Claude CLI in einem Projektverzeichnis aus, um zu beginnen"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "KI-Programmierassistent-Oberfläche"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/en/auth.json b/src/modules/i18n/locales/en/auth.json
+index 3cd78df94b24aa342d5d1928bc0a87a18197eb6b..a1cd8847d159b313c67a3a2e0ad8f0764a7c70bf 100644
+--- a/src/modules/i18n/locales/en/auth.json
++++ b/src/modules/i18n/locales/en/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Welcome Back",
+-    "description": "Sign in to your CloudCLI self-hosted account",
++    "description": "Sign in to your DevNow self-hosted account",
+     "username": "Username",
+     "password": "Password",
+     "submit": "Sign In",
+@@ -15,7 +15,7 @@
+       "username": "Enter your username",
+       "password": "Enter your password"
+     },
+-    "footerText": "Enter your credentials to access CloudCLI"
++    "footerText": "Enter your credentials to access DevNow"
+   },
+   "register": {
+     "title": "Create Account",
+@@ -84,6 +84,6 @@
+     "hide": "Hide password",
+     "show": "Show password",
+     "loadingState": "Loading authentication state…",
+-    "openSource": "CloudCLI is open source"
++    "openSource": "DevNow is open source"
+   }
+ }
+diff --git a/src/modules/i18n/locales/en/chat.json b/src/modules/i18n/locales/en/chat.json
+index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a80860f3dce55 100644
+--- a/src/modules/i18n/locales/en/chat.json
++++ b/src/modules/i18n/locales/en/chat.json
+@@ -94,7 +94,12 @@
+     "needsInput": "{{agent}} needs your input",
+     "dismiss": "Dismiss",
+     "alwaysAllow": "Always allow",
+-    "alwaysAllowCovers": "Always allow covers"
++    "alwaysAllowCovers": "Always allow covers",
++    "selectAll": "Select all that apply",
++    "other": "Other...",
++    "back": "Back",
++    "next": "Next",
++    "submit": "Submit"
+   },
+   "mcpElicitation": {
+     "asks": "{{server}} asks for your input",
+@@ -141,18 +146,18 @@
+   "codex": {
+     "permissionMode": "Permission Mode",
+     "modes": {
+-      "default": "Default Mode",
+-      "auto": "Auto Mode",
+-      "acceptEdits": "Accept Edits",
+-      "bypassPermissions": "Bypass Permissions",
+-      "plan": "Plan Mode"
++      "default": "Ask first",
++      "auto": "Auto",
++      "acceptEdits": "Edit freely",
++      "bypassPermissions": "Full access",
++      "plan": "Plan only"
+     },
+     "descriptions": {
+-      "default": "Only trusted commands (ls, cat, grep, git status, etc.) run automatically. Other commands are skipped. Can write to workspace.",
+-      "auto": "A model classifier decides per tool call whether to approve or deny. Hands-off, but safer than Bypass — denials still happen.",
+-      "acceptEdits": "All commands run automatically within the workspace. Full auto mode with sandboxed execution.",
+-      "bypassPermissions": "Full system access with no restrictions. All commands run automatically with full disk and network access. Use with caution.",
+-      "plan": "Planning mode - no commands are executed"
++      "default": "Works inside the project, asks before going outside it",
++      "auto": "Decides for each action whether it is safe",
++      "acceptEdits": "Works inside the project, never asks",
++      "bypassPermissions": "Never asks, with full disk and network access",
++      "plan": "Reads and plans, changes nothing"
+     },
+     "technicalDetails": "Technical details"
+   },
+@@ -165,7 +170,7 @@
+     "loading": "Loading…"
+   },
+   "input": {
+-    "placeholder": "Type / for commands, @ for files, or ask {{provider}} anything...",
++    "placeholder": "Describe a task, or type / for commands and @ for files",
+     "placeholderDefault": "Type your message...",
+     "disabled": "Input disabled",
+     "attachFiles": "Attach files",
+@@ -204,16 +209,18 @@
+       "willRead": "{{provider}} reads it at its next tool call",
+       "attachments_one": "{{count}} file attached",
+       "attachments_other": "{{count}} files attached"
+-    }
++    },
++    "routeSessionUnresolved": "This chat is still loading. Please wait a moment, or reopen it from the sidebar, then send again.",
++    "dropFiles": "Drop files here",
++    "placeholderShort": "Describe a task"
+   },
+   "composer": {
+-    "reasoning": "Reasoning",
++    "reasoning": "Effort",
+     "model": "Model",
+     "effortDefault": "Default",
+     "loadingModels": "Loading models…",
+     "modelMenu": "Select model and reasoning effort",
+     "permissionHeading": "How should {{provider}} actions be approved?",
+-    "permissionCycleHint": "Press Tab in the message box to switch modes",
+     "permissionTriggerLabel": "{{mode}}: {{heading}}",
+     "editing": {
+       "title": "Replacing an earlier message",
+@@ -223,7 +230,7 @@
+     "commands": {
+       "help": "Show help documentation for Claude Code",
+       "models": "View available models for the current provider",
+-      "clear": "Clear this session's context and keep its history",
++      "clear": "Clear this chat's context and keep its history",
+       "cost": "Display token usage information",
+       "memory": "Open CLAUDE.md memory file for editing",
+       "config": "Open settings and configuration",
+@@ -232,7 +239,7 @@
+   },
+   "providerSelection": {
+     "title": "Choose Your AI Assistant",
+-    "description": "Select a provider to start a new conversation",
++    "description": "Select a provider to start a new chat",
+     "selectModel": "Select Model",
+     "providerInfo": {
+       "anthropic": "by Anthropic",
+@@ -247,7 +254,7 @@
+       "opencode": "Ready to use OpenCode with {{model}}. Start typing your message below.",
+       "default": "Select a provider above to begin"
+     },
+-    "pressToSearch": "Press <kbd>{{shortcut}}</kbd> to search sessions, files, and commits",
++    "pressToSearch": "Press <kbd>{{shortcut}}</kbd> to search chats, files, and commits",
+     "chooseModel": "Choose a model",
+     "chooseModelDescription": "Built-in and custom models in one list",
+     "chooseModelDescriptionCustomOnly": "Only your models are listed for {{providers, list}}",
+@@ -260,12 +267,12 @@
+   },
+   "session": {
+     "continue": {
+-      "title": "Continue your conversation",
++      "title": "Continue your chat",
+       "description": "Ask questions about your code, request changes, or get help with development tasks"
+     },
+     "loading": {
+       "olderMessages": "Loading older messages...",
+-      "sessionMessages": "Loading session messages..."
++      "sessionMessages": "Loading chat messages..."
+     },
+     "messages": {
+       "showingOf": "Showing {{shown}} of {{total}} messages",
+@@ -279,7 +286,7 @@
+     }
+   },
+   "sideQuestion": {
+-    "label": "Side question · not part of the session",
++    "label": "Side question · not part of the chat",
+     "pending": "Answering on the side",
+     "failed": "The side question failed.",
+     "dismiss": "Dismiss",
+@@ -299,7 +306,7 @@
+     },
+     "sideQuestion": {
+       "label": "Side question",
+-      "description": "Ask on the side now; the session never sees it"
++      "description": "Ask on the side now; the chat never sees it"
+     },
+     "stop": {
+       "label": "Stop",
+@@ -316,7 +323,7 @@
+       "description": "Choose a project to open an interactive shell in that directory"
+     },
+     "status": {
+-      "newSession": "New Session",
++      "newSession": "New Chat",
+       "initializing": "Initializing...",
+       "restarting": "Restarting...",
+       "themeRestartHint": "Restart to apply the new theme to Claude Code"
+@@ -334,8 +341,8 @@
+     },
+     "loading": "Loading terminal...",
+     "connecting": "Connecting to shell...",
+-    "startSession": "Start a new Claude session",
+-    "resumeSession": "Resume session: {{displayName}}...",
++    "startSession": "Start a new Claude chat",
++    "resumeSession": "Resume chat: {{displayName}}...",
+     "runCommand": "Run {{command}} in {{projectName}}",
+     "startCli": "Starting Claude CLI in {{projectName}}",
+     "defaultCommand": "command"
+@@ -367,7 +374,7 @@
+       "command": "Command {{description}}",
+       "count": "{{count}} tasks",
+       "prompt": {
+-        "title": "This session still has background work running",
++        "title": "This chat still has background work running",
+         "description": "A new message starts a new turn, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.",
+         "cancel": "Cancel",
+         "queue": "Queue",
+@@ -395,9 +402,9 @@
+     "answeredBy": "Answered by {{model}}"
+   },
+   "export": {
+-    "trigger": "Export conversation",
++    "trigger": "Export chat",
+     "heading": "Export as",
+-    "untitled": "Conversation",
++    "untitled": "Chat",
+     "html": {
+       "label": "Web page (.html)",
+       "description": "Self-contained, looks like the app, prints to PDF."
+@@ -410,13 +417,16 @@
+       "label": "JSON (.json)",
+       "description": "Every message, unformatted, for tooling."
+     },
+-    "includeSideQuestions": "Include side questions"
++    "includeSideQuestions": "Include side questions",
++    "failed": "Could not export this chat. Try again.",
++    "close": "Close"
+   },
+   "schedule": {
+     "trigger": "Schedule this message",
+     "heading": "Send later",
+     "customLabel": "Or pick a time",
+     "confirm": "Schedule",
++    "saveFailed": "Could not schedule this message. Try again.",
+     "in": {
+       "15": "In 15 minutes",
+       "60": "In an hour",
+@@ -425,6 +435,11 @@
+     },
+     "pending": "Scheduled for {{when}}",
+     "failed": "Not sent — {{reason}}",
++    "edit": "Edit scheduled message",
++    "editMessage": "Message",
++    "editTime": "Send at",
++    "editInvalidTime": "Choose a valid send time.",
++    "editFailed": "Could not save this scheduled message. Try again.",
+     "cancel": "Cancel scheduled message",
+     "dismiss": "Dismiss failure notice"
+   },
+@@ -443,7 +458,7 @@
+     "closeModal": "Close command result modal",
+     "noDescription": "No description available.",
+     "modelChangeFailed": "Unable to change the model right now.",
+-    "choiceSavedHint": "Your choice is saved for this session and becomes the default for new chats.",
++    "choiceSavedHint": "Your choice is saved for this chat and becomes the default for new chats.",
+     "docsSearchSubtitle": "Search built-ins, syntax patterns, and command usage without leaving the chat.",
+     "enterModelInfo": "Enter both a model name and model ID.",
+     "modelSaveFailed": "Unable to save this model.",
+@@ -453,7 +468,7 @@
+     "showTokenUsage": "Show token usage",
+     "fallbackCommands": {
+       "models": "Browse available models for the active provider.",
+-      "cost": "Review token usage for the active session.",
++      "cost": "Review token usage for the active chat.",
+       "status": "Inspect runtime, version, provider, and environment status.",
+       "memory": "Open the project CLAUDE.md memory file.",
+       "config": "Open settings and configuration.",
+@@ -466,22 +481,22 @@
+       "modelsEyebrow": "Model selection",
+       "modelsTitle": "Choose a Model",
+       "modelsSubtitle": "Pick the model this provider should use.",
+-      "costEyebrow": "Session telemetry",
++      "costEyebrow": "Chat telemetry",
+       "costTitle": "Token Usage",
+-      "costSubtitle": "Input, output, and total token counts for this session.",
++      "costSubtitle": "Input, output, and total token counts for this chat.",
+       "statusEyebrow": "Runtime health",
+       "statusTitle": "System Status",
+       "statusSubtitle": "Version, provider, runtime, and environment details in one place.",
+       "commandResult": "Command Result"
+     },
+-    "choiceSavedSession": "Your choice is saved for this session and becomes the default for new chats.",
++    "choiceSavedSession": "Your choice is saved for this chat and becomes the default for new chats.",
+     "choiceSavedDefault": "Your choice becomes the default model for new chats.",
+     "tokensUsed_one": "{{count}} token used",
+     "tokensUsed_other": "{{count}} tokens used",
+     "compacted": "Compacted",
+     "contextCleared": "Context cleared",
+     "clearContext": "Clear context",
+-    "clearContextConfirm": "Clear this session's context? The conversation stays here, but the next message starts fresh.",
++    "clearContextConfirm": "Clear this chat's context? The chat stays here, but the next message starts fresh.",
+     "clearContextEmpty": "The context is already clear.",
+     "clearContextFailed": "Could not clear the context: {{message}}",
+     "clearContextUnsupported": "Clearing context is not available for this provider.",
+@@ -500,5 +515,55 @@
+     "customModelsOnlyHint": "Hide the built-in {{provider}} models from every model picker and make your first model the default. Built-in models stay listed until you add a model.",
+     "builtInModelsHidden": "Hidden from model pickers while “Use only my models” is on.",
+     "customModelsOnlyFailed": "Unable to change this setting."
++  },
++  "permissionModes": {
++    "default": "Approve each edit and command",
++    "auto": "Decides for each action whether it is safe",
++    "acceptEdits": "Edits files, asks before commands",
++    "bypassPermissions": "Never asks",
++    "plan": "Reads and plans, changes nothing"
++  },
++  "addMenu": {
++    "trigger": "Add files, commands and more",
++    "commands": "Commands",
++    "mention": "Mention a file",
++    "sendLater": "Send later",
++    "sendLaterHint": "Write the message first"
++  },
++  "ponytail": {
++    "off": "Off",
++    "lite": "Lite",
++    "full": "Full",
++    "ultra": "Ultra",
++    "review": "Review changes",
++    "audit": "Audit project",
++    "busy": "Available when the chat is idle",
++    "unknown": "The current level is not available"
++  },
++  "usage": {
++    "title": "Context and limits",
++    "label": "{{amount}} of context used. Show context and limits",
++    "used": "used",
++    "context": "Context",
++    "contextDetail": "{{used}} of {{total}} tokens",
++    "fiveHour": "5-hour limit",
++    "weekly": "Weekly limit",
++    "resets": "Resets in {{when}}"
++  },
++  "approval": {
++    "agent": "The agent",
++    "command": "{{agent}} wants to run this command",
++    "tool": "{{agent}} wants to use {{tool}}",
++    "once": "Allow once",
++    "deny": "Don't allow",
++    "details": "Details"
++  },
++  "agentTasks": {
++    "running_one": "{{count}} agent task",
++    "running_other": "{{count}} agent tasks"
++  },
++  "newChat": {
++    "title": "What should we work on?",
++    "project": "Project"
+   }
+ }
+diff --git a/src/modules/i18n/locales/en/common.json b/src/modules/i18n/locales/en/common.json
+index b2e6d46e73fd884f6212f26f6dfed16fac99c7be..b8e5c8ad466de17474eb0a88120f7f035f93ff18 100644
+--- a/src/modules/i18n/locales/en/common.json
++++ b/src/modules/i18n/locales/en/common.json
+@@ -19,9 +19,9 @@
+   },
+   "tabs": {
+     "chat": "Chat",
+-    "shell": "Shell",
++    "shell": "Terminal",
+     "files": "Files",
+-    "git": "Source Control",
++    "git": "Changes",
+     "tasks": "Tasks",
+     "browser": "Browser",
+     "computer": "Computer",
+@@ -94,18 +94,19 @@
+     "openInEditor": "Open in Editor"
+   },
+   "mainContent": {
+-    "loading": "Loading CloudCLI",
++    "loading": "Loading DevNow",
+     "settingUpWorkspace": "Setting up your workspace...",
+-    "chooseProject": "Choose Your Project",
+-    "selectProjectDescription": "Select a project from the sidebar to start coding with Claude. Each project contains your chat sessions and file history.",
++    "chooseProject": "Choose a project",
++    "selectProjectDescription": "Choose a project in the list to open its chats, files and changes.",
+     "tip": "Tip",
+-    "createProjectMobile": "Tap the menu button above to access projects",
+-    "createProjectDesktop": "Create a new project by clicking the folder icon in the sidebar",
+-    "newSession": "New Session",
+-    "untitledSession": "Untitled Session",
++    "createProjectMobile": "Tap the menu button above to see your projects",
++    "createProjectDesktop": "Add a project with the plus button above the project list",
++    "newSession": "New chat",
++    "untitledSession": "Untitled chat",
+     "projectFiles": "Project Files",
+     "renameSessionHint": "{{title}} (double-click to rename)",
+-    "renameSessionLabel": "Session title"
++    "renameSessionLabel": "Chat name",
++    "copySessionId": "Copy session ID"
+   },
+   "fileTree": {
+     "loading": "Loading files...",
+@@ -176,7 +177,7 @@
+     "uploadFiles": "Upload files (max {{size}} each)"
+   },
+   "projectWizard": {
+-    "title": "Create New Project",
++    "openCreateTitle": "Open/Create Project",
+     "steps": {
+       "type": "Type",
+       "configure": "Configure",
+@@ -232,6 +233,7 @@
+       "existingInfo": "The workspace will be added to your project list and will be available for Claude/Cursor sessions.",
+       "newWithClone": "The repository will be cloned from this folder.",
+       "newEmpty": "The workspace will be added to your project list and will be available for Claude/Cursor sessions.",
++      "openOrCreate": "An existing directory will open as a project. A missing directory will be created and opened.",
+       "cloningRepository": "Cloning repository..."
+     },
+     "buttons": {
+@@ -239,6 +241,8 @@
+       "back": "Back",
+       "next": "Next",
+       "createProject": "Create Project",
++      "openOrCreateProject": "Open or Create Project",
++      "openingOrCreating": "Opening or creating…",
+       "creating": "Creating...",
+       "cloning": "Cloning..."
+     },
+@@ -322,7 +326,7 @@
+     "pages": {
+       "actions": "Actions",
+       "files": "Files",
+-      "sessions": "Sessions",
++      "sessions": "Chats",
+       "commits": "Commits",
+       "branches": "Branches"
+     },
+@@ -335,7 +339,7 @@
+     "groupNavigate": "Navigate",
+     "groupGit": "Git",
+     "groupSettings": "Settings",
+-    "groupSessions": "Sessions",
++    "groupSessions": "Chats",
+     "groupFiles": "Files",
+     "groupCommits": "Commits",
+     "groupBranches": "Branches",
+@@ -345,14 +349,14 @@
+     "toggleTheme": "Toggle theme",
+     "navChat": "Go to Chat",
+     "navFiles": "Go to Files",
+-    "navShell": "Go to Shell",
++    "navShell": "Go to Terminal",
+     "navGit": "Go to Git",
+     "navTasks": "Go to Tasks",
+     "gitFetch": "Git: Fetch",
+     "gitPull": "Git: Pull",
+     "gitPush": "Git: Push",
+     "settingsItem": "Settings: {{label}}",
+-    "browseAllSessions": "Browse all sessions ({{count}})",
++    "browseAllSessions": "Browse all chats ({{count}})",
+     "browseAllFiles": "Browse all files ({{count}})",
+     "browseAllCommits": "Browse all commits ({{count}})",
+     "browseAllBranches": "Browse all branches ({{count}})",
+@@ -428,8 +432,16 @@
+     "backgroundCommand": "Command",
+     "backgroundMonitor": "Monitor",
+     "stopTask": "Stop",
+-    "taskRowNotLoaded": "Launched earlier in this conversation; click to load it",
+-    "taskOfAgent": "Launched by one of this session's agents"
++    "taskRowNotLoaded": "Launched earlier in this chat; click to load it",
++    "taskOfAgent": "Launched by one of this chat's agents"
+   },
+-  "cancel": "Cancel"
++  "cancel": "Cancel",
++  "chatMenu": {
++    "title": "Chat options and tools",
++    "rename": "Rename chat",
++    "export": "Export chat",
++    "agentTasks": "Agent tasks",
++    "archive": "Archive chat",
++    "tools": "Tools"
++  }
+ }
+diff --git a/src/modules/i18n/locales/en/settings.json b/src/modules/i18n/locales/en/settings.json
+index 4323c227dd59b8b1810a69ee83d03ff848d08087..52de7b52d1bbf8f719f9cdfe024a5dd7e4d3321f 100644
+--- a/src/modules/i18n/locales/en/settings.json
++++ b/src/modules/i18n/locales/en/settings.json
+@@ -156,15 +156,16 @@
+       "unsupported": "Desktop notifications are not supported on this system."
+     },
+     "sound": {
+-      "title": "Sound",
+-      "description": "Play a short tone when a chat run finishes or needs tool approval.",
+-      "enabled": "Enabled",
+       "test": "Test sound"
+     },
+     "events": {
+-      "title": "Event Types",
+-      "actionRequired": "Action required",
+-      "stop": "Run stopped",
++      "title": "What to notify you about",
++      "responseReady": "Response ready",
++      "question": "Question for you",
++      "approval": "Approval needed",
++      "scheduledSent": "Scheduled message sent",
++      "scheduledFailed": "Scheduled message failed",
++      "backgroundDone": "Background work finished",
+       "error": "Run failed"
+     },
+     "webhook": {
+@@ -180,7 +181,7 @@
+       "remove": "Remove",
+       "confirmRemove": "Remove this webhook? Its URL and signing secret will be deleted.",
+       "payloadNote": "Each event carries only its type, provider, session ID and outcome. Prompts, messages and output are never sent.",
+-      "eventsNote": "Webhooks follow the \"Run stopped\" and \"Run failed\" choices under Event Types.",
++      "eventsNote": "Webhooks skip an event only when every box in its row (\"Response ready\", \"Background work finished\" or \"Run failed\") is unchecked.",
+       "secret": {
+         "title": "Signing secret",
+         "description": "Lets your receiver verify each request (Standard Webhooks signature).",
+@@ -221,6 +222,15 @@
+         "notConfigured": "Save a webhook URL first.",
+         "requestFailed": "The request failed. Please try again."
+       }
++    },
++    "channels": {
++      "inApp": "In app",
++      "webPush": "Push",
++      "sound": "Sound"
++    },
++    "sendTest": "Send test notification",
++    "toast": {
++      "close": "Dismiss notification"
+     }
+   },
+   "appearanceSettings": {
+@@ -233,7 +243,18 @@
+       "description": "Choose a light or dark appearance, or follow your operating system",
+       "light": "Light",
+       "dark": "Dark",
+-      "system": "Follow the system appearance"
++      "system": "System"
++    },
++    "colorTheme": {
++      "label": "Color theme",
++      "description": "Choose the color palette; it works with the light, dark and system modes",
++      "default": "Default",
++      "nord": "Nord",
++      "dracula": "Dracula",
++      "solarized": "Solarized",
++      "rose": "Rosé",
++      "high-contrast": "High contrast",
++      "glass": "Glass"
+     },
+     "projectSorting": {
+       "label": "Project Sorting",
+@@ -468,7 +489,7 @@
+       "versionUnavailable": "Could not read the version",
+       "updateAvailable": "Update available: v{{version}}",
+       "upToDate": "Up to date",
+-      "bundled": "Ships with CloudCLI and is updated together with it.",
++      "bundled": "Ships with DevNow and is updated together with it.",
+       "platform": "Managed by the hosting platform.",
+       "updateTo": "Update to v{{version}}",
+       "runUpdater": "Run updater",
+@@ -641,7 +662,7 @@
+     },
+     "managed": {
+       "badge": "Managed",
+-      "hint": "Managed by CloudCLI."
++      "hint": "Managed by DevNow."
+     },
+     "help": {
+       "title": "About Codex MCP",
+@@ -695,10 +716,10 @@
+       "description": "Schedule workspace prompts, review run history, and manage recurring local tasks.",
+       "install": "Install"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "unofficial",
+-      "description": "Session intelligence for Claude Code, inside CloudCLI. See why your sessions are burning tokens without leaving the browser.",
++      "description": "Session intelligence for Claude Code, inside DevNow. See why your sessions are burning tokens without leaving the browser.",
+       "install": "Install"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/en/sidebar.json b/src/modules/i18n/locales/en/sidebar.json
+index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293e31d3754 100644
+--- a/src/modules/i18n/locales/en/sidebar.json
++++ b/src/modules/i18n/locales/en/sidebar.json
+@@ -1,9 +1,10 @@
+ {
+   "pinned": {
+-    "title": "Pinned sessions",
+-    "pin": "Pin session",
+-    "unpin": "Unpin session",
+-    "error": "Could not load or save session pins. Please try again."
++    "title": "Pinned",
++    "pin": "Pin",
++    "unpin": "Unpin",
++    "error": "Could not load or save pinned chats. Please try again.",
++    "isPinned": "Pinned"
+   },
+   "projects": {
+     "title": "Projects",
+@@ -16,64 +17,65 @@
+     "projectNamePlaceholder": "Project name",
+     "starred": "Starred",
+     "all": "All",
+-    "untitledSession": "Untitled Session",
+-    "newSession": "New Session",
+-    "codexSession": "Codex Session",
+-    "fetchingProjects": "Fetching your Claude projects and sessions",
++    "untitledSession": "Untitled chat",
++    "newSession": "New chat",
++    "codexSession": "Codex Chat",
++    "fetchingProjects": "Loading your projects and chats",
+     "projects": "projects",
+     "noMatchingProjects": "No matching projects",
+     "tryDifferentSearch": "Try adjusting your search term",
+-    "runClaudeCli": "Run Claude CLI in a project directory to get started"
++    "runClaudeCli": "Add a project folder to get started"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI coding assistant interface"
+   },
+   "sessions": {
+-    "title": "Sessions",
+-    "newSession": "New Session",
+-    "deleteSession": "Delete Session",
+-    "renameSession": "Rename Session",
+-    "noSessions": "No sessions yet",
+-    "loadingSessions": "Loading sessions...",
++    "title": "Chats",
++    "newSession": "New chat",
++    "deleteSession": "Delete Chat",
++    "renameSession": "Rename Chat",
++    "noSessions": "No chats yet",
++    "loadingSessions": "Loading chats...",
+     "unnamed": "Unnamed",
+     "loading": "Loading...",
+-    "showMore": "Show more sessions",
++    "showMore": "Show more chats",
+     "select": "Select",
+     "selectAll": "Select all",
+     "selectAllLoaded": "Select all loaded",
+     "clearSelection": "Clear",
+-    "deleteSelected_one": "Delete {{count}} session",
+-    "deleteSelected_other": "Delete {{count}} sessions",
+-    "expandForks": "Expand forks of {{session}}",
+-    "collapseForks": "Collapse forks of {{session}}"
++    "deleteSelected_one": "Delete {{count}} chat",
++    "deleteSelected_other": "Delete {{count}} chats",
++    "expandForks": "Expand forks of {{chat}}",
++    "collapseForks": "Collapse forks of {{chat}}"
+   },
+   "tooltips": {
+     "viewEnvironments": "View Environments",
+     "hideSidebar": "Hide sidebar",
+-    "createProject": "Create new project",
+-    "refresh": "Refresh projects and sessions (Ctrl+R)",
++    "openCreateProject": "Add project",
++    "refresh": "Refresh projects and chats (Ctrl+R)",
+     "renameProject": "Rename project (F2)",
+     "deleteProject": "Remove project from sidebar (Delete)",
+     "addToFavorites": "Add to favorites",
+     "removeFromFavorites": "Remove from favorites",
+-    "editSessionName": "Manually edit session name",
+-    "deleteSession": "Delete this session permanently",
+-    "activeSessionIndicator": "Recently active session (last 10 minutes)",
++    "editSessionName": "Manually edit chat name",
++    "deleteSession": "Delete this chat permanently",
++    "activeSessionIndicator": "Recently active chat (last 10 minutes)",
+     "save": "Save",
+     "cancel": "Cancel",
+     "clearSearch": "Clear search",
+     "openCommandPalette": "Open command palette",
+-    "attentionRequiredIndicator": "Session needs attention",
++    "attentionRequiredIndicator": "Chat needs attention",
+     "backgroundWorkIndicator": "Background work running",
+-    "processingSessionIndicator": "Processing session"
++    "processingSessionIndicator": "Processing chat"
+   },
+   "navigation": {
+     "chat": "Chat",
+     "files": "Files",
+     "git": "Git",
+     "terminal": "Terminal",
+-    "tasks": "Tasks"
++    "tasks": "Tasks",
++    "chatsAndProjects": "Chats and projects"
+   },
+   "actions": {
+     "refresh": "Refresh",
+@@ -85,7 +87,7 @@
+     "delete": "Delete",
+     "rename": "Rename",
+     "joinCommunity": "Join Community",
+-    "reportIssue": "Report Issue",
++    "reportIssue": "Report a problem",
+     "starOnGithub": "Star on GitHub"
+   },
+   "branding": {
+@@ -113,15 +115,15 @@
+     "renameSuccess": "Renamed successfully",
+     "deleteSuccess": "Deleted successfully",
+     "errorOccurred": "An error occurred",
+-    "deleteSessionConfirm": "Are you sure you want to delete this session? This action cannot be undone.",
+-    "deleteProjectConfirm": "Remove this project from the sidebar? Your project files, memories, and session data will not be deleted.",
++    "deleteSessionConfirm": "Are you sure you want to delete this chat? This action cannot be undone.",
++    "deleteProjectConfirm": "Remove this project from the sidebar? Your project files, memories, and chat data will not be deleted.",
+     "enterProjectPath": "Please enter a project path",
+-    "deleteSessionFailed": "Failed to delete session. Please try again.",
+-    "deleteSessionError": "Error deleting session. Please try again.",
+-    "archiveSessionFailed": "Failed to archive session. Please try again.",
+-    "archiveSessionError": "Error archiving session. Please try again.",
+-    "renameSessionFailed": "Failed to rename session. Please try again.",
+-    "renameSessionError": "Error renaming session. Please try again.",
++    "deleteSessionFailed": "Failed to delete chat. Please try again.",
++    "deleteSessionError": "Error deleting chat. Please try again.",
++    "archiveSessionFailed": "Failed to archive chat. Please try again.",
++    "archiveSessionError": "Error archiving chat. Please try again.",
++    "renameSessionFailed": "Failed to rename chat. Please try again.",
++    "renameSessionError": "Error renaming chat. Please try again.",
+     "deleteProjectFailed": "Failed to remove project. Please try again.",
+     "deleteProjectError": "Error removing project. Please try again.",
+     "createProjectFailed": "Failed to create project. Please try again.",
+@@ -130,11 +132,11 @@
+     "refreshError": "Failed to refresh. Please try again.",
+     "restoreProjectFailed": "Failed to restore project. Please try again.",
+     "restoreProjectError": "Error restoring project. Please try again.",
+-    "restoreSessionFailed": "Failed to restore session. Please try again.",
+-    "restoreSessionError": "Error restoring session. Please try again.",
+-    "forkSessionError": "Could not fork this session. Please try again.",
+-    "deleteSessionsPartialFailure_one": "{{count}} session out of {{total}} could not be deleted. Please try again.",
+-    "deleteSessionsPartialFailure_other": "{{count}} of {{total}} sessions could not be deleted. Please try again."
++    "restoreSessionFailed": "Failed to restore chat. Please try again.",
++    "restoreSessionError": "Error restoring chat. Please try again.",
++    "forkSessionError": "Could not fork this chat. Please try again.",
++    "deleteSessionsPartialFailure_one": "{{count}} chat out of {{total}} could not be deleted. Please try again.",
++    "deleteSessionsPartialFailure_other": "{{count}} of {{total}} chats could not be deleted. Please try again."
+   },
+   "version": {
+     "updateAvailable": "Update available",
+@@ -142,73 +144,118 @@
+   },
+   "search": {
+     "modeProjects": "Projects",
+-    "modeConversations": "Conversations",
++    "modeConversations": "Chats",
+     "modeMore": "More",
+-    "conversationsPlaceholder": "Search in conversations...",
++    "conversationsPlaceholder": "Search in chats...",
+     "searching": "Searching...",
+-    "sessionTitles": "Session",
+-    "conversationContents": "Conversation contents",
++    "sessionTitles": "Chats",
++    "conversationContents": "Inside chats",
+     "noResults": "No results found",
+     "tryDifferentQuery": "Try a different search query",
+     "matches_one": "{{count}} match",
+     "matches_other": "{{count}} matches",
+     "projectsScanned_one": "{{count}} project scanned",
+     "projectsScanned_other": "{{count}} projects scanned",
+-    "runningTooltip": "Running sessions",
++    "runningTooltip": "Running chats",
+     "archiveOnlyTooltip": "Archive only",
+-    "archivedPlaceholder": "Search archived sessions...",
+-    "runningPlaceholder": "Search running sessions..."
++    "archivedPlaceholder": "Search archived chats",
++    "runningPlaceholder": "Search running chats...",
++    "placeholder": "Search chats and projects"
+   },
+   "recent": {
+-    "title": "Recent conversations",
+-    "emptyTitle": "No conversations yet",
+-    "emptyDescription": "Your most recently updated conversations will appear here.",
+-    "loadFailed": "Could not load recent conversations",
+-    "loadMore": "Load older conversations",
++    "title": "Recent chats",
++    "emptyTitle": "No chats yet",
++    "emptyDescription": "Your most recent chats will appear here.",
++    "loadFailed": "Could not load recent chats",
++    "loadMore": "Load older chats",
+     "loadingMore": "Loading more..."
+   },
+   "deleteConfirmation": {
+     "deleteProject": "Remove Project",
+-    "deleteSession": "Delete Session",
++    "deleteSession": "Delete Chat",
+     "confirmDelete": "What would you like to do with",
+-    "sessionCount_one": "This project contains {{count}} conversation.",
+-    "sessionCount_other": "This project contains {{count}} conversations.",
++    "sessionCount_one": "This project contains {{count}} chat.",
++    "sessionCount_other": "This project contains {{count}} chats.",
+     "removeFromSidebar": "Remove from sidebar only",
+     "archiveProject": "Archive project",
+     "deleteSessionPermanently": "Delete permanently",
+     "confirmDeleteSession": "Permanently delete",
+-    "deleteSessionNotice": "The session and its history will be removed. This cannot be undone.",
++    "deleteSessionNotice": "The chat and its history will be removed. This cannot be undone.",
+     "deleteAllData": "Delete all data permanently",
+-    "allConversationsDeleted": "The project will be removed from the sidebar. Your files, memories, and session data will be preserved.",
++    "allConversationsDeleted": "The project will be removed from the sidebar. Your files, memories, and chat data will be preserved.",
+     "cannotUndo": "You can re-add the project later.",
+     "confirmDeleteSessions": "What would you like to do with",
+-    "deleteSessions_one": "Delete {{count}} Session",
+-    "deleteSessions_other": "Delete {{count}} Sessions",
+-    "selectedSessions_one": "{{count}} selected session",
+-    "selectedSessions_other": "{{count}} selected sessions",
+-    "archiveSessions_one": "Archive {{count}} session",
+-    "archiveSessions_other": "Archive {{count}} sessions",
+-    "archiveSessionsNotice_one": "Archive keeps the session out of the active list while preserving its history.",
+-    "archiveSessionsNotice_other": "Archive keeps the sessions out of the active list while preserving their history."
++    "deleteSessions_one": "Delete {{count}} Chat",
++    "deleteSessions_other": "Delete {{count}} Chats",
++    "selectedSessions_one": "{{count}} selected chat",
++    "selectedSessions_other": "{{count}} selected chats",
++    "archiveSessions_one": "Archive {{count}} chat",
++    "archiveSessions_other": "Archive {{count}} chats",
++    "archiveSessionsNotice_one": "Archive keeps the chat out of the active list while preserving its history.",
++    "archiveSessionsNotice_other": "Archive keeps the chats out of the active list while preserving their history."
+   },
+   "running": {
+-    "emptyTitle": "No sessions running",
+-    "noMatchingSessions": "No running sessions match this search.",
++    "emptyTitle": "No chats running",
++    "noMatchingSessions": "No running chats match this search.",
+     "emptyDescription": "Active work will appear here while a provider is processing.",
+     "title": "Running now"
+   },
+   "archived": {
+     "loadingTitle": "Loading archive...",
+-    "loadingDescription": "Fetching hidden workspaces and sessions you can restore later.",
++    "loadingDescription": "Loading the projects and chats you archived.",
+     "noMatchingSessions": "No matching archived items",
+     "emptyTitle": "No archived items",
+     "tryDifferentSearch": "Try a different search term.",
+-    "emptyDescription": "Archived workspaces and sessions will appear here when you hide them from the active list.",
++    "emptyDescription": "Archived projects and chats will appear here.",
+     "title": "Archive",
+     "restoreHint": "Restore items whenever you need them",
+-    "restoreProject": "Restore workspace",
++    "restoreProject": "Restore project",
+     "restoreAction": "Restore",
+-    "restore": "Restore session",
++    "restore": "Restore chat",
+     "deletePermanently": "Delete permanently"
++  },
++  "active": {
++    "title": "Active now",
++    "needsYou": "Needs you",
++    "needsYouCount_one": "{{count}} chat needs you",
++    "needsYouCount_other": "{{count}} chats need you",
++    "openWaiting": "Open the chat that waits for you",
++    "working": "Working",
++    "background": "In background",
++    "newReply": "New reply",
++    "untitled": "Chat"
++  },
++  "chatMenu": {
++    "title": "Chat options",
++    "label": "Options for {{chat}}",
++    "duplicate": "Duplicate",
++    "archive": "Archive",
++    "renameLabel": "Chat name",
++    "copyRetry": "Click to try again."
++  },
++  "projectMenu": {
++    "title": "Project options",
++    "label": "Options for {{project}}",
++    "newChatIn": "New chat in {{project}}",
++    "pin": "Pin to top",
++    "unpin": "Unpin",
++    "moveUp": "Move up",
++    "moveDown": "Move down",
++    "copyPath": "Copy folder path",
++    "remove": "Remove from list"
++  },
++  "listOptions": {
++    "title": "List options",
++    "byProject": "Group by project",
++    "byRecent": "Most recent first",
++    "archived": "Archived chats",
++    "select": "Select several chats",
++    "refresh": "Refresh list",
++    "back": "Back to chats"
++  },
++  "settingsMenu": {
++    "all": "All settings",
++    "light": "Use light mode",
++    "dark": "Use dark mode"
+   }
+ }
+diff --git a/src/modules/i18n/locales/es/auth.json b/src/modules/i18n/locales/es/auth.json
+index 8f17f14cfaf0c6ed156f757fb293f3538b4bd74a..cecb4ed9039470db096c630a3c460720b210ca82 100644
+--- a/src/modules/i18n/locales/es/auth.json
++++ b/src/modules/i18n/locales/es/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Bienvenido de nuevo",
+-    "description": "Inicia sesión en tu cuenta autoalojada de CloudCLI",
++    "description": "Inicia sesión en tu cuenta autoalojada de DevNow",
+     "username": "Usuario",
+     "password": "Contraseña",
+     "submit": "Iniciar sesión",
+@@ -15,7 +15,7 @@
+       "username": "Escribe tu usuario",
+       "password": "Escribe tu contraseña"
+     },
+-    "footerText": "Escribe tus credenciales para acceder a CloudCLI"
++    "footerText": "Escribe tus credenciales para acceder a DevNow"
+   },
+   "register": {
+     "title": "Crear cuenta",
+@@ -84,6 +84,6 @@
+     "hide": "Ocultar contraseña",
+     "show": "Mostrar contraseña",
+     "loadingState": "Cargando el estado de autenticación…",
+-    "openSource": "CloudCLI es de código abierto"
++    "openSource": "DevNow es de código abierto"
+   }
+ }
+diff --git a/src/modules/i18n/locales/es/chat.json b/src/modules/i18n/locales/es/chat.json
+index 2cb2cb13d241789670082a663906f939a0669015..bf4859c18fd7336b4864bff6d6cdce0e221d4fc8 100644
+--- a/src/modules/i18n/locales/es/chat.json
++++ b/src/modules/i18n/locales/es/chat.json
+@@ -176,7 +176,8 @@
+       "willSend": "Se enviará cuando esto termine",
+       "edit": "Editar mensaje en cola",
+       "delete": "Eliminar mensaje en cola"
+-    }
++    },
++    "routeSessionUnresolved": "Esta conversación todavía se está cargando. Espera un momento o vuelve a abrirla desde la barra lateral y envía de nuevo."
+   },
+   "composer": {
+     "reasoning": "Razonamiento",
+diff --git a/src/modules/i18n/locales/es/common.json b/src/modules/i18n/locales/es/common.json
+index a4ef387221db07b22275a9e184f1f362c4269145..45e42795efdf6005551e1f42e0ec3a7b60058839 100644
+--- a/src/modules/i18n/locales/es/common.json
++++ b/src/modules/i18n/locales/es/common.json
+@@ -100,7 +100,7 @@
+     "openInEditor": "Abrir en el editor"
+   },
+   "mainContent": {
+-    "loading": "Cargando CloudCLI",
++    "loading": "Cargando DevNow",
+     "settingUpWorkspace": "Preparando tu espacio de trabajo...",
+     "chooseProject": "Elige tu proyecto",
+     "selectProjectDescription": "Selecciona un proyecto en la barra lateral para empezar a programar con Claude. Cada proyecto contiene tus sesiones de chat e historial de archivos.",
+diff --git a/src/modules/i18n/locales/es/settings.json b/src/modules/i18n/locales/es/settings.json
+index f45d79d5db9cbc09662ebe4fb6874b89d50b0b1d..114c344522bca5aeadde8c9fb66c3f08ee4da6ec 100644
+--- a/src/modules/i18n/locales/es/settings.json
++++ b/src/modules/i18n/locales/es/settings.json
+@@ -156,16 +156,10 @@
+       "unsupported": "Las notificaciones de escritorio no son compatibles con este sistema."
+     },
+     "sound": {
+-      "title": "Sonido",
+-      "description": "Reproduce un tono corto cuando una ejecución del chat termina o necesita aprobación de una herramienta.",
+-      "enabled": "Activado",
+       "test": "Probar sonido"
+     },
+     "events": {
+-      "title": "Tipos de evento",
+-      "actionRequired": "Acción requerida",
+-      "stop": "Ejecución detenida",
+-      "error": "Ejecución fallida"
++      "title": "Tipos de evento"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -180,7 +174,6 @@
+       "remove": "Eliminar",
+       "confirmRemove": "¿Eliminar este webhook? Se borrarán su URL y su secreto de firma.",
+       "payloadNote": "Cada evento solo incluye su tipo, el proveedor, el ID de sesión y el resultado. Nunca se envían prompts, mensajes ni salidas.",
+-      "eventsNote": "Los webhooks siguen las opciones \"Ejecución detenida\" y \"Ejecución fallida\" de Tipos de evento.",
+       "secret": {
+         "title": "Secreto de firma",
+         "description": "Permite que tu receptor verifique cada solicitud (firma Standard Webhooks).",
+@@ -463,7 +456,7 @@
+       "versionUnavailable": "No se pudo leer la versión",
+       "updateAvailable": "Actualización disponible: v{{version}}",
+       "upToDate": "Actualizada",
+-      "bundled": "Se incluye con CloudCLI y se actualiza junto con él.",
++      "bundled": "Se incluye con DevNow y se actualiza junto con él.",
+       "platform": "La gestiona la plataforma de alojamiento.",
+       "updateTo": "Actualizar a v{{version}}",
+       "runUpdater": "Ejecutar actualizador",
+@@ -636,7 +629,7 @@
+     },
+     "managed": {
+       "badge": "Gestionado",
+-      "hint": "Gestionado por CloudCLI."
++      "hint": "Gestionado por DevNow."
+     },
+     "help": {
+       "title": "Acerca de MCP en Codex",
+@@ -668,7 +661,7 @@
+     "docs": "Docs",
+     "sections": {
+       "officialTitle": "Plugins oficiales",
+-      "officialDescription": "Mantenidos por el equipo de CloudCLI y listos para instalar directamente.",
++      "officialDescription": "Mantenidos por el equipo de DevNow y listos para instalar directamente.",
+       "unofficialTitle": "Otros plugins",
+       "unofficialDescription": "Plugins e integraciones no oficiales de otros usuarios. Revisa el código fuente antes de instalar."
+     },
+@@ -690,10 +683,10 @@
+       "description": "Programa prompts del espacio de trabajo, revisa el historial de ejecuciones y gestiona tareas locales recurrentes.",
+       "install": "Instalar"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "no oficial",
+-      "description": "Inteligencia de sesiones para Claude Code, dentro de CloudCLI. Descubre por qué tus sesiones queman tokens sin salir del navegador.",
++      "description": "Inteligencia de sesiones para Claude Code, dentro de DevNow. Descubre por qué tus sesiones queman tokens sin salir del navegador.",
+       "install": "Instalar"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/es/sidebar.json b/src/modules/i18n/locales/es/sidebar.json
+index 0cedbcbe73483a37933437d2d2d8ac2c89e7844f..571b0685070e78cc3bd87e332994eb48f6c3dc6c 100644
+--- a/src/modules/i18n/locales/es/sidebar.json
++++ b/src/modules/i18n/locales/es/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Ejecuta Claude CLI en el directorio de un proyecto para empezar"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interfaz de asistente de programación con IA"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/fr/auth.json b/src/modules/i18n/locales/fr/auth.json
+index 9656b0b570ebdd11d0da3b15ba82ec8a345e32c3..8b3862a7cfef6e73dd85d5d4e47572f66d29c866 100644
+--- a/src/modules/i18n/locales/fr/auth.json
++++ b/src/modules/i18n/locales/fr/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Bon retour",
+-    "description": "Connectez-vous à votre compte CloudCLI auto-hébergé",
++    "description": "Connectez-vous à votre compte DevNow auto-hébergé",
+     "username": "Nom d'utilisateur",
+     "password": "Mot de passe",
+     "submit": "Se connecter",
+diff --git a/src/modules/i18n/locales/fr/chat.json b/src/modules/i18n/locales/fr/chat.json
+index 896188b9bbb5e2d1a1b6dae480868e5b187e1a9d..40b636d7bd7c71ba9f24163b96bc2ac4f1ac4458 100644
+--- a/src/modules/i18n/locales/fr/chat.json
++++ b/src/modules/i18n/locales/fr/chat.json
+@@ -144,7 +144,8 @@
+     "queue": {
+       "append": "Ajouter au message en file d'attente",
+       "notCombinable": "Impossible de mettre le message en file d'attente : une commande slash s'exécute à part et ne peut donc pas être combinée avec le message en file d'attente. Envoyez-la une fois le message en file d'attente envoyé."
+-    }
++    },
++    "routeSessionUnresolved": "Cette conversation est encore en cours de chargement. Patientez un instant ou rouvrez-la depuis la barre latérale, puis renvoyez."
+   },
+   "providerSelection": {
+     "title": "Choisissez votre assistant IA",
+diff --git a/src/modules/i18n/locales/fr/common.json b/src/modules/i18n/locales/fr/common.json
+index 77af6da5e74932a55997b1ef6637b3d6019c673e..15284f42c6e0e97a3e7a05515c11b465d1046214 100644
+--- a/src/modules/i18n/locales/fr/common.json
++++ b/src/modules/i18n/locales/fr/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Ouvrir dans l'éditeur"
+   },
+   "mainContent": {
+-    "loading": "Chargement de CloudCLI",
++    "loading": "Chargement de DevNow",
+     "settingUpWorkspace": "Préparation de votre espace de travail...",
+     "chooseProject": "Choisissez votre projet",
+     "selectProjectDescription": "Sélectionnez un projet dans la barre latérale pour commencer à coder avec Claude. Chaque projet contient vos sessions de chat et l'historique des fichiers.",
+diff --git a/src/modules/i18n/locales/fr/settings.json b/src/modules/i18n/locales/fr/settings.json
+index 9ebc7e954e79c75f1189447fa659afd9be40c5b8..7b636335706575fc4ab396cf4f0a20cbe9978767 100644
+--- a/src/modules/i18n/locales/fr/settings.json
++++ b/src/modules/i18n/locales/fr/settings.json
+@@ -129,16 +129,10 @@
+       "denied": "Les notifications push sont bloquées. Veuillez les autoriser dans les paramètres de votre navigateur."
+     },
+     "sound": {
+-      "title": "Son",
+-      "description": "Jouer un court son lorsqu'une exécution de chat se termine.",
+-      "enabled": "Activé",
+       "test": "Tester le son"
+     },
+     "events": {
+-      "title": "Types d'événements",
+-      "actionRequired": "Action requise",
+-      "stop": "Exécution arrêtée",
+-      "error": "Exécution échouée"
++      "title": "Types d'événements"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -153,7 +147,6 @@
+       "remove": "Supprimer",
+       "confirmRemove": "Supprimer ce webhook ? Son URL et son secret de signature seront effacés.",
+       "payloadNote": "Chaque événement contient uniquement son type, le fournisseur, l'ID de session et le résultat. Les prompts, messages et sorties ne sont jamais envoyés.",
+-      "eventsNote": "Les webhooks suivent les choix « Exécution arrêtée » et « Exécution échouée » dans Types d'événements.",
+       "secret": {
+         "title": "Secret de signature",
+         "description": "Permet à votre récepteur de vérifier chaque requête (signature Standard Webhooks).",
+@@ -424,7 +417,7 @@
+       "versionUnavailable": "Impossible de lire la version",
+       "updateAvailable": "Mise à jour disponible : v{{version}}",
+       "upToDate": "À jour",
+-      "bundled": "Fournie avec CloudCLI et mise à jour en même temps que lui.",
++      "bundled": "Fournie avec DevNow et mise à jour en même temps que lui.",
+       "platform": "Gérée par la plateforme d'hébergement.",
+       "updateTo": "Mettre à jour vers v{{version}}",
+       "runUpdater": "Lancer la mise à jour",
+@@ -612,7 +605,7 @@
+     "docs": "Docs",
+     "sections": {
+       "officialTitle": "Plugins officiels",
+-      "officialDescription": "Maintenus par l'équipe CloudCLI et prêts à être installés directement.",
++      "officialDescription": "Maintenus par l'équipe DevNow et prêts à être installés directement.",
+       "unofficialTitle": "Autres plugins",
+       "unofficialDescription": "Plugins non officiels et intégrations d'autres utilisateurs. Examinez le code source avant d'installer."
+     },
+@@ -634,10 +627,10 @@
+       "description": "Planifiez des invites d'espace de travail, consultez l'historique des exécutions et gérez les tâches locales récurrentes.",
+       "install": "Installer"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "non officiel",
+-      "description": "Intelligence de session pour Claude Code, dans CloudCLI. Voyez pourquoi vos sessions consomment des tokens sans quitter le navigateur.",
++      "description": "Intelligence de session pour Claude Code, dans DevNow. Voyez pourquoi vos sessions consomment des tokens sans quitter le navigateur.",
+       "install": "Installer"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/fr/sidebar.json b/src/modules/i18n/locales/fr/sidebar.json
+index 9c477e0bd3bfb0bc88376f69d35d39a051cb1aa2..516b10dd270d653f70a641d377375dc447503b6e 100644
+--- a/src/modules/i18n/locales/fr/sidebar.json
++++ b/src/modules/i18n/locales/fr/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Exécutez le CLI Claude dans un répertoire de projet pour commencer"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interface d'assistant de codage IA"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/he/auth.json b/src/modules/i18n/locales/he/auth.json
+index d8c98075f48cfb432d13ba38210b7159b2920b4e..4e01d18dbe851d87479df6daa938ef6ec1582ee9 100644
+--- a/src/modules/i18n/locales/he/auth.json
++++ b/src/modules/i18n/locales/he/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "ברוכים השבים",
+-    "description": "התחברות לחשבון CloudCLI באירוח עצמי",
++    "description": "התחברות לחשבון DevNow באירוח עצמי",
+     "username": "שם משתמש",
+     "password": "סיסמה",
+     "submit": "התחברות",
+@@ -15,7 +15,7 @@
+       "username": "הזנת שם משתמש",
+       "password": "הזנת סיסמה"
+     },
+-    "footerText": "יש להזין פרטי התחברות כדי לגשת ל-CloudCLI"
++    "footerText": "יש להזין פרטי התחברות כדי לגשת ל-DevNow"
+   },
+   "register": {
+     "title": "יצירת חשבון",
+@@ -84,6 +84,6 @@
+     "hide": "הסתרת הסיסמה",
+     "show": "הצגת הסיסמה",
+     "loadingState": "טוען את מצב האימות…",
+-    "openSource": "CloudCLI הוא קוד פתוח"
++    "openSource": "DevNow הוא קוד פתוח"
+   }
+ }
+diff --git a/src/modules/i18n/locales/he/chat.json b/src/modules/i18n/locales/he/chat.json
+index b3da5e88720585caa40b023ed2e7a6433a394035..c18e7c4556fed3981ecb027d22b85e3ab4bfcb4e 100644
+--- a/src/modules/i18n/locales/he/chat.json
++++ b/src/modules/i18n/locales/he/chat.json
+@@ -149,7 +149,8 @@
+       "willSend": "תישלח כשזה יסתיים",
+       "edit": "עריכת ההודעה שבתור",
+       "delete": "מחיקת ההודעה שבתור"
+-    }
++    },
++    "routeSessionUnresolved": "השיחה הזו עדיין נטענת. המתינו רגע או פתחו אותה מחדש מסרגל הצד ואז שלחו שוב."
+   },
+   "composer": {
+     "reasoning": "חשיבה",
+diff --git a/src/modules/i18n/locales/he/common.json b/src/modules/i18n/locales/he/common.json
+index dc1df04e233d9a83a4163814cfa16635d9a7dd8a..a2d95b91aba94993b06c0fa07c8f7c9900ee4e36 100644
+--- a/src/modules/i18n/locales/he/common.json
++++ b/src/modules/i18n/locales/he/common.json
+@@ -98,7 +98,7 @@
+     "openInEditor": "פתיחה בעורך"
+   },
+   "mainContent": {
+-    "loading": "טוען את CloudCLI",
++    "loading": "טוען את DevNow",
+     "settingUpWorkspace": "מכין את סביבת העבודה…",
+     "chooseProject": "בחירת פרויקט",
+     "selectProjectDescription": "יש לבחור פרויקט בסרגל הצד כדי להתחיל לכתוב קוד עם Claude. כל פרויקט מכיל את סשני הצ'אט ואת היסטוריית הקבצים שלו.",
+diff --git a/src/modules/i18n/locales/he/settings.json b/src/modules/i18n/locales/he/settings.json
+index 63559ca1dcd66d5da62b6709c0bc965f4658204c..37ec4e36fd6f7738312ee2f1e992cc3b89453b3d 100644
+--- a/src/modules/i18n/locales/he/settings.json
++++ b/src/modules/i18n/locales/he/settings.json
+@@ -156,16 +156,10 @@
+       "unsupported": "המערכת הזו לא תומכת בהתראות דסקטופ."
+     },
+     "sound": {
+-      "title": "צליל",
+-      "description": "השמעת צליל קצר כשריצת צ'אט מסתיימת או צריכה אישור לכלי.",
+-      "enabled": "מופעל",
+       "test": "בדיקת צליל"
+     },
+     "events": {
+-      "title": "סוגי אירועים",
+-      "actionRequired": "נדרשת פעולה",
+-      "stop": "הריצה נעצרה",
+-      "error": "הריצה נכשלה"
++      "title": "סוגי אירועים"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -180,7 +174,6 @@
+       "remove": "הסרה",
+       "confirmRemove": "להסיר את ה-Webhook הזה? כתובת ה-URL וסוד החתימה שלו יימחקו.",
+       "payloadNote": "כל אירוע כולל רק את הסוג, הספק, מזהה הסשן והתוצאה. הנחיות, הודעות ופלט לעולם אינם נשלחים.",
+-      "eventsNote": "ה-Webhooks פועלים לפי הבחירות \"הריצה נעצרה\" ו\"הריצה נכשלה\" תחת סוגי אירועים.",
+       "secret": {
+         "title": "סוד חתימה",
+         "description": "מאפשר למקבל לאמת כל בקשה (חתימת Standard Webhooks).",
+@@ -463,7 +456,7 @@
+       "versionUnavailable": "לא ניתן לקרוא את הגרסה",
+       "updateAvailable": "עדכון זמין: v{{version}}",
+       "upToDate": "מעודכנת",
+-      "bundled": "מגיעה עם CloudCLI ומתעדכנת יחד איתו.",
++      "bundled": "מגיעה עם DevNow ומתעדכנת יחד איתו.",
+       "platform": "מנוהלת על ידי פלטפורמת האירוח.",
+       "updateTo": "עדכון ל-v{{version}}",
+       "runUpdater": "הפעלת העדכון",
+@@ -621,7 +614,7 @@
+     },
+     "managed": {
+       "badge": "מנוהל",
+-      "hint": "מנוהל על ידי CloudCLI."
++      "hint": "מנוהל על ידי DevNow."
+     },
+     "help": {
+       "title": "על Codex MCP",
+@@ -653,7 +646,7 @@
+     "docs": "תיעוד",
+     "sections": {
+       "officialTitle": "תוספים רשמיים",
+-      "officialDescription": "מתוחזקים על ידי צוות CloudCLI ומוכנים להתקנה ישירה.",
++      "officialDescription": "מתוחזקים על ידי צוות DevNow ומוכנים להתקנה ישירה.",
+       "unofficialTitle": "תוספים נוספים",
+       "unofficialDescription": "תוספים ושילובים לא רשמיים ממשתמשים אחרים. כדאי לבדוק את קוד המקור לפני ההתקנה."
+     },
+@@ -675,10 +668,10 @@
+       "description": "תזמון פרומפטים לסביבת העבודה, צפייה בהיסטוריית ריצות וניהול משימות מקומיות חוזרות.",
+       "install": "התקנה"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "לא רשמי",
+-      "description": "ניתוח סשנים של Claude Code בתוך CloudCLI. אפשר לראות למה הסשנים צורכים טוקנים בלי לצאת מהדפדפן.",
++      "description": "ניתוח סשנים של Claude Code בתוך DevNow. אפשר לראות למה הסשנים צורכים טוקנים בלי לצאת מהדפדפן.",
+       "install": "התקנה"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/he/sidebar.json b/src/modules/i18n/locales/he/sidebar.json
+index d6affd2af924e63bff8e2c89ebe940eaf1018459..397b3a921376d5ddbf6e651384940caa405db0b7 100644
+--- a/src/modules/i18n/locales/he/sidebar.json
++++ b/src/modules/i18n/locales/he/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "כדי להתחיל, יש להריץ את Claude CLI בתיקיית פרויקט"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "ממשק לעוזר תכנות AI"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/id/auth.json b/src/modules/i18n/locales/id/auth.json
+index fa0db2765c7255ed87aa7b55b18fb3f253e55618..17cca444af84143aa8c338b9b522dc7b62f1d46a 100644
+--- a/src/modules/i18n/locales/id/auth.json
++++ b/src/modules/i18n/locales/id/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Selamat Datang Kembali",
+-    "description": "Masuk ke akun CloudCLI self-hosted",
++    "description": "Masuk ke akun DevNow self-hosted",
+     "username": "Nama Pengguna",
+     "password": "Kata Sandi",
+     "submit": "Masuk",
+@@ -15,7 +15,7 @@
+       "username": "Masukkan nama pengguna",
+       "password": "Masukkan kata sandi"
+     },
+-    "footerText": "Masukkan kredensial untuk mengakses CloudCLI"
++    "footerText": "Masukkan kredensial untuk mengakses DevNow"
+   },
+   "register": {
+     "title": "Buat Akun",
+@@ -84,6 +84,6 @@
+     "hide": "Sembunyikan kata sandi",
+     "show": "Tampilkan kata sandi",
+     "loadingState": "Memuat status autentikasi…",
+-    "openSource": "CloudCLI bersifat open source"
++    "openSource": "DevNow bersifat open source"
+   }
+ }
+diff --git a/src/modules/i18n/locales/id/chat.json b/src/modules/i18n/locales/id/chat.json
+index ed53460189376c571a9d35ed4037c4d01a8fdbc3..3cdb0723e5d24d46bce60f43bf5b67b243550321 100644
+--- a/src/modules/i18n/locales/id/chat.json
++++ b/src/modules/i18n/locales/id/chat.json
+@@ -159,7 +159,8 @@
+       "willSend": "Akan dikirim setelah proses ini selesai",
+       "edit": "Edit pesan antrean",
+       "delete": "Hapus pesan antrean"
+-    }
++    },
++    "routeSessionUnresolved": "Percakapan ini masih dimuat. Tunggu sebentar atau buka lagi dari bilah samping, lalu kirim ulang."
+   },
+   "composer": {
+     "reasoning": "Penalaran",
+diff --git a/src/modules/i18n/locales/id/common.json b/src/modules/i18n/locales/id/common.json
+index 0840fad64c2489ccf0a0b4cf55ecb02292521c83..53b36b1678d97ccc1ea3bb3f8667bac947eb8bde 100644
+--- a/src/modules/i18n/locales/id/common.json
++++ b/src/modules/i18n/locales/id/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Buka di Editor"
+   },
+   "mainContent": {
+-    "loading": "Memuat CloudCLI",
++    "loading": "Memuat DevNow",
+     "settingUpWorkspace": "Menyiapkan workspace...",
+     "chooseProject": "Pilih Proyek",
+     "selectProjectDescription": "Pilih proyek dari sidebar untuk mulai coding dengan Claude. Setiap proyek berisi sesi chat dan riwayat file.",
+diff --git a/src/modules/i18n/locales/id/settings.json b/src/modules/i18n/locales/id/settings.json
+index 803980ead883d37c12259f52028ce56676f30d8a..f33e0290458bc25079abfbaf124c3b0f56ee94c5 100644
+--- a/src/modules/i18n/locales/id/settings.json
++++ b/src/modules/i18n/locales/id/settings.json
+@@ -155,16 +155,10 @@
+       "unsupported": "Notifikasi desktop tidak didukung di sistem ini."
+     },
+     "sound": {
+-      "title": "Suara",
+-      "description": "Putar nada singkat saat proses chat selesai atau memerlukan persetujuan tool.",
+-      "enabled": "Aktif",
+       "test": "Uji suara"
+     },
+     "events": {
+-      "title": "Jenis Event",
+-      "actionRequired": "Tindakan diperlukan",
+-      "stop": "Proses dihentikan",
+-      "error": "Proses gagal"
++      "title": "Jenis Event"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -179,7 +173,6 @@
+       "remove": "Hapus",
+       "confirmRemove": "Hapus webhook ini? URL dan secret penandatanganannya akan dihapus.",
+       "payloadNote": "Setiap event hanya berisi jenis, provider, ID sesi, dan hasilnya. Prompt, pesan, dan output tidak pernah dikirim.",
+-      "eventsNote": "Webhook mengikuti pilihan \"Proses dihentikan\" dan \"Proses gagal\" di Jenis Event.",
+       "secret": {
+         "title": "Secret penandatanganan",
+         "description": "Memungkinkan penerima memverifikasi setiap permintaan (tanda tangan Standard Webhooks).",
+@@ -462,7 +455,7 @@
+       "versionUnavailable": "Versi tidak dapat dibaca",
+       "updateAvailable": "Pembaruan tersedia: v{{version}}",
+       "upToDate": "Sudah terbaru",
+-      "bundled": "Disertakan bersama CloudCLI dan diperbarui bersamanya.",
++      "bundled": "Disertakan bersama DevNow dan diperbarui bersamanya.",
+       "platform": "Dikelola oleh platform hosting.",
+       "updateTo": "Perbarui ke v{{version}}",
+       "runUpdater": "Jalankan pembaru",
+@@ -622,7 +615,7 @@
+     },
+     "managed": {
+       "badge": "Dikelola",
+-      "hint": "Dikelola oleh CloudCLI."
++      "hint": "Dikelola oleh DevNow."
+     },
+     "help": {
+       "title": "Tentang MCP Codex",
+@@ -654,7 +647,7 @@
+     "docs": "Dokumentasi",
+     "sections": {
+       "officialTitle": "Plugin Resmi",
+-      "officialDescription": "Dikelola oleh tim CloudCLI dan siap langsung diinstal.",
++      "officialDescription": "Dikelola oleh tim DevNow dan siap langsung diinstal.",
+       "unofficialTitle": "Plugin Lainnya",
+       "unofficialDescription": "Plugin dan integrasi tidak resmi dari pengguna lain. Tinjau kode sumber sebelum menginstal."
+     },
+@@ -676,10 +669,10 @@
+       "description": "Jadwalkan prompt workspace, tinjau riwayat proses, dan kelola tugas lokal berulang.",
+       "install": "Instal"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "tidak resmi",
+-      "description": "Intelijen sesi untuk Claude Code di dalam CloudCLI. Lihat penyebab penggunaan token tinggi tanpa meninggalkan browser.",
++      "description": "Intelijen sesi untuk Claude Code di dalam DevNow. Lihat penyebab penggunaan token tinggi tanpa meninggalkan browser.",
+       "install": "Instal"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/id/sidebar.json b/src/modules/i18n/locales/id/sidebar.json
+index fdfdc4ee51137afb503e12e0ff0c7b58f58197df..4d6c6e4d83e310668164acbcc699375c874e652e 100644
+--- a/src/modules/i18n/locales/id/sidebar.json
++++ b/src/modules/i18n/locales/id/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Jalankan Claude CLI di direktori proyek untuk memulai"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Antarmuka asisten coding AI"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/it/auth.json b/src/modules/i18n/locales/it/auth.json
+index af13e0935f1102358f590d472b5174ceb8939fc3..f8c7161f9d6600d4d7b8413ca7c48b3bd18abc2f 100644
+--- a/src/modules/i18n/locales/it/auth.json
++++ b/src/modules/i18n/locales/it/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Bentornato",
+-    "description": "Accedi al tuo account CloudCLI self-hosted",
++    "description": "Accedi al tuo account DevNow self-hosted",
+     "username": "Nome utente",
+     "password": "Password",
+     "submit": "Accedi",
+diff --git a/src/modules/i18n/locales/it/chat.json b/src/modules/i18n/locales/it/chat.json
+index 075bf7501b841be9c88b48b7cb0dc1961dba3b82..71f8f932ed81820633d6ee3110e4037b92d33827 100644
+--- a/src/modules/i18n/locales/it/chat.json
++++ b/src/modules/i18n/locales/it/chat.json
+@@ -143,7 +143,8 @@
+     "queue": {
+       "append": "Aggiungi al messaggio in coda",
+       "notCombinable": "Impossibile mettere in coda il messaggio: un comando con / viene eseguito da solo, quindi non può essere unito al messaggio in coda. Invialo dopo che il messaggio in coda è stato inviato."
+-    }
++    },
++    "routeSessionUnresolved": "Questa conversazione è ancora in caricamento. Attendi un momento o riaprila dalla barra laterale, poi invia di nuovo."
+   },
+   "providerSelection": {
+     "title": "Scegli il tuo assistente AI",
+diff --git a/src/modules/i18n/locales/it/common.json b/src/modules/i18n/locales/it/common.json
+index 201710f41ba25d4af7cc0e2cda59bf222b9834bc..b21994ced2a986cc99a596a552294260597d8e4b 100644
+--- a/src/modules/i18n/locales/it/common.json
++++ b/src/modules/i18n/locales/it/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Apri nell'editor"
+   },
+   "mainContent": {
+-    "loading": "Caricamento CloudCLI",
++    "loading": "Caricamento DevNow",
+     "settingUpWorkspace": "Preparazione dell'area di lavoro...",
+     "chooseProject": "Scegli il tuo progetto",
+     "selectProjectDescription": "Seleziona un progetto dalla barra laterale per iniziare a programmare con Claude. Ogni progetto contiene le tue sessioni di chat e la cronologia dei file.",
+diff --git a/src/modules/i18n/locales/it/settings.json b/src/modules/i18n/locales/it/settings.json
+index 6ca947ce2bb916c08c1b5472dfaede1bd54336ae..e7d082a13293d3a21c43559643e111a14cf8de1c 100644
+--- a/src/modules/i18n/locales/it/settings.json
++++ b/src/modules/i18n/locales/it/settings.json
+@@ -129,16 +129,10 @@
+       "denied": "Le notifiche push sono bloccate. Abilitale nelle impostazioni del browser."
+     },
+     "sound": {
+-      "title": "Suono",
+-      "description": "Riproduci un breve tono quando termina un'esecuzione della chat.",
+-      "enabled": "Attivato",
+       "test": "Prova suono"
+     },
+     "events": {
+-      "title": "Tipi di evento",
+-      "actionRequired": "Azione richiesta",
+-      "stop": "Esecuzione interrotta",
+-      "error": "Esecuzione fallita"
++      "title": "Tipi di evento"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -153,7 +147,6 @@
+       "remove": "Rimuovi",
+       "confirmRemove": "Rimuovere questo webhook? L'URL e il segreto di firma verranno eliminati.",
+       "payloadNote": "Ogni evento contiene solo tipo, provider, ID sessione ed esito. Prompt, messaggi e output non vengono mai inviati.",
+-      "eventsNote": "I webhook seguono le scelte \"Esecuzione interrotta\" ed \"Esecuzione fallita\" in Tipi di evento.",
+       "secret": {
+         "title": "Segreto di firma",
+         "description": "Permette al tuo ricevitore di verificare ogni richiesta (firma Standard Webhooks).",
+@@ -416,7 +409,7 @@
+       "versionUnavailable": "Impossibile leggere la versione",
+       "updateAvailable": "Aggiornamento disponibile: v{{version}}",
+       "upToDate": "Aggiornata",
+-      "bundled": "Inclusa in CloudCLI e aggiornata insieme a esso.",
++      "bundled": "Inclusa in DevNow e aggiornata insieme a esso.",
+       "platform": "Gestita dalla piattaforma di hosting.",
+       "updateTo": "Aggiorna a v{{version}}",
+       "runUpdater": "Esegui aggiornamento",
+diff --git a/src/modules/i18n/locales/it/sidebar.json b/src/modules/i18n/locales/it/sidebar.json
+index 0a1b3c37b9556791e05d8fb5d3095e04d663eca4..b1603e75bf1d25813bcfa508a3236cf24f11a2cc 100644
+--- a/src/modules/i18n/locales/it/sidebar.json
++++ b/src/modules/i18n/locales/it/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Esegui Claude CLI in una directory di progetto per iniziare"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interfaccia assistente di programmazione AI"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/ja/auth.json b/src/modules/i18n/locales/ja/auth.json
+index d1ba9fd8bca8281b35f8ec140bf7bebdbd9ce0f4..4ab9bb7eae3b56ad69f47328b370d358b04863fd 100644
+--- a/src/modules/i18n/locales/ja/auth.json
++++ b/src/modules/i18n/locales/ja/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "おかえりなさい",
+-    "description": "CloudCLIアカウントにサインイン",
++    "description": "DevNowアカウントにサインイン",
+     "username": "ユーザー名",
+     "password": "パスワード",
+     "submit": "サインイン",
+diff --git a/src/modules/i18n/locales/ja/chat.json b/src/modules/i18n/locales/ja/chat.json
+index d28f802bd092c4948b6455f59d7509c1239adfa9..25749f1b228704ccca977f5ad23d8347e52a9132 100644
+--- a/src/modules/i18n/locales/ja/chat.json
++++ b/src/modules/i18n/locales/ja/chat.json
+@@ -135,7 +135,8 @@
+     "queue": {
+       "append": "キュー内のメッセージに追加",
+       "notCombinable": "メッセージをキューに追加できませんでした: スラッシュコマンドは単独で実行されるため、キュー内のメッセージと結合できません。キュー内のメッセージが送信された後に送信してください。"
+-    }
++    },
++    "routeSessionUnresolved": "この会話はまだ読み込み中です。少し待つか、サイドバーから開き直してから送信してください。"
+   },
+   "providerSelection": {
+     "title": "AIアシスタントを選択",
+diff --git a/src/modules/i18n/locales/ja/common.json b/src/modules/i18n/locales/ja/common.json
+index 22acad374cb221885759d7ceb510e9b03bee8f93..59d8c3da492c5e1e6ad75ff19fd6e6c671839dd5 100644
+--- a/src/modules/i18n/locales/ja/common.json
++++ b/src/modules/i18n/locales/ja/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "エディタで開く"
+   },
+   "mainContent": {
+-    "loading": "CloudCLI を読み込んでいます",
++    "loading": "DevNow を読み込んでいます",
+     "settingUpWorkspace": "ワークスペースを準備しています...",
+     "chooseProject": "プロジェクトを選択",
+     "selectProjectDescription": "サイドバーからプロジェクトを選択して、Claudeとコーディングを始めましょう。各プロジェクトにはチャットセッションとファイル履歴が含まれています。",
+diff --git a/src/modules/i18n/locales/ja/settings.json b/src/modules/i18n/locales/ja/settings.json
+index 4d7137659f0526cd07f0807b0b959e7ccb015934..497a3f3b4df42986f286385d2a2cd2fc7183ca13 100644
+--- a/src/modules/i18n/locales/ja/settings.json
++++ b/src/modules/i18n/locales/ja/settings.json
+@@ -129,16 +129,10 @@
+       "denied": "プッシュ通知がブロックされています。ブラウザの設定で許可してください。"
+     },
+     "sound": {
+-      "title": "サウンド",
+-      "description": "チャット実行が完了したときに短い音を再生します。",
+-      "enabled": "有効",
+       "test": "サウンドをテスト"
+     },
+     "events": {
+-      "title": "イベント種別",
+-      "actionRequired": "対応が必要",
+-      "stop": "実行停止",
+-      "error": "実行失敗"
++      "title": "イベント種別"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -153,7 +147,6 @@
+       "remove": "削除",
+       "confirmRemove": "この Webhook を削除しますか？URL と署名シークレットが削除されます。",
+       "payloadNote": "各イベントに含まれるのは種別、プロバイダー、セッション ID、結果のみです。プロンプト、メッセージ、出力は送信されません。",
+-      "eventsNote": "Webhook は「イベント種別」の「実行停止」と「実行失敗」の設定に従います。",
+       "secret": {
+         "title": "署名シークレット",
+         "description": "受信側で各リクエストを検証できます（Standard Webhooks 署名）。",
+@@ -416,7 +409,7 @@
+       "versionUnavailable": "バージョンを取得できませんでした",
+       "updateAvailable": "アップデートあり: v{{version}}",
+       "upToDate": "最新です",
+-      "bundled": "CloudCLI に同梱されており、CloudCLI と一緒に更新されます。",
++      "bundled": "DevNow に同梱されており、DevNow と一緒に更新されます。",
+       "platform": "ホスティングプラットフォームが管理しています。",
+       "updateTo": "v{{version}} に更新",
+       "runUpdater": "アップデーターを実行",
+diff --git a/src/modules/i18n/locales/ja/sidebar.json b/src/modules/i18n/locales/ja/sidebar.json
+index 1d4c87e3fce16a1f3b7a7ed556cc4743a574fd99..654e30a07f144ee457f9530f399b70f9359cf44f 100644
+--- a/src/modules/i18n/locales/ja/sidebar.json
++++ b/src/modules/i18n/locales/ja/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "プロジェクトディレクトリでClaude CLIを実行して始めましょう"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AIコーディングアシスタント"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/ko/auth.json b/src/modules/i18n/locales/ko/auth.json
+index 08f09e742f226395989b9507eb4c910b56523939..6e0ddfddb7f7ba2bb689ed610b53fb577126b1c1 100644
+--- a/src/modules/i18n/locales/ko/auth.json
++++ b/src/modules/i18n/locales/ko/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "다시 오신 것을 환영합니다",
+-    "description": "CloudCLI 계정에 로그인하세요",
++    "description": "DevNow 계정에 로그인하세요",
+     "username": "사용자명",
+     "password": "비밀번호",
+     "submit": "로그인",
+diff --git a/src/modules/i18n/locales/ko/chat.json b/src/modules/i18n/locales/ko/chat.json
+index 7d67e22153dfa326b3857d56f97b354ecf70c6bb..aec34ba06abad1ccd73113bcc1a4dceed233b76d 100644
+--- a/src/modules/i18n/locales/ko/chat.json
++++ b/src/modules/i18n/locales/ko/chat.json
+@@ -127,6 +127,7 @@
+     "loading": "로딩 중…"
+   },
+   "input": {
++    "routeSessionUnresolved": "이 대화는 아직 불러오는 중입니다. 잠시 기다리거나 사이드바에서 다시 연 뒤 전송하세요.",
+     "placeholder": "/를 입력하여 명령어, @를 입력하여 파일, 또는 {{provider}}에게 무엇이든 물어보세요...",
+     "placeholderDefault": "메시지를 입력하세요...",
+     "disabled": "입력 비활성화",
+diff --git a/src/modules/i18n/locales/ko/common.json b/src/modules/i18n/locales/ko/common.json
+index f95c697d660096c1ab1097f518630e837c1466f9..7bf129e1a9b8e2bb30272c253d291f790213c806 100644
+--- a/src/modules/i18n/locales/ko/common.json
++++ b/src/modules/i18n/locales/ko/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "에디터에서 열기"
+   },
+   "mainContent": {
+-    "loading": "CloudCLI 로딩 중",
++    "loading": "DevNow 로딩 중",
+     "settingUpWorkspace": "워크스페이스 설정 중...",
+     "chooseProject": "프로젝트 선택",
+     "selectProjectDescription": "사이드바에서 프로젝트를 선택하여 Claude와 코딩을 시작하세요. 각 프로젝트에는 채팅 세션과 파일 히스토리가 포함됩니다.",
+diff --git a/src/modules/i18n/locales/ko/settings.json b/src/modules/i18n/locales/ko/settings.json
+index 9410d0c71ec939910f5ba8f4e6c9354930697640..b8868919f2f4e6ab0cc2109675700add7f4dfb0f 100644
+--- a/src/modules/i18n/locales/ko/settings.json
++++ b/src/modules/i18n/locales/ko/settings.json
+@@ -155,16 +155,10 @@
+       "unsupported": "이 시스템에서는 데스크톱 알림이 지원되지 않습니다."
+     },
+     "sound": {
+-      "title": "소리",
+-      "description": "채팅 실행이 완료되면 짧은 알림음을 재생합니다.",
+-      "enabled": "사용",
+       "test": "소리 테스트"
+     },
+     "events": {
+-      "title": "이벤트 유형",
+-      "actionRequired": "작업 필요",
+-      "stop": "실행 중지",
+-      "error": "실행 실패"
++      "title": "이벤트 유형"
+     },
+     "webhook": {
+       "title": "웹훅",
+@@ -179,7 +173,6 @@
+       "remove": "제거",
+       "confirmRemove": "이 웹훅을 제거할까요? URL과 서명 시크릿이 삭제됩니다.",
+       "payloadNote": "각 이벤트에는 유형, 제공자, 세션 ID, 결과만 포함됩니다. 프롬프트, 메시지, 출력은 절대 전송되지 않습니다.",
+-      "eventsNote": "웹훅은 이벤트 유형의 '실행 중지' 및 '실행 실패' 선택을 따릅니다.",
+       "secret": {
+         "title": "서명 시크릿",
+         "description": "수신 측에서 각 요청을 검증할 수 있습니다(Standard Webhooks 서명).",
+@@ -445,7 +438,7 @@
+       "versionUnavailable": "버전을 읽을 수 없습니다",
+       "updateAvailable": "업데이트 가능: v{{version}}",
+       "upToDate": "최신 버전",
+-      "bundled": "CloudCLI에 포함되어 있으며 CloudCLI와 함께 업데이트됩니다.",
++      "bundled": "DevNow에 포함되어 있으며 DevNow와 함께 업데이트됩니다.",
+       "platform": "호스팅 플랫폼에서 관리합니다.",
+       "updateTo": "v{{version}}(으)로 업데이트",
+       "runUpdater": "업데이트 실행",
+@@ -605,7 +598,7 @@
+     },
+     "managed": {
+       "badge": "관리됨",
+-      "hint": "CloudCLI가 관리합니다."
++      "hint": "DevNow가 관리합니다."
+     },
+     "help": {
+       "title": "Codex MCP 정보",
+@@ -637,7 +630,7 @@
+     "docs": "문서",
+     "sections": {
+       "officialTitle": "공식 플러그인",
+-      "officialDescription": "CloudCLI 팀이 관리하며 바로 설치할 수 있습니다.",
++      "officialDescription": "DevNow 팀이 관리하며 바로 설치할 수 있습니다.",
+       "unofficialTitle": "기타 플러그인",
+       "unofficialDescription": "다른 사용자가 만든 비공식 플러그인과 통합입니다. 설치 전에 소스 코드를 검토하세요."
+     },
+@@ -659,10 +652,10 @@
+       "description": "워크스페이스 프롬프트를 예약하고, 실행 기록을 확인하고, 반복되는 로컬 작업을 관리합니다.",
+       "install": "설치"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "비공식",
+-      "description": "CloudCLI 안에서 제공되는 Claude Code용 세션 인텔리전스입니다. 브라우저를 벗어나지 않고도 세션에서 토큰이 왜 소모되는지 확인하세요.",
++      "description": "DevNow 안에서 제공되는 Claude Code용 세션 인텔리전스입니다. 브라우저를 벗어나지 않고도 세션에서 토큰이 왜 소모되는지 확인하세요.",
+       "install": "설치"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/ko/sidebar.json b/src/modules/i18n/locales/ko/sidebar.json
+index 4c6e014b0a362bc7886231d09991325e6af8605a..0ab814607059781f652c303b65c66270e29bad9a 100644
+--- a/src/modules/i18n/locales/ko/sidebar.json
++++ b/src/modules/i18n/locales/ko/sidebar.json
+@@ -26,7 +26,7 @@
+     "runClaudeCli": "프로젝트 디렉토리에서 Claude CLI를 실행하여 시작하세요"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI 코딩 어시스턴트 UI"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/pt-BR/auth.json b/src/modules/i18n/locales/pt-BR/auth.json
+index 619e131d1cbde9a5b83d532c798b99d74d94c2d2..5e3c29dc902b9c197eca6e862a70a8e69c95f527 100644
+--- a/src/modules/i18n/locales/pt-BR/auth.json
++++ b/src/modules/i18n/locales/pt-BR/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Bem-vindo de volta",
+-    "description": "Entre na sua conta auto-hospedada do CloudCLI",
++    "description": "Entre na sua conta auto-hospedada do DevNow",
+     "username": "Nome de usuário",
+     "password": "Senha",
+     "submit": "Entrar",
+@@ -15,7 +15,7 @@
+       "username": "Digite seu nome de usuário",
+       "password": "Digite sua senha"
+     },
+-    "footerText": "Digite suas credenciais para acessar o CloudCLI"
++    "footerText": "Digite suas credenciais para acessar o DevNow"
+   },
+   "register": {
+     "title": "Criar conta",
+@@ -84,6 +84,6 @@
+     "hide": "Ocultar senha",
+     "show": "Mostrar senha",
+     "loadingState": "Carregando estado de autenticação…",
+-    "openSource": "CloudCLI é de código aberto"
++    "openSource": "DevNow é de código aberto"
+   }
+ }
+diff --git a/src/modules/i18n/locales/pt-BR/chat.json b/src/modules/i18n/locales/pt-BR/chat.json
+index 4c7dbca8c79556f8c7310020a89dc3debee9922b..73c99252a61e0e977448ca5da5cdbad3574844af 100644
+--- a/src/modules/i18n/locales/pt-BR/chat.json
++++ b/src/modules/i18n/locales/pt-BR/chat.json
+@@ -171,7 +171,8 @@
+       "willSend": "Enviará quando isto terminar",
+       "edit": "Editar mensagem enfileirada",
+       "delete": "Excluir mensagem enfileirada"
+-    }
++    },
++    "routeSessionUnresolved": "Esta conversa ainda está carregando. Aguarde um momento ou reabra-a na barra lateral e envie novamente."
+   },
+   "composer": {
+     "reasoning": "Raciocínio",
+diff --git a/src/modules/i18n/locales/pt-BR/common.json b/src/modules/i18n/locales/pt-BR/common.json
+index 6bd30c51d8c069ae2e09113aaf8781d883c14fa6..fad3a582b676badeaf5858dbeb7d8dfae6d2d08e 100644
+--- a/src/modules/i18n/locales/pt-BR/common.json
++++ b/src/modules/i18n/locales/pt-BR/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Abrir no editor"
+   },
+   "mainContent": {
+-    "loading": "Carregando CloudCLI",
++    "loading": "Carregando DevNow",
+     "settingUpWorkspace": "Configurando seu espaço de trabalho...",
+     "chooseProject": "Escolha seu projeto",
+     "selectProjectDescription": "Selecione um projeto na barra lateral para começar a codar com o Claude. Cada projeto contém suas sessões de chat e histórico de arquivos.",
+diff --git a/src/modules/i18n/locales/pt-BR/settings.json b/src/modules/i18n/locales/pt-BR/settings.json
+index 8f2630a7bc3ec5d6bb035eb0526ad871d6ff3774..ffb7f0be22dae1f050cd6857e32d181fc9961d0d 100644
+--- a/src/modules/i18n/locales/pt-BR/settings.json
++++ b/src/modules/i18n/locales/pt-BR/settings.json
+@@ -155,16 +155,10 @@
+       "unsupported": "Notificações desktop não são suportadas neste sistema."
+     },
+     "sound": {
+-      "title": "Som",
+-      "description": "Tocar um tom curto quando uma execução de chat termina ou precisa de aprovação de ferramenta.",
+-      "enabled": "Ativado",
+       "test": "Testar som"
+     },
+     "events": {
+-      "title": "Tipos de evento",
+-      "actionRequired": "Ação necessária",
+-      "stop": "Execução parada",
+-      "error": "Execução falhou"
++      "title": "Tipos de evento"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -179,7 +173,6 @@
+       "remove": "Remover",
+       "confirmRemove": "Remover este webhook? A URL e o segredo de assinatura serão excluídos.",
+       "payloadNote": "Cada evento traz apenas o tipo, o provedor, o ID da sessão e o resultado. Prompts, mensagens e saídas nunca são enviados.",
+-      "eventsNote": "Os webhooks seguem as opções \"Execução parada\" e \"Execução falhou\" em Tipos de evento.",
+       "secret": {
+         "title": "Segredo de assinatura",
+         "description": "Permite que o seu receptor verifique cada requisição (assinatura Standard Webhooks).",
+@@ -462,7 +455,7 @@
+       "versionUnavailable": "Não foi possível ler a versão",
+       "updateAvailable": "Atualização disponível: v{{version}}",
+       "upToDate": "Atualizada",
+-      "bundled": "Vem com o CloudCLI e é atualizada junto com ele.",
++      "bundled": "Vem com o DevNow e é atualizada junto com ele.",
+       "platform": "Gerenciada pela plataforma de hospedagem.",
+       "updateTo": "Atualizar para v{{version}}",
+       "runUpdater": "Executar atualizador",
+@@ -635,7 +628,7 @@
+     },
+     "managed": {
+       "badge": "Gerenciado",
+-      "hint": "Gerenciado pelo CloudCLI."
++      "hint": "Gerenciado pelo DevNow."
+     },
+     "help": {
+       "title": "Sobre MCP do Codex",
+@@ -667,7 +660,7 @@
+     "docs": "Docs",
+     "sections": {
+       "officialTitle": "Plugins oficiais",
+-      "officialDescription": "Mantidos pela equipe do CloudCLI e prontos para instalação direta.",
++      "officialDescription": "Mantidos pela equipe do DevNow e prontos para instalação direta.",
+       "unofficialTitle": "Outros plugins",
+       "unofficialDescription": "Plugins e integrações não oficiais de outros usuários. Revise o código-fonte antes de instalar."
+     },
+@@ -689,10 +682,10 @@
+       "description": "Agende prompts de espaço de trabalho, revise histórico de execuções e gerencie tarefas locais recorrentes.",
+       "install": "Instalar"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "não oficial",
+-      "description": "Inteligência de sessão para o Claude Code, dentro do CloudCLI. Veja por que suas sessões estão queimando tokens sem sair do navegador.",
++      "description": "Inteligência de sessão para o Claude Code, dentro do DevNow. Veja por que suas sessões estão queimando tokens sem sair do navegador.",
+       "install": "Instalar"
+     },
+     "sessionManagerPlugin": {
+@@ -926,7 +919,7 @@
+     "tagline": "Interface de assistente de codificação com IA de código aberto",
+     "starOnGitHub": "Dar estrela no GitHub",
+     "docs": "Docs",
+-    "hostedTitle": "Experimente o CloudCLI hospedado",
++    "hostedTitle": "Experimente o DevNow hospedado",
+     "hostedDescription": "Colaboração em equipe, configs MCP compartilhados, sincronização de configurações entre ambientes e infraestrutura gerenciada.",
+     "learnMore": "Saiba mais",
+     "proFeaturesTitle": "Recursos do CloudCLI Pro",
+diff --git a/src/modules/i18n/locales/pt-BR/sidebar.json b/src/modules/i18n/locales/pt-BR/sidebar.json
+index 86e17892f097689c5c82047428f71021f586e7f1..098a259890e1479e96989de0469907188b673fdb 100644
+--- a/src/modules/i18n/locales/pt-BR/sidebar.json
++++ b/src/modules/i18n/locales/pt-BR/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Execute o Claude CLI em um diretório de projeto para começar"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Interface de assistente de código com IA"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/ru/auth.json b/src/modules/i18n/locales/ru/auth.json
+index 919a4a3092421df0840b52993481c4733f96df04..2f8173b7c7bec620c4bc864ef7a8663b96c4db3b 100644
+--- a/src/modules/i18n/locales/ru/auth.json
++++ b/src/modules/i18n/locales/ru/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Добро пожаловать",
+-    "description": "Войдите в свой аккаунт CloudCLI",
++    "description": "Войдите в свой аккаунт DevNow",
+     "username": "Имя пользователя",
+     "password": "Пароль",
+     "submit": "Войти",
+diff --git a/src/modules/i18n/locales/ru/chat.json b/src/modules/i18n/locales/ru/chat.json
+index bec3682dcd3341056fdb6d12659082b14d79c67c..60529bef6cd390fb184b28404847aa0053bd30ad 100644
+--- a/src/modules/i18n/locales/ru/chat.json
++++ b/src/modules/i18n/locales/ru/chat.json
+@@ -155,7 +155,8 @@
+     "queue": {
+       "append": "Добавить к сообщению в очереди",
+       "notCombinable": "Не удалось поставить сообщение в очередь: команда с / выполняется отдельно, поэтому её нельзя объединить с сообщением в очереди. Отправьте её после того, как сообщение в очереди будет отправлено."
+-    }
++    },
++    "routeSessionUnresolved": "Этот диалог ещё загружается. Подождите немного или откройте его заново на боковой панели и отправьте сообщение снова."
+   },
+   "providerSelection": {
+     "title": "Выберите вашего AI-ассистента",
+diff --git a/src/modules/i18n/locales/ru/common.json b/src/modules/i18n/locales/ru/common.json
+index efc2d8dbca9b751d1d8009fc749b9deb81d7acb8..9d6584242fc2415cab18a12bf7014a4708659fe4 100644
+--- a/src/modules/i18n/locales/ru/common.json
++++ b/src/modules/i18n/locales/ru/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Открыть в редакторе"
+   },
+   "mainContent": {
+-    "loading": "Загрузка CloudCLI",
++    "loading": "Загрузка DevNow",
+     "settingUpWorkspace": "Настройка рабочего пространства...",
+     "chooseProject": "Выберите проект",
+     "selectProjectDescription": "Выберите проект на боковой панели, чтобы начать работу с Claude. Каждый проект содержит ваши сеансы чата и историю файлов.",
+diff --git a/src/modules/i18n/locales/ru/settings.json b/src/modules/i18n/locales/ru/settings.json
+index f410364638c45df9d925413fec18930a5aee989a..f72258883e3ecf9cf76847069129ca360d72aadb 100644
+--- a/src/modules/i18n/locales/ru/settings.json
++++ b/src/modules/i18n/locales/ru/settings.json
+@@ -129,16 +129,10 @@
+       "denied": "Push уведомления заблокированы. Разрешите их в настройках браузера."
+     },
+     "sound": {
+-      "title": "Звук",
+-      "description": "Воспроизводить короткий сигнал при завершении запуска чата.",
+-      "enabled": "Включено",
+       "test": "Проверить звук"
+     },
+     "events": {
+-      "title": "Типы событий",
+-      "actionRequired": "Требуется действие",
+-      "stop": "Запуск остановлен",
+-      "error": "Запуск завершился с ошибкой"
++      "title": "Типы событий"
+     },
+     "webhook": {
+       "title": "Вебхук",
+@@ -153,7 +147,6 @@
+       "remove": "Удалить",
+       "confirmRemove": "Удалить этот вебхук? Его URL и секрет подписи будут удалены.",
+       "payloadNote": "Каждое событие содержит только тип, провайдера, ID сессии и результат. Промпты, сообщения и вывод никогда не отправляются.",
+-      "eventsNote": "Вебхуки учитывают пункты «Запуск остановлен» и «Запуск завершился с ошибкой» в разделе «Типы событий».",
+       "secret": {
+         "title": "Секрет подписи",
+         "description": "Позволяет получателю проверять каждый запрос (подпись Standard Webhooks).",
+@@ -416,7 +409,7 @@
+       "versionUnavailable": "Не удалось определить версию",
+       "updateAvailable": "Доступно обновление: v{{version}}",
+       "upToDate": "Актуальная версия",
+-      "bundled": "Поставляется вместе с CloudCLI и обновляется вместе с ним.",
++      "bundled": "Поставляется вместе с DevNow и обновляется вместе с ним.",
+       "platform": "Управляется платформой хостинга.",
+       "updateTo": "Обновить до v{{version}}",
+       "runUpdater": "Запустить обновление",
+diff --git a/src/modules/i18n/locales/ru/sidebar.json b/src/modules/i18n/locales/ru/sidebar.json
+index 8866674f3f73181eefaced285a6439472795cf7a..63106140b8d46bef0a6264e6c01f7d894cc35e5b 100644
+--- a/src/modules/i18n/locales/ru/sidebar.json
++++ b/src/modules/i18n/locales/ru/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Запустите Claude CLI в каталоге проекта для начала работы"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "Интерфейс AI помощника для программирования"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/tr/auth.json b/src/modules/i18n/locales/tr/auth.json
+index 99dd795f7453eaac31fd18555714e52682ac6fb0..3b40d3ad59e42c20a4a4e34cc3dc43cc89ab1c5b 100644
+--- a/src/modules/i18n/locales/tr/auth.json
++++ b/src/modules/i18n/locales/tr/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "Tekrar Hoş Geldin",
+-    "description": "Kendi CloudCLI hesabına giriş yap",
++    "description": "Kendi DevNow hesabına giriş yap",
+     "username": "Kullanıcı Adı",
+     "password": "Şifre",
+     "submit": "Giriş Yap",
+@@ -15,7 +15,7 @@
+       "username": "Kullanıcı adını gir",
+       "password": "Şifreni gir"
+     },
+-    "footerText": "CloudCLI'ye erişmek için bilgilerinizi girin"
++    "footerText": "DevNow'ye erişmek için bilgilerinizi girin"
+   },
+   "register": {
+     "title": "Hesap Oluştur",
+@@ -84,6 +84,6 @@
+     "hide": "Şifreyi gizle",
+     "show": "Şifreyi göster",
+     "loadingState": "Oturum bilgisi yükleniyor…",
+-    "openSource": "CloudCLI açık kaynaklıdır"
++    "openSource": "DevNow açık kaynaklıdır"
+   }
+ }
+diff --git a/src/modules/i18n/locales/tr/chat.json b/src/modules/i18n/locales/tr/chat.json
+index 2630183a6f89c50bb07c08613170b06ea22e5343..0bd303be2901c7efd4cbe4dd45e282a47344552b 100644
+--- a/src/modules/i18n/locales/tr/chat.json
++++ b/src/modules/i18n/locales/tr/chat.json
+@@ -195,7 +195,8 @@
+       "willRead": "{{provider}} bunu bir sonraki araç çağrısında okuyacak",
+       "attachments_one": "{{count}} dosya eklendi",
+       "attachments_other": "{{count}} dosya eklendi"
+-    }
++    },
++    "routeSessionUnresolved": "Bu konuşma hâlâ yükleniyor. Kısa bir süre bekleyin veya kenar çubuğundan yeniden açıp tekrar gönderin."
+   },
+   "composer": {
+     "reasoning": "Düşünme",
+diff --git a/src/modules/i18n/locales/tr/common.json b/src/modules/i18n/locales/tr/common.json
+index df68b39d290d4574a0782ec5971112f4fdb64bbe..9856c995bdebcfd94ca978bb600c6931a0c3fb8f 100644
+--- a/src/modules/i18n/locales/tr/common.json
++++ b/src/modules/i18n/locales/tr/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "Editörde Aç"
+   },
+   "mainContent": {
+-    "loading": "CloudCLI Yükleniyor",
++    "loading": "DevNow Yükleniyor",
+     "settingUpWorkspace": "Çalışma alanın hazırlanıyor...",
+     "chooseProject": "Projeni Seç",
+     "selectProjectDescription": "Claude ile kodlamaya başlamak için kenar çubuğundan bir proje seç. Her proje kendi sohbet oturumlarını ve dosya geçmişini içerir.",
+diff --git a/src/modules/i18n/locales/tr/settings.json b/src/modules/i18n/locales/tr/settings.json
+index f8ff9d002367c9eaf82af6a4b773c4ff4ba69616..a7ebea7d8110041b395cd83c70da46526e7c3dbd 100644
+--- a/src/modules/i18n/locales/tr/settings.json
++++ b/src/modules/i18n/locales/tr/settings.json
+@@ -156,16 +156,10 @@
+       "unsupported": "Bu sistemde masaüstü bildirimleri desteklenmiyor."
+     },
+     "sound": {
+-      "title": "Ses",
+-      "description": "Sohbet çalışması tamamlandığında kısa bir ton çal.",
+-      "enabled": "Etkin",
+       "test": "Sesi test et"
+     },
+     "events": {
+-      "title": "Etkinlik Türleri",
+-      "actionRequired": "Aksiyon gerekli",
+-      "stop": "Çalıştırma durduruldu",
+-      "error": "Çalıştırma başarısız"
++      "title": "Etkinlik Türleri"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -180,7 +174,6 @@
+       "remove": "Kaldır",
+       "confirmRemove": "Bu webhook kaldırılsın mı? URL'si ve imzalama anahtarı silinecek.",
+       "payloadNote": "Her olay yalnızca türünü, sağlayıcıyı, oturum kimliğini ve sonucu içerir. İstemler, mesajlar ve çıktılar asla gönderilmez.",
+-      "eventsNote": "Webhook'lar, Etkinlik Türleri altındaki \"Çalıştırma durduruldu\" ve \"Çalıştırma başarısız\" seçimlerini izler.",
+       "secret": {
+         "title": "İmzalama anahtarı",
+         "description": "Alıcının her isteği doğrulamasını sağlar (Standard Webhooks imzası).",
+@@ -468,7 +461,7 @@
+       "versionUnavailable": "Sürüm okunamadı",
+       "updateAvailable": "Güncelleme var: v{{version}}",
+       "upToDate": "Güncel",
+-      "bundled": "CloudCLI ile birlikte gelir ve onunla birlikte güncellenir.",
++      "bundled": "DevNow ile birlikte gelir ve onunla birlikte güncellenir.",
+       "platform": "Barındırma platformu tarafından yönetilir.",
+       "updateTo": "v{{version}} sürümüne güncelle",
+       "runUpdater": "Güncelleyiciyi çalıştır",
+@@ -641,7 +634,7 @@
+     },
+     "managed": {
+       "badge": "Yönetilen",
+-      "hint": "CloudCLI tarafından yönetiliyor."
++      "hint": "DevNow tarafından yönetiliyor."
+     },
+     "help": {
+       "title": "Codex MCP Hakkında",
+@@ -673,7 +666,7 @@
+     "docs": "Dokümanlar",
+     "sections": {
+       "officialTitle": "Resmî Eklentiler",
+-      "officialDescription": "CloudCLI ekibi tarafından geliştirilir, doğrudan kurulmaya hazırdır.",
++      "officialDescription": "DevNow ekibi tarafından geliştirilir, doğrudan kurulmaya hazırdır.",
+       "unofficialTitle": "Diğer Eklentiler",
+       "unofficialDescription": "Diğer kullanıcıların resmî olmayan eklenti ve entegrasyonları. Kurmadan önce kaynak kodunu inceleyin."
+     },
+@@ -695,10 +688,10 @@
+       "description": "Çalışma alanı istemlerini zamanlayın, çalışma geçmişini inceleyin ve yinelenen yerel görevleri yönetin.",
+       "install": "Kur"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "resmî değil",
+-      "description": "CloudCLI içinde Claude Code için oturum analizi. Oturumlarınızın neden çok token harcadığını tarayıcıdan çıkmadan görün.",
++      "description": "DevNow içinde Claude Code için oturum analizi. Oturumlarınızın neden çok token harcadığını tarayıcıdan çıkmadan görün.",
+       "install": "Kur"
+     },
+     "sessionManagerPlugin": {
+diff --git a/src/modules/i18n/locales/tr/sidebar.json b/src/modules/i18n/locales/tr/sidebar.json
+index 0599e8331b80eede23fa6fc20f27e270aa46aab7..b297a0dd88e8595b0d2ba1f696f2659d01e390fe 100644
+--- a/src/modules/i18n/locales/tr/sidebar.json
++++ b/src/modules/i18n/locales/tr/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "Başlamak için bir proje dizininde Claude CLI çalıştır"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI kodlama asistanı arayüzü"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/zh-CN/auth.json b/src/modules/i18n/locales/zh-CN/auth.json
+index 99420517d46feeeec4875093bef0e531617663fe..3ddbc6e40651afa9fd7e42c400c02ad654084c29 100644
+--- a/src/modules/i18n/locales/zh-CN/auth.json
++++ b/src/modules/i18n/locales/zh-CN/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "欢迎回来",
+-    "description": "登录您的 CloudCLI 账户",
++    "description": "登录您的 DevNow 账户",
+     "username": "用户名",
+     "password": "密码",
+     "submit": "登录",
+@@ -15,7 +15,7 @@
+       "username": "输入您的用户名",
+       "password": "输入您的密码"
+     },
+-    "footerText": "输入用户名和密码以访问 CloudCLI"
++    "footerText": "输入用户名和密码以访问 DevNow"
+   },
+   "register": {
+     "title": "创建账户",
+@@ -84,6 +84,6 @@
+     "hide": "隐藏密码",
+     "show": "显示密码",
+     "loadingState": "正在加载登录状态…",
+-    "openSource": "CloudCLI 是开源软件"
++    "openSource": "DevNow 是开源软件"
+   }
+ }
+diff --git a/src/modules/i18n/locales/zh-CN/chat.json b/src/modules/i18n/locales/zh-CN/chat.json
+index 016eb42310b00b80cdad93c075bb05c065d9f282..67dc8693e5c52c7116a4de763c57e31bfa0039eb 100644
+--- a/src/modules/i18n/locales/zh-CN/chat.json
++++ b/src/modules/i18n/locales/zh-CN/chat.json
+@@ -161,6 +161,7 @@
+       "edit": "编辑排队消息",
+       "delete": "删除排队消息"
+     },
++    "routeSessionUnresolved": "这个对话还在加载中。请稍等一下，或从侧边栏重新打开它，然后再发送。",
+     "attachmentRejected": {
+       "title_one": "{{count}} 个文件无法添加为附件",
+       "title_other": "{{count}} 个文件无法添加为附件",
+diff --git a/src/modules/i18n/locales/zh-CN/common.json b/src/modules/i18n/locales/zh-CN/common.json
+index e0c93d2293a7f97da7bd33e8258f9ea701d33367..9a6eb3ddb70703a53c2dc557d496b81c6452dff1 100644
+--- a/src/modules/i18n/locales/zh-CN/common.json
++++ b/src/modules/i18n/locales/zh-CN/common.json
+@@ -94,7 +94,7 @@
+     "openInEditor": "在编辑器中打开"
+   },
+   "mainContent": {
+-    "loading": "正在加载 CloudCLI",
++    "loading": "正在加载 DevNow",
+     "settingUpWorkspace": "正在设置您的工作空间...",
+     "chooseProject": "选择您的项目",
+     "selectProjectDescription": "从侧边栏选择一个项目以开始使用 Claude 进行编程。每个项目包含您的聊天会话和文件历史。",
+diff --git a/src/modules/i18n/locales/zh-CN/settings.json b/src/modules/i18n/locales/zh-CN/settings.json
+index 0513126ef9922c7e19a09aaf75b37b9c9af18ef2..640d874212d83c0d1085d591ba309427487f2daa 100644
+--- a/src/modules/i18n/locales/zh-CN/settings.json
++++ b/src/modules/i18n/locales/zh-CN/settings.json
+@@ -156,16 +156,10 @@
+       "unsupported": "此系统不支持桌面通知。"
+     },
+     "sound": {
+-      "title": "声音",
+-      "description": "聊天运行完成时播放短提示音。",
+-      "enabled": "已启用",
+       "test": "测试声音"
+     },
+     "events": {
+-      "title": "事件类型",
+-      "actionRequired": "需要处理",
+-      "stop": "运行已停止",
+-      "error": "运行失败"
++      "title": "事件类型"
+     },
+     "webhook": {
+       "title": "Webhook 通知",
+@@ -180,7 +174,6 @@
+       "remove": "移除",
+       "confirmRemove": "移除此 Webhook？其 URL 和签名密钥将被删除。",
+       "payloadNote": "每个事件只包含类型、提供方、会话 ID 和结果。绝不会发送提示词、消息或输出。",
+-      "eventsNote": "Webhook 遵循“事件类型”中“运行已停止”和“运行失败”的设置。",
+       "secret": {
+         "title": "签名密钥",
+         "description": "让接收方可以验证每个请求（Standard Webhooks 签名）。",
+@@ -468,7 +461,7 @@
+       "versionUnavailable": "无法读取版本",
+       "updateAvailable": "有可用更新：v{{version}}",
+       "upToDate": "已是最新",
+-      "bundled": "随 CloudCLI 一起提供，并随其一起更新。",
++      "bundled": "随 DevNow 一起提供，并随其一起更新。",
+       "platform": "由托管平台管理。",
+       "updateTo": "更新到 v{{version}}",
+       "runUpdater": "运行更新程序",
+@@ -641,7 +634,7 @@
+     },
+     "managed": {
+       "badge": "已托管",
+-      "hint": "由 CloudCLI 管理。"
++      "hint": "由 DevNow 管理。"
+     },
+     "help": {
+       "title": "关于 Codex MCP",
+@@ -673,7 +666,7 @@
+     "docs": "文档",
+     "sections": {
+       "officialTitle": "官方插件",
+-      "officialDescription": "由 CloudCLI 团队维护，可直接安装。",
++      "officialDescription": "由 DevNow 团队维护，可直接安装。",
+       "unofficialTitle": "其他插件",
+       "unofficialDescription": "来自其他用户的非官方插件和集成。安装前请审查源代码。"
+     },
+@@ -695,10 +688,10 @@
+       "description": "安排工作区提示、查看运行历史并管理定期本地任务。",
+       "install": "安装"
+     },
+-    "prismCloudCLI": {
++    "prismDevNow": {
+       "name": "PRISM CloudCLI",
+       "badge": "非官方",
+-      "description": "CloudCLI 内的 Claude Code 会话智能分析。无需离开浏览器即可了解会话为何消耗大量 Token。",
++      "description": "DevNow 内的 Claude Code 会话智能分析。无需离开浏览器即可了解会话为何消耗大量 Token。",
+       "install": "安装"
+     },
+     "sessionManagerPlugin": {
+@@ -936,7 +929,7 @@
+     "tagline": "开源 AI 编程助手界面",
+     "starOnGitHub": "在 GitHub 上点亮 Star",
+     "docs": "文档",
+-    "hostedTitle": "试用 CloudCLI 托管版",
++    "hostedTitle": "试用 DevNow 托管版",
+     "hostedDescription": "团队协作、共享 MCP 配置、跨环境设置同步，以及托管基础设施。",
+     "learnMore": "了解更多",
+     "proFeaturesTitle": "CloudCLI Pro 功能",
+diff --git a/src/modules/i18n/locales/zh-CN/sidebar.json b/src/modules/i18n/locales/zh-CN/sidebar.json
+index 4c5e099164ace40c9ebc34e3123b81650a0d4152..607eff4f55521f8257f6560c078c4bf091a730eb 100644
+--- a/src/modules/i18n/locales/zh-CN/sidebar.json
++++ b/src/modules/i18n/locales/zh-CN/sidebar.json
+@@ -26,7 +26,7 @@
+     "runClaudeCli": "在项目目录中运行 Claude CLI 以开始使用"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI 编程助手"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/locales/zh-TW/auth.json b/src/modules/i18n/locales/zh-TW/auth.json
+index 02cfed8913f71291bdd901c337f297d3adfc3f03..759f71462f994e4cfd3359c15bf2b4ed767390dc 100644
+--- a/src/modules/i18n/locales/zh-TW/auth.json
++++ b/src/modules/i18n/locales/zh-TW/auth.json
+@@ -1,7 +1,7 @@
+ {
+   "login": {
+     "title": "歡迎回來",
+-    "description": "登入您的 CloudCLI 帳戶",
++    "description": "登入您的 DevNow 帳戶",
+     "username": "使用者名稱",
+     "password": "密碼",
+     "submit": "登入",
+diff --git a/src/modules/i18n/locales/zh-TW/chat.json b/src/modules/i18n/locales/zh-TW/chat.json
+index f0e140c77842e3851992b04d7fb3563a7c08a860..b4766ad7ccfb81ffd27bd6d313beed57814cbd30 100644
+--- a/src/modules/i18n/locales/zh-TW/chat.json
++++ b/src/modules/i18n/locales/zh-TW/chat.json
+@@ -137,7 +137,8 @@
+     "queue": {
+       "append": "加入排隊訊息",
+       "notCombinable": "無法將訊息加入排隊：斜線指令會單獨執行，因此無法與排隊訊息合併。請在排隊訊息送出後再傳送。"
+-    }
++    },
++    "routeSessionUnresolved": "這個對話還在載入中。請稍等一下，或從側邊欄重新開啟它，然後再傳送。"
+   },
+   "thinkingMode": {
+     "selector": {
+diff --git a/src/modules/i18n/locales/zh-TW/common.json b/src/modules/i18n/locales/zh-TW/common.json
+index 9cf360d66ff2f44f936b7eb318ff2c818c620b7f..447a75a9c9b0e3a820f636d9e4f3d6f0d8730d4a 100644
+--- a/src/modules/i18n/locales/zh-TW/common.json
++++ b/src/modules/i18n/locales/zh-TW/common.json
+@@ -88,7 +88,7 @@
+     "openInEditor": "在編輯器中開啟"
+   },
+   "mainContent": {
+-    "loading": "正在載入 CloudCLI",
++    "loading": "正在載入 DevNow",
+     "settingUpWorkspace": "正在設定您的工作區...",
+     "chooseProject": "選擇您的專案",
+     "selectProjectDescription": "從側邊欄選擇一個專案以開始使用 Claude 進行程式開發。每個專案包含您的聊天紀錄和檔案歷史。",
+diff --git a/src/modules/i18n/locales/zh-TW/settings.json b/src/modules/i18n/locales/zh-TW/settings.json
+index fce59ed177a2a79695377cfef7737a980d3e04e3..5c0d13f477b0909a946c4d90a11b56a649848188 100644
+--- a/src/modules/i18n/locales/zh-TW/settings.json
++++ b/src/modules/i18n/locales/zh-TW/settings.json
+@@ -130,16 +130,10 @@
+       "denied": "推播通知已被封鎖，請在瀏覽器設定中允許。"
+     },
+     "sound": {
+-      "title": "聲音",
+-      "description": "聊天執行完成時播放短提示音。",
+-      "enabled": "已啟用",
+       "test": "測試聲音"
+     },
+     "events": {
+-      "title": "事件類型",
+-      "actionRequired": "需要處理",
+-      "stop": "執行已停止",
+-      "error": "執行失敗"
++      "title": "事件類型"
+     },
+     "webhook": {
+       "title": "Webhook",
+@@ -154,7 +148,6 @@
+       "remove": "移除",
+       "confirmRemove": "移除此 Webhook？其 URL 和簽章密鑰將被刪除。",
+       "payloadNote": "每個事件只包含類型、提供者、工作階段 ID 和結果。絕不會傳送提示詞、訊息或輸出。",
+-      "eventsNote": "Webhook 會依照「事件類型」中「執行已停止」和「執行失敗」的設定。",
+       "secret": {
+         "title": "簽章密鑰",
+         "description": "讓接收端可以驗證每個請求（Standard Webhooks 簽章）。",
+@@ -417,7 +410,7 @@
+       "versionUnavailable": "無法讀取版本",
+       "updateAvailable": "有可用更新：v{{version}}",
+       "upToDate": "已是最新",
+-      "bundled": "隨 CloudCLI 一起提供，並與其一同更新。",
++      "bundled": "隨 DevNow 一起提供，並與其一同更新。",
+       "platform": "由代管平台管理。",
+       "updateTo": "更新至 v{{version}}",
+       "runUpdater": "執行更新程式",
+diff --git a/src/modules/i18n/locales/zh-TW/sidebar.json b/src/modules/i18n/locales/zh-TW/sidebar.json
+index 77cc84c074f9354b75616e96e86fe9852ba91a56..8f8e19c97a57bfcf15dd286057c7edcaf0a06325 100644
+--- a/src/modules/i18n/locales/zh-TW/sidebar.json
++++ b/src/modules/i18n/locales/zh-TW/sidebar.json
+@@ -20,7 +20,7 @@
+     "runClaudeCli": "在專案目錄中執行 Claude CLI 以開始使用"
+   },
+   "app": {
+-    "title": "CloudCLI",
++    "title": "DevNow",
+     "subtitle": "AI 程式開發助手"
+   },
+   "sessions": {
+diff --git a/src/modules/i18n/tests/translationCoverage.test.ts b/src/modules/i18n/tests/translationCoverage.test.ts
+index ee649748891f184429c0c8aac2120e3ec06a5f26..c6329ce8f222f429b3a9467a25b633c7f18a4e98 100644
+--- a/src/modules/i18n/tests/translationCoverage.test.ts
++++ b/src/modules/i18n/tests/translationCoverage.test.ts
+@@ -2,7 +2,7 @@ import fs from 'node:fs';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ 
+-import { describe, expect, test } from 'vitest';
++import { beforeAll, describe, expect, test } from 'vitest';
+ 
+ import { i18n } from '@/modules/i18n';
+ import zhCNGit from '@/modules/i18n/locales/zh-CN/git.json';
+@@ -58,6 +58,14 @@ const zhGitBundles = {
+   'zh-TW': zhTWGit,
+ } as const;
+ 
++// Languages other than English are fetched when first chosen.
++beforeAll(async () => {
++  for (const locale of CHINESE_LOCALES) {
++    await i18n.changeLanguage(locale);
++  }
++  await i18n.changeLanguage('en');
++});
++
+ describe('Chinese locales ship a complete Git namespace', () => {
+   // Without this floor every assertion below would pass vacuously if the
+   // resource bundles silently stopped importing (an empty bundle has no

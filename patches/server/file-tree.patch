@@ -1,0 +1,136 @@
+diff --git a/server/modules/file-tree/file-tree.routes.ts b/server/modules/file-tree/file-tree.routes.ts
+index ad2c9d5dc8dbd993afbd7d481579c2a637c29757..b9a8bfd4ca60908f1b598affc57ca53f3d0a6962 100644
+--- a/server/modules/file-tree/file-tree.routes.ts
++++ b/server/modules/file-tree/file-tree.routes.ts
+@@ -162,8 +162,10 @@ export function createFileTreeRouter(
+   }, logger));
+ 
+   router.get('/projects/:projectId/files', createRouteHandler(async (request, response) => {
++    const directory = request.query.directory;
+     response.json(await services.listProjectFiles(readProjectId(request), {
+       respectGitignore: request.query.respectGitignore === 'true',
++      ...(directory !== undefined && { directory: readRequiredString(directory, 'directory') }),
+     }));
+   }, logger));
+ 
+diff --git a/server/modules/file-tree/file-tree.service.ts b/server/modules/file-tree/file-tree.service.ts
+index 86fc06254436c5fe504966aa9c32dc5e87b55c3c..5acdcc23c7326784e38c73e390f7eb30cfc5119a 100644
+--- a/server/modules/file-tree/file-tree.service.ts
++++ b/server/modules/file-tree/file-tree.service.ts
+@@ -97,7 +97,8 @@ function resolvePathInsideProject(projectRoot: string, targetPath: string): stri
+   const resolvedPath = path.isAbsolute(targetPath)
+     ? path.resolve(targetPath)
+     : path.resolve(projectRoot, targetPath);
+-  const normalizedProjectRoot = path.resolve(projectRoot) + path.sep;
++  const root = path.resolve(projectRoot);
++  const normalizedProjectRoot = root.endsWith(path.sep) ? root : root + path.sep;
+ 
+   if (!resolvedPath.startsWith(normalizedProjectRoot)) {
+     throw createFileTreeError('Path must be under project root', 403, 'PATH_OUTSIDE_PROJECT');
+@@ -203,7 +204,7 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+   async function collectVisibleEntries(
+     directoryPath: string,
+     includeEntry: FileTreeEntryFilter,
+-    remainingEntries: { value: number },
++    remainingEntries: { value: number } | null,
+   ): Promise<FileTreeDirectoryEntry[]> {
+     const visibleEntries: FileTreeDirectoryEntry[] = [];
+ 
+@@ -218,14 +219,14 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+         // Charged after visibility filtering so ignored entries never consume
+         // the budget. Every recursive branch shares one counter, so the cap
+         // applies to the whole tree rather than per directory.
+-        if (remainingEntries.value <= 0) {
++        if (remainingEntries && remainingEntries.value <= 0) {
+           throw createFileTreeError(
+             `Project file tree exceeds the ${MAXIMUM_FILE_TREE_ENTRIES.toLocaleString()} entry limit. Choose a narrower project directory or add ignore rules.`,
+             413,
+             'FILE_TREE_TOO_LARGE',
+           );
+         }
+-        remainingEntries.value -= 1;
++        if (remainingEntries) remainingEntries.value -= 1;
+         visibleEntries.push(entry);
+       }
+     } catch (error) {
+@@ -250,11 +251,11 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+     maximumDepth: number,
+     currentDepth = 0,
+     includeEntry: FileTreeEntryFilter = includeEntryByFallbackDirectoryNames,
+-    remainingEntries = { value: MAXIMUM_FILE_TREE_ENTRIES },
++    remainingEntries: { value: number } | null = { value: MAXIMUM_FILE_TREE_ENTRIES },
+   ): Promise<FileTreeNode[]> {
+     const visibleEntries = await collectVisibleEntries(directoryPath, includeEntry, remainingEntries);
+ 
+-    const items = await Promise.all(visibleEntries.map(async (entry): Promise<FileTreeNode> => {
++    const readEntry = async (entry: FileTreeDirectoryEntry): Promise<FileTreeNode> => {
+       const itemPath = path.join(directoryPath, entry.name);
+       const item: FileTreeNode = {
+         name: entry.name,
+@@ -307,7 +308,14 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+       }
+ 
+       return item;
+-    }));
++    };
++
++    // Shallow listings can contain a large directory without queuing a stat
++    // promise for every entry at once. Recursive callers keep their shared cap.
++    const items: FileTreeNode[] = [];
++    for (let start = 0; start < visibleEntries.length; start += 256) {
++      items.push(...await Promise.all(visibleEntries.slice(start, start + 256).map(readEntry)));
++    }
+ 
+     return items.sort((left, right) => {
+       if (left.type !== right.type) {
+@@ -400,10 +408,13 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+         throw createFileTreeError('Directory not accessible', 404, 'DIRECTORY_NOT_ACCESSIBLE');
+       }
+ 
+-      const fileTree = await buildFileTree(resolvedPath, 1);
+-      const directories = fileTree
+-        .filter((item) => item.type === 'directory')
+-        .map((item) => ({ path: item.path, name: item.name, type: 'directory' as const }))
++      const entries = await collectVisibleEntries(
++        resolvedPath,
++        (entryPath, isDirectory) => isDirectory && includeEntryByFallbackDirectoryNames(entryPath, true),
++        null,
++      );
++      const directories = entries
++        .map((entry) => ({ path: path.join(resolvedPath, entry.name), name: entry.name, type: 'directory' as const }))
+         .sort((left, right) => {
+           const leftHidden = left.name.startsWith('.');
+           const rightHidden = right.name.startsWith('.');
+@@ -527,7 +538,31 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
+         }
+       }
+ 
+-      return buildFileTree(projectRoot, 10, 0, includeEntry);
++      if (options?.directory === undefined) {
++        return buildFileTree(projectRoot, 10, 0, includeEntry);
++      }
++
++      const directory = options.directory === '.'
++        ? projectRoot
++        : resolvePathInsideProject(projectRoot, options.directory);
++      if (directory !== projectRoot) {
++        const realDirectory = await resolvePathUnderRoots(directory, [projectRoot]);
++        if (!realDirectory) {
++          throw createFileTreeError('Directory is unavailable or outside the project root', 403, 'INVALID_PROJECT_DIRECTORY');
++        }
++        try {
++          if (!(await fileSystem.stat(directory)).isDirectory()) {
++            throw createFileTreeError('Path is not a directory', 400, 'NOT_A_DIRECTORY');
++          }
++        } catch (error) {
++          mapFileSystemError(error, {
++            ENOENT: { message: 'Directory not found', statusCode: 404 },
++            EACCES: { message: 'Permission denied', statusCode: 403 },
++          });
++        }
++      }
++
++      return buildFileTree(directory, 0, 0, includeEntry ?? includeEntryByHardExclusions, null);
+     },
+ 
+     async createEntry(input) {

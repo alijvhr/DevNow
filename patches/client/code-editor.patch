@@ -1,0 +1,558 @@
+diff --git a/src/modules/code-editor/CodeEditor.tsx b/src/modules/code-editor/CodeEditor.tsx
+index 699dba9fb0566fc2f592e8b229b27a7e055c3e3f..38722685e4db500c813ea616e86b5900a7ad5964 100644
+--- a/src/modules/code-editor/CodeEditor.tsx
++++ b/src/modules/code-editor/CodeEditor.tsx
+@@ -10,7 +10,7 @@ import { useCodeEditorDocument } from '@/modules/code-editor/hooks/useCodeEditor
+ import { useCodeEditorSettings } from '@/modules/code-editor/hooks/useCodeEditorSettings';
+ import { useEditorKeyboardShortcuts } from '@/modules/code-editor/hooks/useEditorKeyboardShortcuts';
+ import type { CodeEditorFile, CodeEditorGotoTarget } from '@/shared/types';
+-import { createMinimapExtension, createScrollToFirstChunkExtension, getLanguageExtensions } from '@/modules/code-editor/utils/editorExtensions';
++import { createMinimapExtension, createScrollToFirstChunkExtension, getLanguageExtensions, loadAdditionalLanguage } from '@/modules/code-editor/utils/editorExtensions';
+ import { getEditorStyles } from '@/modules/code-editor/utils/editorStyles';
+ import { createEditorToolbarPanelExtension } from '@/modules/code-editor/utils/editorToolbarPanel';
+ import CodeEditorFooter from '@/modules/code-editor/CodeEditorFooter';
+@@ -48,10 +48,10 @@ export default function CodeEditor({
+   const paletteOps = usePaletteOps();
+   const [isFullscreen, setIsFullscreen] = useState(false);
+   const [showDiff, setShowDiff] = useState(Boolean(file.diffInfo));
+-  const [markdownPreview, setMarkdownPreview] = useState(false);
++  const [markdownPreview, setMarkdownPreview] = useState(!file.diffInfo);
+ 
+   // The code editor follows the app-wide theme; it has no theme of its own.
+-  const { isDarkMode } = useTheme();
++  const { isDarkMode, colorTheme } = useTheme();
+ 
+   const {
+     wordWrap,
+@@ -187,12 +187,27 @@ export default function CodeEditor({
+     [file, isExpanded, isSidebar, onPopOut, onToggleExpand, showDiff, t],
+   );
+ 
++  const builtInLanguage = useMemo(() => getLanguageExtensions(file.name), [file.name]);
++  const [additionalLanguage, setAdditionalLanguage] = useState<{ path: string; extension: Extension }>();
++  useEffect(() => {
++    if (builtInLanguage.length) return;
++    let current = true;
++    void loadAdditionalLanguage(file.name, file.path)?.then((extension) => {
++      if (current) setAdditionalLanguage({ path: file.path, extension });
++    }).catch(() => { /* A missing parser leaves the file editable. */ });
++    return () => { current = false; };
++  }, [builtInLanguage, file.name, file.path]);
++
+   const extensions = useMemo(() => {
+     const allExtensions: Extension[] = [
+-      ...getLanguageExtensions(file.name),
++      ...builtInLanguage,
+       ...toolbarPanelExtension,
+     ];
+ 
++    if (additionalLanguage?.path === file.path && !builtInLanguage.length) {
++      allExtensions.push(additionalLanguage.extension);
++    }
++
+     if (file.diffInfo && showDiff && file.diffInfo.old_string !== undefined) {
+       allExtensions.push(
+         unifiedMergeView({
+@@ -213,8 +228,10 @@ export default function CodeEditor({
+ 
+     return allExtensions;
+   }, [
++    additionalLanguage,
++    builtInLanguage,
+     file.diffInfo,
+-    file.name,
++    file.path,
+     minimapExtension,
+     scrollToFirstChunkExtension,
+     showDiff,
+@@ -321,8 +338,8 @@ export default function CodeEditor({
+               showingChanges: t('header.showingChanges'),
+               copyPath: t('actions.copyPath', 'Copy file path'),
+               pathCopied: t('actions.pathCopied', 'File path copied'),
+-              editMarkdown: t('actions.editMarkdown'),
+-              previewMarkdown: t('actions.previewMarkdown'),
++              hideMarkdownPreview: t('actions.hideMarkdownPreview', 'Hide Markdown preview'),
++              showMarkdownPreview: t('actions.showMarkdownPreview', 'Show Markdown preview'),
+               previewHtml: t('actions.previewHtml', 'Open HTML preview in new tab'),
+               settings: t('toolbar.settings'),
+               download: t('actions.download'),
+@@ -349,6 +366,7 @@ export default function CodeEditor({
+               markdownPreview={markdownPreview}
+               isMarkdownFile={isMarkdownFile}
+               isDarkMode={isDarkMode}
++              colorTheme={colorTheme}
+               fontSize={fontSize}
+               showLineNumbers={showLineNumbers}
+               extensions={extensions}
+diff --git a/src/modules/code-editor/CodeEditorHeader.tsx b/src/modules/code-editor/CodeEditorHeader.tsx
+index 63ff6019e121f7ec9f6b1bb783dba6a944033d8e..e56a2109516afd3759794cff9ce30a6530038b09 100644
+--- a/src/modules/code-editor/CodeEditorHeader.tsx
++++ b/src/modules/code-editor/CodeEditorHeader.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useRef, useState } from 'react';
+-import { Check, Code2, Copy, Download, Eye, Maximize2, Minimize2, Save, Settings as SettingsIcon, X } from 'lucide-react';
++import { Check, Copy, Download, Eye, Maximize2, Minimize2, Save, Settings as SettingsIcon, X } from 'lucide-react';
+ 
+ import { copyTextToClipboard } from '@/shared/utils';
+ import type { CodeEditorFile } from '@/shared/types';
+@@ -25,8 +25,8 @@ type CodeEditorHeaderProps = {
+     showingChanges: string;
+     copyPath: string;
+     pathCopied: string;
+-    editMarkdown: string;
+-    previewMarkdown: string;
++    hideMarkdownPreview: string;
++    showMarkdownPreview: string;
+     previewHtml: string;
+     settings: string;
+     download: string;
+@@ -98,7 +98,7 @@ export default function CodeEditorHeader({
+               />
+             )}
+             {file.diffInfo && (
+-              <span className="shrink-0 whitespace-nowrap rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-600 dark:bg-blue-900 dark:text-blue-300">
++              <span className="shrink-0 whitespace-nowrap rounded bg-selected px-1.5 py-0.5 text-xs text-primary">
+                 {labels.showingChanges}
+               </span>
+             )}
+@@ -130,12 +130,13 @@ export default function CodeEditorHeader({
+             onClick={onToggleMarkdownPreview}
+             className={`flex items-center justify-center rounded-md p-1.5 transition-colors ${
+               markdownPreview
+-                ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
++                ? 'bg-selected text-primary'
+                 : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white'
+             }`}
+-            title={markdownPreview ? labels.editMarkdown : labels.previewMarkdown}
++            aria-pressed={markdownPreview}
++            title={markdownPreview ? labels.hideMarkdownPreview : labels.showMarkdownPreview}
+           >
+-            {markdownPreview ? <Code2 className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
++            <Eye className="h-4 w-4" />
+           </button>
+         )}
+ 
+diff --git a/src/modules/code-editor/CodeEditorLoadingState.tsx b/src/modules/code-editor/CodeEditorLoadingState.tsx
+index 555fabdf5a99f3335c25be2d601e1bf6c2ac1f52..a4054b5dbe5a9027b031a447cf19f353719845ea 100644
+--- a/src/modules/code-editor/CodeEditorLoadingState.tsx
++++ b/src/modules/code-editor/CodeEditorLoadingState.tsx
+@@ -18,7 +18,7 @@ export default function CodeEditorLoadingState({
+       {isSidebar ? (
+         <div className="flex h-full w-full items-center justify-center bg-background">
+           <div className="flex items-center gap-3">
+-            <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-blue-600" />
++            <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-primary" />
+             <span className="text-gray-900 dark:text-white">{loadingText}</span>
+           </div>
+         </div>
+@@ -26,7 +26,7 @@ export default function CodeEditorLoadingState({
+         <div className="fixed inset-0 z-[9999] md:flex md:items-center md:justify-center md:bg-black/50">
+           <div className="code-editor-loading flex h-full w-full items-center justify-center p-8 md:h-auto md:w-auto md:rounded-lg">
+             <div className="flex items-center gap-3">
+-              <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-blue-600" />
++              <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-primary" />
+               <span className="text-gray-900 dark:text-white">{loadingText}</span>
+             </div>
+           </div>
+diff --git a/src/modules/code-editor/CodeEditorSurface.tsx b/src/modules/code-editor/CodeEditorSurface.tsx
+index d5044a59968ed408a108d949b392d82850e8b42e..7b1c1d36e6dd16b3b97e53e26146b9d3821ce163 100644
+--- a/src/modules/code-editor/CodeEditorSurface.tsx
++++ b/src/modules/code-editor/CodeEditorSurface.tsx
+@@ -4,6 +4,8 @@ import { EditorView } from '@codemirror/view';
+ import { oneDark } from '@codemirror/theme-one-dark';
+ import type { Extension } from '@codemirror/state';
+ 
++import { colorThemeExtensions } from '@/modules/code-editor/utils/colorThemeExtension';
++import type { ColorTheme } from '@/shared/context/ThemeContext';
+ import type { CodeEditorGotoTarget } from '@/shared/types';
+ 
+ import MarkdownPreview from '@/modules/code-editor/markdown/MarkdownPreview';
+@@ -14,6 +16,7 @@ type CodeEditorSurfaceProps = {
+   markdownPreview: boolean;
+   isMarkdownFile: boolean;
+   isDarkMode: boolean;
++  colorTheme?: ColorTheme;
+   fontSize: number;
+   showLineNumbers: boolean;
+   extensions: Extension[];
+@@ -21,13 +24,14 @@ type CodeEditorSurfaceProps = {
+   gotoTarget?: CodeEditorGotoTarget | null;
+ };
+ 
+-/** Rendered by CodeEditor inside the code-editor module to show either the CodeMirror editing surface or the markdown preview. */
++/** Rendered by CodeEditor inside the code-editor module to show the editing surface and optional live Markdown preview. */
+ export default function CodeEditorSurface({
+   content,
+   onChange,
+   markdownPreview,
+   isMarkdownFile,
+   isDarkMode,
++  colorTheme = 'default',
+   fontSize,
+   showLineNumbers,
+   extensions,
+@@ -57,40 +61,49 @@ export default function CodeEditorSurface({
+     });
+   }, [view, gotoTarget, content]);
+ 
+-  if (markdownPreview && isMarkdownFile) {
+-    return (
+-      <div className="h-full overflow-y-auto bg-white dark:bg-gray-900">
+-        <div className="prose prose-sm mx-auto max-w-4xl px-8 py-6 dark:prose-invert prose-headings:font-semibold prose-a:text-blue-600 prose-code:text-sm prose-pre:bg-gray-900 prose-img:rounded-lg dark:prose-a:text-blue-400">
+-          <MarkdownPreview content={content} />
+-        </div>
+-      </div>
+-    );
+-  }
++  const showPreview = markdownPreview && isMarkdownFile;
+ 
+   return (
+-    <CodeMirror
+-      onCreateEditor={setView}
+-      value={content}
+-      onChange={onChange}
+-      extensions={extensions}
+-      theme={isDarkMode ? oneDark : undefined}
+-      height="100%"
+-      style={{
+-        fontSize: `${fontSize}px`,
+-        height: '100%',
+-      }}
+-      basicSetup={{
+-        lineNumbers: showLineNumbers,
+-        foldGutter: true,
+-        dropCursor: false,
+-        allowMultipleSelections: false,
+-        indentOnInput: true,
+-        bracketMatching: true,
+-        closeBrackets: true,
+-        autocompletion: true,
+-        highlightSelectionMatches: true,
+-        searchKeymap: true,
+-      }}
+-    />
++    <div
++      className={showPreview
++        ? 'grid h-full auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]'
++        : 'h-full'}
++    >
++      <div className="h-full min-h-0 min-w-0 overflow-hidden">
++        <CodeMirror
++          onCreateEditor={setView}
++          value={content}
++          onChange={onChange}
++          extensions={extensions}
++          theme={colorTheme === 'default'
++            ? (isDarkMode ? oneDark : undefined)
++            : colorThemeExtensions[isDarkMode ? 'dark' : 'light']}
++          height="100%"
++          style={{
++            fontSize: `${fontSize}px`,
++            height: '100%',
++          }}
++          basicSetup={{
++            lineNumbers: showLineNumbers,
++            foldGutter: true,
++            dropCursor: false,
++            allowMultipleSelections: false,
++            indentOnInput: true,
++            bracketMatching: true,
++            closeBrackets: true,
++            autocompletion: true,
++            highlightSelectionMatches: true,
++            searchKeymap: true,
++          }}
++        />
++      </div>
++      {showPreview && (
++        <div className="min-h-0 min-w-0 overflow-y-auto border border-border bg-background">
++          <div className="prose prose-sm mx-auto max-w-4xl px-4 py-3 dark:prose-invert sm:px-6">
++            <MarkdownPreview content={content} />
++          </div>
++        </div>
++      )}
++    </div>
+   );
+ }
+diff --git a/src/modules/code-editor/EditorSidebar.tsx b/src/modules/code-editor/EditorSidebar.tsx
+index 4452deffd18d93ac73344794a734f5cdb6c56f00..7c52751e7c8c2fe743e1138bc08fbd868084742a 100644
+--- a/src/modules/code-editor/EditorSidebar.tsx
++++ b/src/modules/code-editor/EditorSidebar.tsx
+@@ -123,10 +123,10 @@ export default function EditorSidebar({
+         <div
+           ref={resizeHandleRef}
+           onMouseDown={onResizeStart}
+-          className="group relative w-1 flex-shrink-0 cursor-col-resize bg-gray-200 transition-colors hover:bg-blue-500 dark:bg-gray-700 dark:hover:bg-blue-600"
++          className="group relative w-1 flex-shrink-0 cursor-col-resize bg-gray-200 transition-colors hover:bg-primary dark:bg-gray-700"
+           title="Drag to resize"
+         >
+-          <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-blue-500 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-blue-600" />
++          <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-primary opacity-0 transition-opacity group-hover:opacity-100" />
+         </div>
+       )}
+ 
+diff --git a/src/modules/code-editor/index.ts b/src/modules/code-editor/index.ts
+index bd9ffecff23d07a6ec71aaf3548fac853d08b87a..0ffa28cf8589b8a5cf61c6ea9ce0ab0455b31466 100644
+--- a/src/modules/code-editor/index.ts
++++ b/src/modules/code-editor/index.ts
+@@ -1,4 +1,7 @@
+-export { default as EditorSidebar } from '@/modules/code-editor/EditorSidebar';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const EditorSidebar = lazy(() => import('@/modules/code-editor/EditorSidebar'));
+ export { useEditorSidebar } from '@/modules/code-editor/hooks/useEditorSidebar';
+-export { default as MarkdownPreview } from '@/modules/code-editor/markdown/MarkdownPreview';
++export const MarkdownPreview = lazy(() => import('@/modules/code-editor/markdown/MarkdownPreview'));
+ export { default as MermaidDiagram } from '@/modules/code-editor/markdown/MermaidDiagram';
+diff --git a/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx b/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
+index 5b9e0e277b450a51ab030725cd44b3ac20f21b82..63b96e651079cc284d25da0caf1260fb322601a7 100644
+--- a/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
++++ b/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
+@@ -1,5 +1,5 @@
+ import { useState } from 'react';
+-import type { ComponentProps } from 'react';
++import type { ReactNode } from 'react';
+ import { oneDark as prismOneDark, oneLight as prismOneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+ 
+ import { copyTextToClipboard } from '@/shared/utils';
+@@ -8,34 +8,15 @@ import { useTheme } from '@/shared/context/ThemeContext';
+ import MermaidDiagram from '@/modules/code-editor/markdown/MermaidDiagram';
+ 
+ type MarkdownCodeBlockProps = {
+-  inline?: boolean;
+-  node?: unknown;
+-} & ComponentProps<'code'>;
++  className?: string;
++  children?: ReactNode;
++};
+ 
+-/** Used by MarkdownPreview inside the code-editor module to render fenced code blocks with syntax highlighting, copy support and mermaid diagrams. */
+-export default function MarkdownCodeBlock({
+-  inline,
+-  className,
+-  children,
+-  node: _node,
+-  ...props
+-}: MarkdownCodeBlockProps) {
++/** Used by MarkdownPreview inside code-editor to highlight code and render Mermaid diagrams. */
++export default function MarkdownCodeBlock({ className, children }: MarkdownCodeBlockProps) {
+   const { isDarkMode } = useTheme();
+   const [copied, setCopied] = useState(false);
+   const rawContent = Array.isArray(children) ? children.join('') : String(children ?? '');
+-  const looksMultiline = /[\r\n]/.test(rawContent);
+-  const shouldRenderInline = inline || !looksMultiline;
+-
+-  if (shouldRenderInline) {
+-    return (
+-      <code
+-        className={`whitespace-pre-wrap break-words rounded-md border border-gray-200 bg-gray-100 px-1.5 py-0.5 font-mono text-[0.9em] text-gray-900 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-100 ${className || ''}`}
+-        {...props}
+-      >
+-        {children}
+-      </code>
+-    );
+-  }
+ 
+   const languageMatch = /language-(\w+)/.exec(className || '');
+   const language = languageMatch ? languageMatch[1] : 'text';
+@@ -59,7 +40,7 @@ export default function MarkdownCodeBlock({
+               setTimeout(() => setCopied(false), 2000);
+             }
+           })}
+-        className="absolute right-2 top-2 z-10 rounded-md border border-border bg-card/90 px-2 py-1 text-xs text-foreground/80 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100"
++        className="absolute right-2 top-2 z-10 rounded-md border border-border bg-card/90 px-2 py-1 text-xs text-foreground/80 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+       >
+         {copied ? 'Copied!' : 'Copy'}
+       </button>
+diff --git a/src/modules/code-editor/markdown/MarkdownPreview.tsx b/src/modules/code-editor/markdown/MarkdownPreview.tsx
+index ee87e52c34ec07dbab9f9e6f32a1d6f783b0c142..9c9c08eb9ed1a77c3b92c981e7ede901b34076a1 100644
+--- a/src/modules/code-editor/markdown/MarkdownPreview.tsx
++++ b/src/modules/code-editor/markdown/MarkdownPreview.tsx
+@@ -1,6 +1,8 @@
+-import { useMemo } from 'react';
++import { isValidElement, useMemo } from 'react';
++import type { ComponentProps } from 'react';
+ import type { Components } from 'react-markdown';
+ import ReactMarkdown from 'react-markdown';
++import 'katex/dist/katex.min.css';
+ import rehypeKatex from 'rehype-katex';
+ import remarkGfm from 'remark-gfm';
+ import remarkMath from 'remark-math';
+@@ -12,17 +14,23 @@ type MarkdownPreviewProps = {
+ };
+ 
+ const markdownPreviewComponents: Components = {
+-  code: MarkdownCodeBlock,
+-  // MarkdownCodeBlock renders its own highlighted <pre>; passthrough prevents a
+-  // second Typography-styled <pre> shell from framing it.
+-  pre: ({ children }) => <>{children}</>,
++  code: ({ node: _node, className, ...props }) => (
++    <code
++      {...props}
++      className={`whitespace-pre-wrap break-words rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.9em] text-foreground ${className ?? ''}`}
++    />
++  ),
++  pre: ({ children }) => {
++    if (!isValidElement<ComponentProps<'code'>>(children)) return <pre>{children}</pre>;
++    return <MarkdownCodeBlock className={children.props.className}>{children.props.children}</MarkdownCodeBlock>;
++  },
+   blockquote: ({ children }) => (
+     <blockquote className="my-2 border-l-4 border-gray-300 pl-4 italic text-gray-600 dark:border-gray-600 dark:text-gray-400">
+       {children}
+     </blockquote>
+   ),
+   a: ({ href, children }) => (
+-    <a href={href} className="text-blue-600 hover:underline dark:text-blue-400" target="_blank" rel="noopener noreferrer">
++    <a href={href} className="text-primary hover:underline" target="_blank" rel="noopener noreferrer">
+       {children}
+     </a>
+   ),
+diff --git a/src/modules/code-editor/tests/liveMarkdown.test.tsx b/src/modules/code-editor/tests/liveMarkdown.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea7b3848cb3612bfa02bb70fccb724c5410951d4
+--- /dev/null
++++ b/src/modules/code-editor/tests/liveMarkdown.test.tsx
+@@ -0,0 +1,65 @@
++import assert from 'node:assert/strict';
++import { EditorView } from '@codemirror/view';
++import { fireEvent, render, waitFor } from '@testing-library/react';
++import { useState } from 'react';
++import { beforeEach, test, vi } from 'vitest';
++
++import CodeEditorSurface from '@/modules/code-editor/CodeEditorSurface';
++import { getLanguageExtensions } from '@/modules/code-editor/utils/editorExtensions';
++import { ThemeProvider } from '@/shared/context/ThemeContext';
++
++const extensions = getLanguageExtensions('notes.md');
++
++beforeEach(() => {
++  // jsdom does not implement the Range layout queries CodeMirror uses.
++  vi.spyOn(EditorView.prototype, 'requestMeasure').mockImplementation(() => {});
++});
++
++function LiveMarkdown({ preview = true }: { preview?: boolean }) {
++  const [content, setContent] = useState('1. First\n   1. Nested');
++  return (
++    <ThemeProvider>
++      <CodeEditorSurface
++        content={content}
++        onChange={setContent}
++        markdownPreview={preview}
++        isMarkdownFile
++        isDarkMode={false}
++        fontSize={14}
++        showLineNumbers
++        extensions={extensions}
++      />
++    </ThemeProvider>
++  );
++}
++
++test('Enter continues a nested ordered list while the preview updates without a save', async () => {
++  const { container, rerender } = render(<LiveMarkdown />);
++  const source = container.querySelector('.cm-content');
++  assert.ok(source instanceof HTMLElement);
++  const view = EditorView.findFromDOM(source);
++  assert.ok(view);
++  view.dispatch({ selection: { anchor: view.state.doc.length } });
++  fireEvent.keyDown(source, { key: 'Enter' });
++  assert.equal(view.state.doc.toString(), '1. First\n   1. Nested\n   2. ');
++  view.dispatch({ changes: { from: view.state.doc.length, insert: 'Next' } });
++  await waitFor(() => assert.equal(container.querySelector('ol ol li:nth-child(2)')?.textContent, 'Next'));
++
++  rerender(<LiveMarkdown preview={false} />);
++  assert.equal(container.querySelector('.cm-content'), source);
++  assert.equal(container.querySelector('ol'), null);
++});
++
++test('a plain fence renders as a block while backticks inside a paragraph render inline', async () => {
++  const { container } = render(<LiveMarkdown />);
++  const source = container.querySelector('.cm-content');
++  assert.ok(source instanceof HTMLElement);
++  const view = EditorView.findFromDOM(source);
++  assert.ok(view);
++  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'A `word`\n\n```\nhello\n```\n\n```\n```' } });
++  await waitFor(() => {
++    assert.equal(container.querySelector('p code')?.textContent, 'word');
++    assert.equal(container.querySelectorAll('pre code').length, 2);
++    assert.equal(container.querySelector('pre code')?.textContent?.trim(), 'hello');
++  });
++});
+diff --git a/src/modules/code-editor/utils/colorThemeExtension.ts b/src/modules/code-editor/utils/colorThemeExtension.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8eac21f85e50de9e0e92f3ea7c93ce1ef3c54115
+--- /dev/null
++++ b/src/modules/code-editor/utils/colorThemeExtension.ts
+@@ -0,0 +1,41 @@
++import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
++import type { Extension } from '@codemirror/state';
++import { EditorView } from '@codemirror/view';
++import { tags as t } from '@lezer/highlight';
++
++// Colors come from the CSS variables of the selected color theme (index.css), so
++// the editor follows theme and light/dark changes without being rebuilt.
++const v = (name: string) => `hsl(var(${name}))`;
++const a = (name: string, alpha: number) => `hsl(var(${name}) / ${alpha})`;
++
++const highlight = HighlightStyle.define([
++  { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword], color: v('--c-magenta') },
++  { tag: [t.string, t.special(t.string), t.regexp], color: v('--c-green') },
++  { tag: [t.number, t.bool, t.null, t.atom], color: v('--c-yellow') },
++  { tag: [t.function(t.variableName), t.function(t.propertyName), t.propertyName], color: v('--c-blue') },
++  { tag: [t.typeName, t.className, t.tagName, t.definition(t.typeName)], color: v('--c-cyan') },
++  { tag: [t.comment, t.meta], color: v('--muted-foreground'), fontStyle: 'italic' },
++  { tag: [t.invalid, t.deleted], color: v('--c-red') },
++  { tag: [t.link, t.url], color: v('--c-blue'), textDecoration: 'underline' },
++  { tag: t.heading, color: v('--c-blue'), fontWeight: 'bold' },
++]);
++
++const chrome = (dark: boolean): Extension => EditorView.theme({
++  '&': { color: v('--foreground'), backgroundColor: v('--background') },
++  '.cm-content': { caretColor: v('--primary') },
++  '.cm-cursor, .cm-dropCursor': { borderLeftColor: v('--primary') },
++  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
++    { backgroundColor: a('--primary', 0.3) },
++  '.cm-activeLine': { backgroundColor: a('--muted', 0.5) },
++  '.cm-gutters': { backgroundColor: v('--card'), color: v('--muted-foreground'), border: 'none' },
++  '.cm-activeLineGutter': { backgroundColor: v('--muted') },
++  '.cm-tooltip, .cm-panels': { backgroundColor: v('--popover'), color: v('--popover-foreground'), border: `1px solid ${v('--border')}` },
++  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: v('--accent'), color: v('--accent-foreground') },
++  '.cm-searchMatch': { backgroundColor: a('--c-yellow', 0.3) },
++  '.cm-matchingBracket': { backgroundColor: a('--c-green', 0.3) },
++}, { dark });
++
++export const colorThemeExtensions = {
++  light: [chrome(false), syntaxHighlighting(highlight)],
++  dark: [chrome(true), syntaxHighlighting(highlight)],
++};
+diff --git a/src/modules/code-editor/utils/editorExtensions.ts b/src/modules/code-editor/utils/editorExtensions.ts
+index e0d2a973cd461ad162a7921d5b09591b4b302bd5..1770d8e842401a67e1ed2c768d35f373a5782ace 100644
+--- a/src/modules/code-editor/utils/editorExtensions.ts
++++ b/src/modules/code-editor/utils/editorExtensions.ts
+@@ -2,7 +2,8 @@ import { css } from '@codemirror/lang-css';
+ import { html } from '@codemirror/lang-html';
+ import { javascript } from '@codemirror/lang-javascript';
+ import { json } from '@codemirror/lang-json';
+-import { StreamLanguage } from '@codemirror/language';
++import { LanguageDescription, StreamLanguage } from '@codemirror/language';
++import { languages } from '@codemirror/language-data';
+ import { markdown } from '@codemirror/lang-markdown';
+ import { python } from '@codemirror/lang-python';
+ import { getChunks } from '@codemirror/merge';
+@@ -66,6 +67,15 @@ export const getLanguageExtensions = (filename: string) => {
+   }
+ };
+ 
++export function loadAdditionalLanguage(filename: string, filePath: string) {
++  const nginxPath = /(?:^|\/)nginx\/(?:conf\.d|sites-available|sites-enabled)\//i.test(filePath);
++  const dockerfile = /^(?:Dockerfile|Containerfile)(?:[.-].*)?$/i.test(filename);
++  const language = nginxPath
++    ? LanguageDescription.matchLanguageName(languages, 'Nginx', false)
++    : LanguageDescription.matchFilename(languages, dockerfile ? 'Dockerfile' : filename);
++  return language?.load();
++}
++
+ export const createMinimapExtension = ({
+   file,
+   showDiff,

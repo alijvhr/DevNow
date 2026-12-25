@@ -1,0 +1,1434 @@
+diff --git a/src/shared/AppUpdateNotice.tsx b/src/shared/AppUpdateNotice.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..733b000630d5187752a25bdffb8e2b196712f16e
+--- /dev/null
++++ b/src/shared/AppUpdateNotice.tsx
+@@ -0,0 +1,79 @@
++import { useEffect, useState } from 'react';
++import { useTranslation } from 'react-i18next';
++import { RefreshCw, X } from 'lucide-react';
++
++import { APP_VERSION } from '@/shared/constants';
++
++const CHECK_INTERVAL_MS = 5 * 60 * 1000;
++const ENTRY_SCRIPT = /<script[^>]+type="module"[^>]+src="([^"]*\/assets\/[^"]+)"/;
++
++// Detects a newly deployed frontend by comparing the served index.html entry
++// script with the one this page booted from. An installed PWA stays open for
++// days and never navigates, so without this it would keep running the old build.
++export function AppUpdateNotice() {
++  const { t } = useTranslation('common');
++  const [version, setVersion] = useState<string | null>(null);
++
++  useEffect(() => {
++    const current = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src');
++    if (!current) return undefined; // dev server: no hashed entry to compare
++    const base = current.replace(/assets\/[^/]+$/, '');
++    let stopped = false;
++
++    const check = async () => {
++      if (stopped || document.visibilityState !== 'visible' || !navigator.onLine) return;
++      try {
++        const page = await fetch(base, { cache: 'no-store', credentials: 'same-origin' });
++        const next = page.ok ? ENTRY_SCRIPT.exec(await page.text())?.[1] : undefined;
++        if (!next || next === current) return;
++        const health = await fetch(`${base}health`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
++        if (!stopped) setVersion(typeof health?.version === 'string' ? health.version : '');
++        void navigator.serviceWorker?.getRegistration().then((registration) => registration?.update());
++      } catch {
++        // Offline or restarting server: try again on the next tick.
++      }
++    };
++
++    void check();
++    const timer = window.setInterval(check, CHECK_INTERVAL_MS);
++    document.addEventListener('visibilitychange', check);
++    window.addEventListener('online', check);
++    return () => {
++      stopped = true;
++      window.clearInterval(timer);
++      document.removeEventListener('visibilitychange', check);
++      window.removeEventListener('online', check);
++    };
++  }, []);
++
++  if (version === null) return null;
++  const label = version && version !== APP_VERSION
++    ? t('appUpdate.versionReady', { defaultValue: 'DevNow {{version}} is available', version })
++    : t('appUpdate.ready', { defaultValue: 'A new version of DevNow is available' });
++
++  return (
++    <div
++      role="status"
++      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg"
++    >
++      <span className="min-w-0 truncate">{label}</span>
++      <button
++        type="button"
++        onClick={() => window.location.reload()}
++        className="flex shrink-0 items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
++      >
++        <RefreshCw className="h-3.5 w-3.5" />
++        {t('appUpdate.reload', { defaultValue: 'Reload' })}
++      </button>
++      <button
++        type="button"
++        onClick={() => setVersion(null)}
++        className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground"
++        aria-label={t('versionUpdate.buttons.later')}
++        title={t('versionUpdate.buttons.later')}
++      >
++        <X className="h-4 w-4" />
++      </button>
++    </div>
++  );
++}
+diff --git a/src/shared/api.ts b/src/shared/api.ts
+index 6f846180230d777f9c0a93b9af8e4f9881c8ed09..7228815c8093d08d92da1ab00ccc655cfd671975 100644
+--- a/src/shared/api.ts
++++ b/src/shared/api.ts
+@@ -306,6 +306,8 @@ export const api = {
+       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
+     create: (body: { sessionId: string; content: string; scheduledFor: string; options?: unknown }) =>
+       post('/api/scheduled-messages', body),
++    update: (id: string, body: { content: string; scheduledFor: string }) =>
++      patch(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+   },
+ 
+@@ -318,8 +320,8 @@ export const api = {
+     get(fileContentPath(projectId, filePath), options),
+   saveFile: (projectId: string, filePath: string, content: string) =>
+     put(`/api/file-tree/projects/${projectId}/file`, { filePath, content }),
+-  getFiles: (projectId: string, options: ApiRequestOptions = {}) =>
+-    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: true })}`, options),
++  getFiles: (projectId: string, { directory, ...options }: ApiRequestOptions & { directory?: string } = {}) =>
++    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: directory === undefined, directory })}`, options),
+ 
+   // File operations
+   createFile: (
+@@ -597,6 +599,7 @@ export const api = {
+ 
+     // Outbound webhook for run lifecycle events. `createSecret` is the only
+     // response that ever carries the signing secret.
++    sendTestNotification: () => post('/api/notifications/test'),
+     notificationWebhook: {
+       get: () => get('/api/notifications/webhook'),
+       save: (config: { url: string; allowHttp: boolean; enabled: boolean }) =>
+diff --git a/src/shared/chatDrafts.ts b/src/shared/chatDrafts.ts
+index 66078bfb828bfd7a8cf3db795e560d196eab6f5d..3ab077a38608f564888f9a7ddd67f4d28fa812b1 100644
+--- a/src/shared/chatDrafts.ts
++++ b/src/shared/chatDrafts.ts
+@@ -45,6 +45,10 @@ type DraftRecord = {
+ export const CHAT_DRAFTS_CHANGED_EVENT = 'chat-drafts:changed';
+ 
+ const MIRROR_STORAGE_KEY = 'chat-drafts';
++// Scopes whose text the server has not confirmed, so a reload, a restart or a
++// failed save re-sends it instead of letting the older server copy win.
++const PENDING_STORAGE_KEY = 'chat-drafts-pending';
++const SERVER_RETRY_MS = 5_000;
+ 
+ /**
+  * Longer than the preference debounce: this fires on every keystroke, and a
+@@ -118,6 +122,23 @@ function writeMirror(): void {
+   }
+ }
+ 
++function readPendingScopes(): string[] {
++  try {
++    const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_STORAGE_KEY) ?? '[]');
++    return Array.isArray(parsed) ? parsed.filter((scope): scope is string => typeof scope === 'string') : [];
++  } catch {
++    return [];
++  }
++}
++
++function writePendingScopes(): void {
++  try {
++    localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify([...pendingScopes]));
++  } catch {
++    // Unsaved text is still re-sent from this page; only a reload loses the marker.
++  }
++}
++
+ function notifyListeners(): void {
+   for (const listener of listeners) {
+     listener();
+@@ -129,10 +150,8 @@ function notifyListeners(): void {
+ 
+ function flushServerWrites(): void {
+   serverWriteTimer = null;
+-  const scopes = [...pendingScopes];
+-  pendingScopes.clear();
+ 
+-  for (const scope of scopes) {
++  for (const scope of [...pendingScopes]) {
+     // Text only: the server keeps the scope's queued message as it is, and
+     // drops the row itself once neither text nor a queued message is left.
+     // Deleting the row from here would also delete a message queued from
+@@ -142,18 +161,35 @@ function flushServerWrites(): void {
+     // A save that fails must never surface as an unhandled rejection out of a
+     // timer callback: the mirror already holds the draft, and the next
+     // keystroke re-sends it.
++    // A scope stays pending until the server confirms the text it still shows;
++    // a failed save (offline, restarting server) is retried.
++    const settle = (saved: boolean) => {
++      if (!saved) {
++        if (serverWriteTimer === null) {
++          serverWriteTimer = setTimeout(flushServerWrites, SERVER_RETRY_MS);
++        }
++        return;
++      }
++      if (pendingScopes.has(scope) && (drafts.get(scope)?.text ?? '') === text) {
++        pendingScopes.delete(scope);
++        writePendingScopes();
++      }
++    };
+     try {
+-      void api.user.saveDraft(scope, { text }).catch((error: unknown) => {
++      void api.user.saveDraft(scope, { text }).then((response) => settle(response.ok), (error: unknown) => {
+         console.error('Failed to save chat draft:', error);
++        settle(false);
+       });
+     } catch (error) {
+       console.error('Failed to save chat draft:', error);
++      settle(false);
+     }
+   }
+ }
+ 
+ function queueServerWrite(scope: string): void {
+   pendingScopes.add(scope);
++  writePendingScopes();
+ 
+   if (serverWriteTimer !== null) {
+     clearTimeout(serverWriteTimer);
+@@ -336,8 +372,14 @@ export function subscribeToChatDrafts(listener: () => void): () => void {
+  * staler server copy would delete what they are in the middle of writing.
+  */
+ export async function hydrateChatDrafts(): Promise<void> {
++  // Text this browser kept but the server never confirmed, from before a reload.
++  if (pendingScopes.size > 0 && serverWriteTimer === null) {
++    serverWriteTimer = setTimeout(flushServerWrites, 0);
++  }
+   let serverDrafts: Array<{ scope?: unknown; text?: unknown; queuedMessage?: unknown }> = [];
+   const queueRevisionsAtRequest = new Map(queueRevisions);
++  // Text saved while this request was out is newer than its answer.
++  const pendingAtRequest = new Set(pendingScopes);
+ 
+   try {
+     const response = await api.user.drafts();
+@@ -380,15 +422,17 @@ export async function hydrateChatDrafts(): Promise<void> {
+   const queueChangedDuringRequest = (scope: string) => (
+     (queueRevisions.get(scope) ?? 0) !== (queueRevisionsAtRequest.get(scope) ?? 0)
+   );
++  const hasLocalText = (scope: string) => pendingScopes.has(scope) || pendingAtRequest.has(scope);
+   const locallyChangedScopes = new Set([
+     ...pendingScopes,
++    ...pendingAtRequest,
+     ...[...queueRevisions.keys()].filter(queueChangedDuringRequest),
+   ]);
+   for (const scope of locallyChangedScopes) {
+     const local = drafts.get(scope) ?? EMPTY_DRAFT;
+     const server = merged.get(scope) ?? EMPTY_DRAFT;
+     const next: DraftRecord = {
+-      text: pendingScopes.has(scope) ? local.text : server.text,
++      text: hasLocalText(scope) ? local.text : server.text,
+       queuedMessage: queueChangedDuringRequest(scope) ? local.queuedMessage : server.queuedMessage,
+     };
+     if (isEmptyDraft(next)) {
+@@ -416,6 +460,7 @@ export function resetChatDrafts(): void {
+   }
+   try {
+     localStorage.removeItem(MIRROR_STORAGE_KEY);
++    localStorage.removeItem(PENDING_STORAGE_KEY);
+   } catch {
+     // The in-memory copy is already cleared, which is what readers use.
+   }
+@@ -426,4 +471,7 @@ export function resetChatDrafts(): void {
+ // input value is a `useState` initializer that runs before any effect.
+ if (typeof localStorage !== 'undefined') {
+   drafts = readMirror();
++  for (const scope of readPendingScopes()) {
++    pendingScopes.add(scope);
++  }
+ }
+diff --git a/src/shared/constants.ts b/src/shared/constants.ts
+index 8d5125d5fbed17da09d8c239f9bb0e0cb9db3c1c..f6601c4a248a0a582aa7d280a660e77d4188ac29 100644
+--- a/src/shared/constants.ts
++++ b/src/shared/constants.ts
+@@ -28,14 +28,12 @@ export const CLOUDCLI_WORDMARK_FONT_FAMILY =
+ 
+ // ---------------------------
+ 
++export const DEVNOW_GITHUB_REPOSITORY = 'alijvhr/DevNow';
++export const DEVNOW_GITHUB_URL = `https://github.com/${DEVNOW_GITHUB_REPOSITORY}`;
++
+ //----------------- APPLICATION VERSION ------------
+ 
+-/**
+- * Version of the installed package, baked into the client bundle at build time.
+- * Compare it with the version reported by `/health` to detect a package that was
+- * updated without restarting the server. Empty outside a Vite build (for example
+- * under the `tsx` test runner), where no build-time value is injected.
+- */
++/** The frontend release version, set at build time. */
+ export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+ 
+ // ---------------------------
+@@ -97,7 +95,7 @@ export const MAX_FILE_UPLOAD_SIZE_LABEL = `${MAX_FILE_UPLOAD_SIZE_MB}MB`;
+ export const MAX_CHAT_ATTACHMENT_COUNT = 10;
+ 
+ /** Largest single chat attachment, in megabytes. Source of truth for the byte limit below and for the size shown in the rejection notice. */
+-export const MAX_CHAT_ATTACHMENT_SIZE_MB = 10;
++export const MAX_CHAT_ATTACHMENT_SIZE_MB = 100;
+ 
+ /** `MAX_CHAT_ATTACHMENT_SIZE_MB` in bytes, for comparing against `File.size` when a file is attached. */
+ export const MAX_CHAT_ATTACHMENT_SIZE_BYTES = MAX_CHAT_ATTACHMENT_SIZE_MB * 1024 * 1024;
+@@ -171,17 +169,6 @@ export const MCP_SUPPORTS_WORKING_DIRECTORY: Record<McpProvider, boolean> = {
+ 
+ // ---------------------------
+ 
+-//----------------- QUICK SETTINGS PANEL ROWS ------------
+-
+-/**
+- * Class list for one row in the quick settings panel. Shared so plain rows and the clickable
+- * toggle row (which appends `cursor-pointer`) stay visually identical.
+- */
+-export const SETTING_ROW_CLASS =
+-  'flex items-center justify-between p-3 rounded-lg bg-muted/60 hover:bg-accent transition-colors border border-transparent hover:border-border';
+-
+-// ---------------------------
+-
+ //----------------- TERMINAL TIMING ------------
+ 
+ /**
+diff --git a/src/shared/context/SessionProtectionContext.tsx b/src/shared/context/SessionProtectionContext.tsx
+index 3e8d14d5f11c8746ba12bc1f58f55e601d2fda6b..c803ef4dadfecac9a75e4fc19acb9c4dcde41faf 100644
+--- a/src/shared/context/SessionProtectionContext.tsx
++++ b/src/shared/context/SessionProtectionContext.tsx
+@@ -4,14 +4,16 @@ import {
+   useContext,
+   useEffect,
+   useMemo,
++  useState,
+ } from 'react';
+ import type { ReactNode } from 'react';
+ 
+ import {
+   useSessionProtection,
+ } from '@/shared/hooks/useSessionProtection';
+-import type { BackgroundTaskSummary, GetSessionActivity, IsSessionProcessing, MarkSessionBackground, MarkSessionIdle, MarkSessionProcessing, SessionActivity, SessionActivityMap, SyncProcessingSessions } from '@/shared/types';
++import type { BackgroundTaskSummary, GetSessionActivity, IsSessionProcessing, MarkSessionBackground, MarkSessionIdle, MarkSessionProcessing, SessionActivity, SessionActivityMap, SyncProcessingSessions, WaitingSession } from '@/shared/types';
+ import { api } from '@/shared/api';
++import WebSocketContext from '@/shared/context/WebSocketContext';
+ 
+ type RunningSessionApiItem = {
+   sessionId?: unknown;
+@@ -25,6 +27,7 @@ type RunningSessionApiItem = {
+ type RunningSessionsApiPayload = {
+   data?: {
+     sessions?: RunningSessionApiItem[];
++    waiting?: unknown;
+   };
+ };
+ 
+@@ -120,6 +123,18 @@ const parseBackgroundTasks = (value: unknown): BackgroundTaskSummary[] | undefin
+   return tasks;
+ };
+ 
++const parseWaiting = (value: unknown): WaitingSession[] => (
++  Array.isArray(value)
++    ? value.filter((item): item is WaitingSession => (
++      typeof item?.sessionId === 'string'
++      && (item.kind === 'question' || item.kind === 'approval')
++      && typeof item.since === 'number'
++    ))
++    : []
++);
++
++const WaitingSessionsContext = createContext<ReadonlyMap<string, WaitingSession> | null>(null);
++
+ /** Mounted by the project-workspace route; tracks which sessions are busy — producing a response or running background tasks — so chat, sidebar and project-workspace agree on session activity. */
+ export function SessionProtectionProvider({ children }: { children: ReactNode }) {
+   const {
+@@ -132,6 +147,26 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
+     getSessionActivity,
+   } = useSessionProtection();
+ 
++  // Held as the serialized list, so the map keeps its identity while the
++  // content is unchanged across polls and frames.
++  const [waitingKey, setWaitingKey] = useState('[]');
++  const syncWaiting = useCallback((value: unknown) => {
++    const list = parseWaiting(value).sort((a, b) => a.sessionId.localeCompare(b.sessionId));
++    setWaitingKey(JSON.stringify(list));
++  }, []);
++  const waitingSessions = useMemo<ReadonlyMap<string, WaitingSession>>(
++    () => new Map((JSON.parse(waitingKey) as WaitingSession[]).map((entry) => [entry.sessionId, entry])),
++    [waitingKey],
++  );
++
++  // Optional, so the provider also works where no socket is mounted.
++  const subscribe = useContext(WebSocketContext)?.subscribe;
++  useEffect(() => subscribe?.((event) => {
++    if (event.kind === 'waiting_sessions_changed') {
++      syncWaiting(event.waiting);
++    }
++  }), [subscribe, syncWaiting]);
++
+   const refreshRunningSessions = useCallback(async () => {
+     try {
+       const response = await api.runningSessions();
+@@ -142,6 +177,7 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
+       const payload = (await response.json()) as RunningSessionsApiPayload;
+       const sessions = Array.isArray(payload.data?.sessions) ? payload.data.sessions : [];
+ 
++      syncWaiting(payload.data?.waiting);
+       syncProcessingSessions(
+         sessions
+           .map((session) => {
+@@ -163,18 +199,24 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
+     } catch (error) {
+       console.error('[SessionProtection] Failed to sync running sessions:', error);
+     }
+-  }, [syncProcessingSessions]);
++  }, [syncProcessingSessions, syncWaiting]);
+ 
+   useEffect(() => {
+     void refreshRunningSessions();
+   }, [refreshRunningSessions]);
+ 
+   useEffect(() => {
+-    const interval = window.setInterval(() => {
+-      void refreshRunningSessions();
+-    }, 5000);
++    // A tab nobody looks at catches up when it is shown again.
++    const refreshVisible = () => {
++      if (!document.hidden) void refreshRunningSessions();
++    };
++    const interval = window.setInterval(refreshVisible, 5000);
++    document.addEventListener('visibilitychange', refreshVisible);
+ 
+-    return () => window.clearInterval(interval);
++    return () => {
++      window.clearInterval(interval);
++      document.removeEventListener('visibilitychange', refreshVisible);
++    };
+   }, [refreshRunningSessions]);
+ 
+   const actions = useMemo<SessionProtectionActions>(
+@@ -204,7 +246,9 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
+       <BusySessionIdsContext.Provider value={busySessionIds}>
+         <BackgroundSessionIdsContext.Provider value={backgroundSessionIds}>
+           <SessionProtectionStateContext.Provider value={processingSessions}>
+-            {children}
++            <WaitingSessionsContext.Provider value={waitingSessions}>
++              {children}
++            </WaitingSessionsContext.Provider>
+           </SessionProtectionStateContext.Provider>
+         </BackgroundSessionIdsContext.Provider>
+       </BusySessionIdsContext.Provider>
+@@ -253,3 +297,12 @@ export function useSessionProtectionActions(): SessionProtectionActions {
+   }
+   return actions;
+ }
++
++/** The chats waiting on the user (a question or an approval), by app session id. */
++export function useWaitingSessions(): ReadonlyMap<string, WaitingSession> {
++  const waitingSessions = useContext(WaitingSessionsContext);
++  if (!waitingSessions) {
++    throw new Error('useWaitingSessions must be used within SessionProtectionProvider');
++  }
++  return waitingSessions;
++}
+diff --git a/src/shared/context/ThemeContext.tsx b/src/shared/context/ThemeContext.tsx
+index 71702141f6354353efe1860f6bff09ddb84c4a5b..7097ba79388af36562ed5ef48d11d9c80ddeaa3d 100644
+--- a/src/shared/context/ThemeContext.tsx
++++ b/src/shared/context/ThemeContext.tsx
+@@ -1,4 +1,4 @@
+-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
++import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+ import type { ReactNode } from 'react';
+ 
+ import type { ThemeMode } from '@/shared/types';
+@@ -13,6 +13,23 @@ type ThemeContextValue = {
+   toggleDarkMode: () => void;
+   themeMode: ThemeMode;
+   setThemeMode: (mode: ThemeMode) => void;
++  colorTheme: ColorTheme;
++  setColorTheme: (theme: ColorTheme) => void;
++};
++
++export const COLOR_THEMES = ['default', 'nord', 'dracula', 'solarized', 'rose', 'high-contrast', 'glass'] as const;
++export type ColorTheme = (typeof COLOR_THEMES)[number];
++
++// Kept in sync with the inline script in index.html, which applies it before first paint.
++const COLOR_THEME_KEY = 'devnow-color-theme';
++
++const readStoredColorTheme = (): ColorTheme => {
++  try {
++    const saved = window.localStorage.getItem(COLOR_THEME_KEY);
++    return COLOR_THEMES.find((theme) => theme === saved) ?? 'default';
++  } catch {
++    return 'default';
++  }
+ };
+ 
+ const ThemeContext = createContext<ThemeContextValue | null>(null);
+@@ -56,6 +73,20 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+   // under `system` it changes when the OS does, with no state change here.
+   const [isDarkMode, setIsDarkMode] = useState(() => resolveIsDarkMode(readStoredThemeMode()));
+ 
++  const [colorTheme, setColorThemeState] = useState<ColorTheme>(readStoredColorTheme);
++
++  // Layout effect so descendants (terminal, editor) read the new CSS variables in their own effects.
++  useLayoutEffect(() => {
++    document.documentElement.dataset.theme = colorTheme;
++  }, [colorTheme]);
++
++  const setColorTheme = useCallback((theme: ColorTheme) => {
++    try {
++      window.localStorage.setItem(COLOR_THEME_KEY, theme);
++    } catch { /* private mode: the choice lasts until reload */ }
++    setColorThemeState(theme);
++  }, []);
++
+   // The theme now lives in auth.db, so a change made on another device (or in
+   // another tab) arrives through the preference store rather than a re-render.
+   useEffect(() => subscribeToUserPreferences(() => {
+@@ -68,7 +99,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+   // separate. Persisting from here would also fire on mount — before the stored
+   // theme had been fetched — writing this device's system default over the
+   // theme the user actually chose on another one.
+-  useEffect(() => {
++  useLayoutEffect(() => {
+     if (isDarkMode) {
+       document.documentElement.classList.add('dark');
+ 
+@@ -80,7 +111,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+ 
+       const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+       if (themeColorMeta) {
+-        themeColorMeta.setAttribute('content', '#141414'); // Dark background color (hsl(0 0% 8%))
++        themeColorMeta.setAttribute('content', '#141a22');
+       }
+     } else {
+       document.documentElement.classList.remove('dark');
+@@ -93,7 +124,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+ 
+       const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+       if (themeColorMeta) {
+-        themeColorMeta.setAttribute('content', '#f6f4ef'); // Light background color (warm cream)
++        themeColorMeta.setAttribute('content', '#eff2f6');
+       }
+     }
+   }, [isDarkMode]);
+@@ -137,8 +168,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+   // A fresh object here would re-render every consumer in the app on any
+   // render of this provider, theme change or not.
+   const value = useMemo<ThemeContextValue>(
+-    () => ({ isDarkMode, toggleDarkMode, themeMode, setThemeMode }),
+-    [isDarkMode, toggleDarkMode, themeMode, setThemeMode],
++    () => ({ isDarkMode, toggleDarkMode, themeMode, setThemeMode, colorTheme, setColorTheme }),
++    [isDarkMode, toggleDarkMode, themeMode, setThemeMode, colorTheme, setColorTheme],
+   );
+ 
+   return (
+diff --git a/src/shared/hooks/useProjectModelDefault.ts b/src/shared/hooks/useProjectModelDefault.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..eeb44d786250b48d0613340cd664472e4266e85a
+--- /dev/null
++++ b/src/shared/hooks/useProjectModelDefault.ts
+@@ -0,0 +1,22 @@
++/** Reads account-backed project model preferences for the composer. */
++import { useSyncExternalStore } from 'react';
++
++import type { LLMProvider } from '@/shared/types';
++import { readUserPreference, subscribeToUserPreferences, writeUserPreference } from '@/shared/userSettings';
++
++type ProjectModelDefault = { model: string; effort: string };
++const preferenceKey = (projectId: string, provider: LLMProvider) => `project-model:${projectId}:${provider}` as const;
++
++export function useProjectModelDefault(projectId: string | undefined, provider: LLMProvider) {
++  const selection = useSyncExternalStore(subscribeToUserPreferences, () => (
++    projectId ? readUserPreference<unknown>(preferenceKey(projectId, provider), null) : null
++  ));
++
++  if (!selection || typeof selection !== 'object' || !('model' in selection) || !('effort' in selection)
++    || typeof selection.model !== 'string' || typeof selection.effort !== 'string') return null;
++  return selection as ProjectModelDefault;
++}
++
++export function writeProjectModelDefault(projectId: string, provider: LLMProvider, selection: ProjectModelDefault | null) {
++  writeUserPreference(preferenceKey(projectId, provider), selection);
++}
+diff --git a/src/shared/hooks/useSelectedProvider.ts b/src/shared/hooks/useSelectedProvider.ts
+index 0dc9d960216956813b638e0611f12760afda9a75..f30f7c2439ed3df854818d506670f86c94d5fe82 100644
+--- a/src/shared/hooks/useSelectedProvider.ts
++++ b/src/shared/hooks/useSelectedProvider.ts
+@@ -4,7 +4,7 @@ import { readSelectedProvider } from '@/shared/selectedProvider';
+ import { subscribeToUserPreferences } from '@/shared/userSettings';
+ import type { LLMProvider } from '@/shared/types';
+ 
+-/** Used by the git-panel module (to attribute a generated commit message to a provider) and the quick-settings-panel module (to list the provider's slash commands). */
++/** Used by the git-panel module to attribute a generated commit message to a provider. */
+ export function useSelectedProvider(): LLMProvider {
+   // Mirrors the stored selection so the panel re-renders when it changes.
+   // Reading storage during render would not, and this value decides which
+diff --git a/src/shared/hooks/useSidebarWidth.ts b/src/shared/hooks/useSidebarWidth.ts
+index ddb24d6dc3cb3dca8cb39bdb58a545e080ea78db..28f9e22766976e997f520ad2701679bc7190dc72 100644
+--- a/src/shared/hooks/useSidebarWidth.ts
++++ b/src/shared/hooks/useSidebarWidth.ts
+@@ -1,9 +1,9 @@
+ import { useCallback, useEffect, useState } from 'react';
+ 
+-export const SIDEBAR_WIDTH_STORAGE_KEY = 'sidebar-width';
++export const SIDEBAR_WIDTH_STORAGE_KEY = 'devnow-sidebar-width';
+ export const SIDEBAR_WIDTH_DEFAULT = 288; // the previous fixed md:w-72
+ export const SIDEBAR_WIDTH_MIN = 220;
+-export const SIDEBAR_WIDTH_MAX = 640;
++export const SIDEBAR_WIDTH_MAX = 480;
+ export const SIDEBAR_WIDTH_KEYBOARD_STEP = 16;
+ 
+ export const clampSidebarWidth = (value: number): number =>
+diff --git a/src/shared/hooks/useVersionCheck.ts b/src/shared/hooks/useVersionCheck.ts
+index 0ad4f0a966a1faced445c2145ac96eb0549dacbc..b62fdcd6745c7b760d84c3c0ff86a48c48c24862 100644
+--- a/src/shared/hooks/useVersionCheck.ts
++++ b/src/shared/hooks/useVersionCheck.ts
+@@ -28,8 +28,6 @@ export const useVersionCheck = (owner: string, repo: string) => {
+   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+   const [releaseInfo, setReleaseInfo] = useState<ReleaseInfo | null>(null);
+   const [installMode, setInstallMode] = useState<InstallMode>('git');
+-  const [runningVersion, setRunningVersion] = useState<string | null>(null);
+-  const [restartRequired, setRestartRequired] = useState(false);
+ 
+   useEffect(() => {
+     const fetchHealth = async () => {
+@@ -39,17 +37,8 @@ export const useVersionCheck = (owner: string, repo: string) => {
+         if (data.installMode === 'npm' || data.installMode === 'git') {
+           setInstallMode(data.installMode);
+         }
+-        // `data.version` is the version the server process is actually running.
+-        // This module's `version` is baked into the frontend bundle at build
+-        // time, so it reflects the installed (on-disk) package. If they differ,
+-        // the package was updated but the server process was not restarted, and
+-        // DB-backed actions may silently fail until it is.
+-        if (typeof data.version === 'string' && data.version.length > 0) {
+-          setRunningVersion(data.version);
+-          setRestartRequired(data.version !== APP_VERSION);
+-        }
+       } catch {
+-        // Default to git / no restart hint on error
++        // Keep the default install mode on error
+       }
+     };
+     fetchHealth();
+@@ -95,5 +84,5 @@ export const useVersionCheck = (owner: string, repo: string) => {
+     return () => clearInterval(interval);
+   }, [owner, repo]);
+ 
+-  return { updateAvailable, latestVersion, currentVersion: APP_VERSION, releaseInfo, installMode, runningVersion, restartRequired };
++  return { updateAvailable, latestVersion, currentVersion: APP_VERSION, releaseInfo, installMode };
+ };
+diff --git a/src/shared/tests/colorTheme.test.tsx b/src/shared/tests/colorTheme.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1be1092bd8dfdac21ff1764293be915156ef303b
+--- /dev/null
++++ b/src/shared/tests/colorTheme.test.tsx
+@@ -0,0 +1,40 @@
++import assert from 'node:assert/strict';
++
++import { act, renderHook } from '@testing-library/react';
++import React from 'react';
++import { afterEach, test } from 'vitest';
++
++import { ThemeProvider, useTheme } from '@/shared/context/ThemeContext';
++import { readThemeColor } from '@/shared/themeColors';
++
++const wrapper = ({ children }: { children: React.ReactNode }) =>
++  React.createElement(ThemeProvider, null, children);
++
++afterEach(() => {
++  window.localStorage.removeItem('devnow-color-theme');
++  document.documentElement.removeAttribute('data-theme');
++  document.documentElement.style.removeProperty('--background');
++});
++
++test('the color theme is stored in localStorage and applied as data-theme', () => {
++  const { result } = renderHook(() => useTheme(), { wrapper });
++  assert.equal(result.current.colorTheme, 'default');
++  assert.equal(document.documentElement.dataset.theme, 'default');
++
++  act(() => result.current.setColorTheme('nord'));
++  assert.equal(window.localStorage.getItem('devnow-color-theme'), 'nord');
++  assert.equal(document.documentElement.dataset.theme, 'nord');
++});
++
++test('a stored color theme is restored and an unknown one falls back to default', () => {
++  window.localStorage.setItem('devnow-color-theme', 'dracula');
++  assert.equal(renderHook(() => useTheme(), { wrapper }).result.current.colorTheme, 'dracula');
++  window.localStorage.setItem('devnow-color-theme', 'bogus');
++  assert.equal(renderHook(() => useTheme(), { wrapper }).result.current.colorTheme, 'default');
++});
++
++test('readThemeColor converts an HSL token to hex', () => {
++  document.documentElement.style.setProperty('--background', '0 100% 50%');
++  assert.equal(readThemeColor('--background'), '#ff0000');
++  assert.equal(readThemeColor('--missing'), null);
++});
+diff --git a/src/shared/tests/pageTitle.test.ts b/src/shared/tests/pageTitle.test.ts
+index 358046fdef4eccf1c7f2902c5f520707fcd2dde3..cf5d1a45fa1e05bbda827ddfb3c06cbf084dbf36 100644
+--- a/src/shared/tests/pageTitle.test.ts
++++ b/src/shared/tests/pageTitle.test.ts
+@@ -45,9 +45,9 @@ test('prefers the persisted summary of a Cursor session, as the sessions API ret
+ });
+ 
+ test('falls back to the project title when no session is selected', () => {
+-  assert.equal(getPageTitle(project, null), 'My Project - CloudCLI UI');
++  assert.equal(getPageTitle(project, null), 'My Project - DevNow');
+ });
+ 
+ test('falls back to the app title when no project or session is selected', () => {
+-  assert.equal(getPageTitle(null, null), 'CloudCLI UI');
++  assert.equal(getPageTitle(null, null), 'DevNow');
+ });
+diff --git a/src/shared/tests/waitingSessions.test.tsx b/src/shared/tests/waitingSessions.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbf6295d17894460f65a5f2e0dd78b6f2151720e
+--- /dev/null
++++ b/src/shared/tests/waitingSessions.test.tsx
+@@ -0,0 +1,47 @@
++import assert from 'node:assert/strict';
++
++import { act, renderHook, waitFor } from '@testing-library/react';
++import React from 'react';
++import { test, vi } from 'vitest';
++
++import { SessionProtectionProvider, useWaitingSessions } from '@/shared/context/SessionProtectionContext';
++import WebSocketContext from '@/shared/context/WebSocketContext';
++
++const entry = { sessionId: 'a', kind: 'question' as const, since: 1, label: 'Which region?' };
++
++vi.mock('@/shared/api', () => ({
++  api: {
++    runningSessions: () => Promise.resolve({
++      ok: true,
++      json: async () => ({ data: { sessions: [], waiting: [{ sessionId: 'a', kind: 'question', since: 1, label: 'Which region?' }] } }),
++    }),
++  },
++}));
++
++test('the waiting map keeps its identity until the content changes', async () => {
++  let emit: (event: Record<string, unknown>) => void = () => {};
++  const socket = {
++    subscribe: (listener: typeof emit) => {
++      emit = listener;
++      return () => {};
++    },
++    sendMessage: () => {},
++    connectionStatus: 'connected',
++  };
++  const wrapper = ({ children }: { children: React.ReactNode }) => (
++    <WebSocketContext.Provider value={socket as never}>
++      <SessionProtectionProvider>{children}</SessionProtectionProvider>
++    </WebSocketContext.Provider>
++  );
++  const { result } = renderHook(() => useWaitingSessions(), { wrapper });
++
++  await waitFor(() => assert.equal(result.current.size, 1));
++  const polled = result.current;
++  assert.deepEqual(polled.get('a'), entry);
++
++  act(() => emit({ kind: 'waiting_sessions_changed', waiting: [entry] }));
++  assert.equal(result.current, polled);
++
++  act(() => emit({ kind: 'waiting_sessions_changed', waiting: [] }));
++  assert.equal(result.current.size, 0);
++});
+diff --git a/src/shared/themeColors.ts b/src/shared/themeColors.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8dcaf3bb7637a6fd22c3ea45464b0ab6188f430
+--- /dev/null
++++ b/src/shared/themeColors.ts
+@@ -0,0 +1,17 @@
++/**
++ * Reads an `H S% L%` colour variable (the theme tokens in index.css) from <html>
++ * as a `#rrggbb` string, or null when it is missing. For consumers that cannot
++ * take `hsl(var(--x))`, such as the xterm canvas.
++ */
++export function readThemeColor(name: string): string | null {
++  const raw = getComputedStyle(document.documentElement).getPropertyValue(name);
++  const [h, s, l] = raw.match(/[\d.]+/g)?.map(Number) ?? [];
++  if (l === undefined) return null;
++  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
++  const channel = (n: number) => {
++    const k = (n + h / 30) % 12;
++    const v = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
++    return Math.round(v * 255).toString(16).padStart(2, '0');
++  };
++  return `#${channel(0)}${channel(8)}${channel(4)}`;
++}
+diff --git a/src/shared/types.ts b/src/shared/types.ts
+index 91c62485b98b365349055e1091ba649e79174936..2e4d19fb0a17b9f801d79caeada151066a087e3a 100644
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -1,5 +1,4 @@
+ import type { TFunction } from 'i18next';
+-import type { CSSProperties } from 'react';
+ import type { NavigateFunction } from 'react-router-dom';
+ 
+ //----------------- LLM PROVIDER MODEL CATALOG ------------
+@@ -88,6 +87,7 @@ export type ScheduledMessage = {
+ /** A single conversation inside a project, as returned by the sessions API and rendered in the sidebar and chat. */
+ export type ProjectSession = {
+   id: string;
++  providerSessionId?: string | null;
+   title?: string;
+   summary?: string;
+   name?: string;
+@@ -276,7 +276,6 @@ export type ServerEvent = {
+   [key: string]: unknown;
+ };
+ 
+-
+ // ---------------------------
+ 
+ //----------------- SHARED UI PRIMITIVES ------------
+@@ -288,7 +287,6 @@ export type QueueItemStatus = 'completed' | 'in_progress' | 'pending';
+ 
+ //----------------- AUTH ------------
+ 
+-
+ // ---------------------------
+ 
+ //----------------- CHAT MESSAGES AND PERMISSIONS ------------
+@@ -465,6 +463,7 @@ export type PendingPermissionRequest = {
+ 
+ /** One question asked by the AskUserQuestion tool, with its answer options, whether more than one option may be selected, and whether a typed answer is offered (`custom: false` hides it; OpenCode's questions can set it). */
+ export type Question = {
++  secret?: boolean;
+   question: string;
+   header?: string;
+   options: QuestionOption[];
+@@ -622,7 +621,7 @@ export type NormalizedMessage = {
+   toolName?: string;
+   toolInput?: unknown;
+   toolId?: string;
+-  toolResult?: { content: string; isError: boolean; toolUseResult?: unknown } | null;
++  toolResult?: { content: string; isError: boolean; toolUseResult?: unknown; timestamp?: string } | null;
+   /** A `tool_result` row's structured output — a launch acknowledgement's task id and metadata, a search's file list. */
+   toolUseResult?: unknown;
+   isError?: boolean;
+@@ -704,6 +703,8 @@ export type WorkflowInfo = {
+  */
+ export type LiveTaskStatus = {
+   status: BackgroundTaskStatus;
++  startedAt?: string;
++  endedAt?: string;
+   /** The id the events name the task by, which is what stopping it addresses. */
+   taskId?: string;
+   taskType?: string;
+@@ -884,9 +885,10 @@ export type BackgroundSendPrompt = {
+   work: string[];
+ };
+ 
+-/** Viewport-relative placement box (right/bottom offsets plus max height and width) computed for a composer popover so the model and permission menus stay inside the window. */
++/** Viewport-relative placement box (an offset from the left or the right edge, one from the bottom, and the largest size) computed for a composer popover so the model and permission menus stay inside the window. */
+ export type ComposerMenuAnchor = {
+-  right: number;
++  left?: number;
++  right?: number;
+   bottom: number;
+   maxHeight: number;
+   maxWidth: number;
+@@ -1057,6 +1059,7 @@ export type FileTreeNode = {
+   permissionsRwx?: string;
+   children?: FileTreeNode[];
+   [key: string]: unknown;
++  loadError?: string;
+ };
+ 
+ /** The image the file tree asked to preview, carrying the path plus the DB `projectId` the image viewer needs to build its raw content URL. */
+@@ -1068,7 +1071,6 @@ export type FileTreeImageSelection = {
+   projectId: string;
+ };
+ 
+-
+ /** Whether a file tree entry is a file or a directory; use it instead of repeating the string union wherever `FileTreeNode`-shaped data is handled. */
+ type FileTreeItemType = 'file' | 'directory';
+ 
+@@ -1085,7 +1087,6 @@ type FileDiffInfo = {
+ /** Callback the git panel calls to open a file in the code editor, optionally focused on one edit. */
+ export type FileOpenHandler = (filePath: string, diffInfo?: FileDiffInfo) => void;
+ 
+-
+ /** Which tab the git panel is showing (changes, compare, history, branches or worktrees), driving both the tab bar and which data its controller loads. */
+ export type GitPanelView = 'changes' | 'compare' | 'history' | 'branches' | 'worktrees';
+ 
+@@ -1476,22 +1477,13 @@ export type ProviderCliUpdateResult = {
+ 
+ //----------------- QUICK SETTINGS PANEL ------------
+ 
+-/** Identifier of a boolean user preference exposed in the quick settings panel; use it as the key when reading or writing one preference. */
++/** Identifier of a boolean user preference exposed as a switch in settings; use it as the key when reading or writing one preference. */
+ export type PreferenceToggleKey =
+   | 'showRawParameters'
+   | 'showThinking'
+   | 'sendByCtrlEnter'
+   | 'voiceEnabled';
+ 
+-/** The full set of quick settings booleans keyed by PreferenceToggleKey, held together so the panel can read every toggle from one object. */
+-export type QuickSettingsPreferences = Record<PreferenceToggleKey, boolean>;
+-
+-/** Which content area the quick settings panel is showing: 'settings' (preference toggles) or 'commands' (slash-command list); persisted with the pin state and used by the tab bar and the panel view. */
+-export type QuickSettingsTab = 'settings' | 'commands';
+-
+-/** Inline style for the quick settings drag handle, produced by the drag hook from the stored handle position and applied by the handle component. */
+-export type QuickSettingsHandleStyle = CSSProperties;
+-
+ // ---------------------------
+ 
+ //----------------- SETTINGS ------------
+@@ -1512,7 +1504,7 @@ export type SettingsMainTab = 'agents' | 'appearance' | 'git' | 'api' | 'voice'
+ export type AgentProvider = LLMProvider;
+ 
+ /** One category of per-agent configuration in the agents settings tab (account, permissions, MCP servers or skills); use it to key which panel the tab renders. */
+-export type AgentCategory = 'account' | 'permissions' | 'mcp' | 'skills';
++export type AgentCategory = 'account' | 'permissions' | 'mcp' | 'skills' | 'plugins';
+ 
+ /** How much Codex may do without asking, from prompting on every edit to bypassing permission checks entirely; persisted as the Codex agent's permission setting. */
+ export type CodexPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
+@@ -1542,19 +1534,34 @@ export type ClaudeSettingsPermissionSource = {
+   ask: string[];
+ };
+ 
+-/** The user's notification settings, grouped into delivery channels (in-app, web push, desktop, sound) and the events that trigger them; mirrors the payload of the notification preferences API. */
++/** One chat waiting on the user, as `data.waiting` and the `waiting_sessions_changed` frame carry it. */
++export type WaitingSession = {
++  sessionId: string;
++  kind: 'question' | 'approval';
++  since: number;
++  label?: string;
++};
++
++/** The notification events a user can configure, in the order Settings lists them. */
++export type NotificationEventKey =
++  | 'responseReady'
++  | 'question'
++  | 'approval'
++  | 'scheduledSent'
++  | 'scheduledFailed'
++  | 'backgroundDone'
++  | 'error';
++
++/** How one event reaches the user; `webPush` also decides desktop notifications in the Electron app. */
++export type NotificationEventChannels = { inApp: boolean; webPush: boolean; sound: boolean };
++
++/** The user's notification settings: which devices deliver (`channels`) and, per event, over what; mirrors the payload of the notification preferences API. */
+ export type NotificationPreferencesState = {
+   channels: {
+-    inApp: boolean;
+     webPush: boolean;
+     desktop: boolean;
+-    sound: boolean;
+-  };
+-  events: {
+-    actionRequired: boolean;
+-    stop: boolean;
+-    error: boolean;
+   };
++  events: Record<NotificationEventKey, NotificationEventChannels>;
+ };
+ 
+ /** Cursor's persisted permission settings: the allowed and disallowed command patterns and whether permission prompts are skipped; read and written as one unit by the settings controller. */
+@@ -1670,7 +1677,9 @@ export type SessionRowActions = {
+   activeSessions: ReadonlySet<string>;
+   /** The subset of `activeSessions` that only has background tasks running, which show the purple dot instead of the spinner. */
+   backgroundSessionIds: ReadonlySet<string>;
+-  /** Sessions waiting on the user, which show the amber dot. */
++  /** Chats with a question or an approval waiting on the user, which show the amber "Needs you". */
++  waitingSessions: ReadonlyMap<string, WaitingSession>;
++  /** Chats with something new since the user last opened them, which show a dot. */
+   attentionSessionIds: ReadonlySet<string>;
+   onRenameDraftChange: (draft: string) => void;
+   onStartEditingSession: (projectId: string, sessionId: string, initialName: string) => void;
+@@ -1685,8 +1694,6 @@ export type SessionRowActions = {
+ };
+ 
+ export type SidebarProjectListProps = SessionRowActions & {
+-  /** Running supplies its complete eligible slice; only Projects augments it with off-page pins. */
+-  includeOffPagePins?: boolean;
+   projects: Project[];
+   filteredProjects: Project[];
+   selectedProject: Project | null;
+@@ -1697,14 +1704,11 @@ export type SidebarProjectListProps = SessionRowActions & {
+   initialSessionsLoaded: Set<string>;
+   currentTime: Date;
+   deletingProjects: Set<string>;
+-  tasksEnabled: boolean;
+-  mcpServerStatus: MCPServerStatus;
+   getProjectSessions: (project: Project) => SessionWithProvider[];
+   onLoadMoreSessions: (projectId: string) => void;
+   loadingMoreProjects: Set<string>;
+   isProjectStarred: (projectId: string) => boolean;
+   onToggleProject: (projectId: string) => void;
+-  onProjectSelect: (project: Project) => void;
+   onToggleStarProject: (projectId: string) => void;
+   onStartEditingProject: (project: Project) => void;
+   onCancelEditingProject: () => void;
+@@ -1736,10 +1740,10 @@ export type SidebarProjectListProps = SessionRowActions & {
+ export type ThemeMode = 'light' | 'dark' | 'system';
+ 
+ /** The ordering applied to the project list, either alphabetically by name or by most recent activity, persisted alongside the user's appearance settings. */
+-export type ProjectSortOrder = 'name' | 'date';
++export type ProjectSortOrder = 'name' | 'date' | 'manual';
+ 
+-/** Which list the sidebar is currently showing: projects, conversation search results, running sessions or archived items. */
+-export type SidebarSearchMode = 'projects' | 'conversations' | 'running' | 'archived';
++/** Which list the sidebar shows: chats grouped by project, all chats by recency, or the archive. */
++export type SidebarSearchMode = 'projects' | 'conversations' | 'archived';
+ 
+ /** A Project narrowed to the archived state so archived entries can be listed and restored without being mistaken for active projects. */
+ export type ArchivedProjectListItem = Project & { isArchived: true };
+@@ -1809,12 +1813,6 @@ export type SidebarSessionSelection = {
+   sessionIds: ReadonlySet<string>;
+ };
+ 
+-/** Whether a TaskMaster MCP server is present and configured for a project, or null while that status is still unknown. */
+-export type MCPServerStatus = {
+-  hasMCPServer?: boolean;
+-  isConfigured?: boolean;
+-} | null;
+-
+ // Retained as `name` for backwards compatibility with existing settings
+ // consumers; the value is populated from `projectId` by normalizeProjectForSettings.
+ export type SettingsProject = {
+@@ -1994,8 +1992,6 @@ export type TaskMasterProject = Project & {
+ };
+ 
+ 
+-
+-
+ /** The layout the task board is currently rendering: kanban columns, a flat list, or a grid. */
+ export type TaskBoardView = 'kanban' | 'list' | 'grid';
+ 
+diff --git a/src/shared/ui/ActionMenu.tsx b/src/shared/ui/ActionMenu.tsx
+index 1719e12117ff3f6dd5a89ad6c66ef450abb9f5e8..10476ce4c3309c5931dce43b26d7a02f427af4d1 100644
+--- a/src/shared/ui/ActionMenu.tsx
++++ b/src/shared/ui/ActionMenu.tsx
+@@ -1,6 +1,6 @@
+ import * as React from 'react';
+ import { createPortal } from 'react-dom';
+-import { ChevronDown, Loader2, type LucideIcon } from 'lucide-react';
++import { Check, ChevronDown, Loader2, type LucideIcon } from 'lucide-react';
+ 
+ import { cn } from '@/shared/utils';
+ import { Button } from '@/shared/ui/Button';
+@@ -16,8 +16,12 @@ export type ActionMenuItem = {
+   onSelect: () => void;
+   disabled?: boolean;
+   loading?: boolean;
++  /** Set on items that are a choice between several; the chosen one shows a tick. */
++  checked?: boolean;
+   isDanger?: boolean;
+   showDividerBefore?: boolean;
++  /** Names the group this item starts. */
++  heading?: string;
+   closeOnSelect?: boolean;
+ };
+ 
+@@ -39,7 +43,7 @@ type ActionMenuProps = {
+   onOpenChange?: (open: boolean) => void;
+ };
+ 
+-/** Used by the mcp and sidebar modules for the "…" overflow menu on a server or session row. */
++/** The app's menu button: row overflow menus, list options, the settings menu and the chat header menu. */
+ export function ActionMenu({
+   label,
+   items,
+@@ -130,7 +134,7 @@ export function ActionMenu({
+       wasOpenRef.current = true;
+       if (focusMenuOnOpenRef.current) {
+         const menu = menuRef.current;
+-        const firstItem = menu?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])');
++        const firstItem = menu?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not([disabled])');
+         (firstItem ?? menu)?.focus();
+       }
+       return;
+@@ -167,7 +171,7 @@ export function ActionMenu({
+       const rect = triggerRef.current.getBoundingClientRect();
+       const menuWidth = 260;
+       const estimatedHeight = (header ? 52 : 0)
+-        + items.reduce((height, item) => height + (item.description ? 58 : 40) + (item.showDividerBefore ? 9 : 0), 12);
++        + items.reduce((height, item) => height + (item.description ? 58 : window.innerWidth < 768 ? 44 : 36) + (item.showDividerBefore ? 9 : 0) + (item.heading ? 28 : 0), 14);
+       setPortalPosition({
+         top: rect.bottom + 6 + estimatedHeight <= window.innerHeight - 8
+           ? rect.bottom + 6
+@@ -186,8 +190,8 @@ export function ActionMenu({
+       tabIndex={-1}
+       data-escape-layer
+       className={cn(
+-        portal ? 'fixed z-[70]' : 'absolute top-full z-50 mt-2',
+-        'min-w-[220px] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg',
++        portal ? 'fixed z-[70] max-h-[calc(100dvh-16px)] w-[260px] overflow-y-auto' : 'absolute top-full z-50 mt-2',
++        'min-w-[220px] rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg',
+         'animate-in fade-in-0 zoom-in-95',
+         !portal && (align === 'right' ? 'right-0' : 'left-0'),
+         menuClassName,
+@@ -200,18 +204,20 @@ export function ActionMenu({
+         return (
+           <React.Fragment key={item.key}>
+             {item.showDividerBefore && <div className="mx-2 my-1 h-px bg-border" />}
++            {item.heading && <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold text-muted-foreground">{item.heading}</p>}
+             <button
+               type="button"
+-              role="menuitem"
++              role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
++              aria-checked={item.checked}
+               disabled={item.disabled || item.loading}
+               onClick={() => runItem(item)}
+               className={cn(
+-                'flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors',
++                'flex w-full items-start gap-3 rounded-md px-2.5 py-3 text-left text-base transition-colors md:py-2 md:text-sm',
+                 'focus:outline-none focus-visible:bg-accent',
+                 item.disabled || item.loading
+                   ? 'cursor-not-allowed opacity-50'
+                   : item.isDanger
+-                    ? 'text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950'
++                    ? 'text-destructive hover:bg-destructive/10'
+                     : 'hover:bg-accent',
+               )}
+             >
+@@ -221,13 +227,14 @@ export function ActionMenu({
+                 Icon && <Icon className="mt-0.5 h-4 w-4 flex-shrink-0" />
+               )}
+               <span className="min-w-0 flex-1">
+-                <span className="block font-medium leading-5">{item.label}</span>
++                <span className="block leading-5">{item.label}</span>
+                 {item.description && (
+-                  <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
++                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                     {item.description}
+                   </span>
+                 )}
+               </span>
++              {item.checked && <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" aria-hidden="true" />}
+             </button>
+           </React.Fragment>
+         );
+diff --git a/src/shared/ui/DarkModeToggle.tsx b/src/shared/ui/DarkModeToggle.tsx
+deleted file mode 100644
+index aad7ce692e4de905636073b056ad8505ed939147..0000000000000000000000000000000000000000
+--- a/src/shared/ui/DarkModeToggle.tsx
++++ /dev/null
+@@ -1,58 +0,0 @@
+-import { Moon, Sun } from 'lucide-react';
+-
+-import { useTheme } from '@/shared/context/ThemeContext';
+-import { cn } from '@/shared/utils';
+-
+-type DarkModeToggleProps = {
+-  checked?: boolean;
+-  onToggle?: (nextValue: boolean) => void;
+-  ariaLabel?: string;
+-};
+-
+-/** Used by the quick-settings-panel module for a one-tap light/dark switch; settings offers the full light/dark/system choice instead. */
+-export function DarkModeToggle({
+-  checked,
+-  onToggle,
+-  ariaLabel = 'Toggle dark mode',
+-}: DarkModeToggleProps) {
+-  const { isDarkMode, toggleDarkMode } = useTheme();
+-  const isControlled = typeof checked === 'boolean' && typeof onToggle === 'function';
+-  const isEnabled = isControlled ? checked : isDarkMode;
+-
+-  const handleToggle = () => {
+-    if (isControlled && onToggle) {
+-      onToggle(!isEnabled);
+-      return;
+-    }
+-
+-    toggleDarkMode();
+-  };
+-
+-  return (
+-    <button
+-      onClick={handleToggle}
+-      className={cn(
+-        'relative inline-flex h-7 w-12 flex-shrink-0 touch-manipulation cursor-pointer items-center rounded-full border-2 transition-colors duration-200',
+-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+-        isEnabled ? 'border-primary bg-primary' : 'border-border bg-muted',
+-      )}
+-      role="switch"
+-      aria-checked={isEnabled}
+-      aria-label={ariaLabel}
+-    >
+-      <span className="sr-only">{ariaLabel}</span>
+-      <span
+-        className={cn(
+-          'flex h-5 w-5 transform items-center justify-center rounded-full shadow-sm transition-transform duration-200',
+-          isEnabled ? 'translate-x-[22px] bg-white' : 'translate-x-[2px] bg-foreground/60 dark:bg-foreground/80',
+-        )}
+-      >
+-        {isEnabled ? (
+-          <Moon className="h-3 w-3 text-primary" />
+-        ) : (
+-          <Sun className="h-3 w-3 text-white dark:text-background" />
+-        )}
+-      </span>
+-    </button>
+-  );
+-}
+diff --git a/src/shared/ui/LetterTile.tsx b/src/shared/ui/LetterTile.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..62bf16e3e931500a6e0eb4a7daab8efc3050e2c4
+--- /dev/null
++++ b/src/shared/ui/LetterTile.tsx
+@@ -0,0 +1,19 @@
++import { cn } from '@/shared/utils';
++
++/** White text passes 4.5:1 on each of these. */
++const TILE_COLORS = ['#0f766e', '#a23b72', '#6d4bc3', '#8a5a00', '#35608a', '#9a3412', '#3f6212', '#0e7490'];
++
++/** A project's coloured initial, used by the sidebar and the workspace header; the color follows the project id. */
++export function LetterTile({ id, name, className }: { id: string; name: string; className?: string }) {
++  let hash = 0;
++  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
++  return (
++    <span
++      aria-hidden="true"
++      style={{ backgroundColor: TILE_COLORS[hash % TILE_COLORS.length] }}
++      className={cn('flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-sm font-bold text-white md:h-5 md:w-5 md:text-xs', className)}
++    >
++      {[...name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '#'}
++    </span>
++  );
++}
+diff --git a/src/shared/ui/ThemeModeSelect.tsx b/src/shared/ui/ThemeModeSelect.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..22ba2d6a2a64803fd848d9e7fa531824567e6ab1
+--- /dev/null
++++ b/src/shared/ui/ThemeModeSelect.tsx
+@@ -0,0 +1,41 @@
++import { useTranslation } from 'react-i18next';
++
++import { COLOR_THEMES, useTheme } from '@/shared/context/ThemeContext';
++import type { ColorTheme } from '@/shared/context/ThemeContext';
++import type { ThemeMode } from '@/shared/types';
++
++export function ThemeModeSelect() {
++  const { t } = useTranslation('settings');
++  const { themeMode, setThemeMode } = useTheme();
++
++  return (
++    <select
++      value={themeMode}
++      onChange={(event) => setThemeMode(event.target.value as ThemeMode)}
++      aria-label={t('appearanceSettings.theme.label')}
++      className="w-full touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary sm:w-36"
++    >
++      <option value="light">{t('appearanceSettings.theme.light')}</option>
++      <option value="dark">{t('appearanceSettings.theme.dark')}</option>
++      <option value="system">{t('appearanceSettings.theme.system')}</option>
++    </select>
++  );
++}
++
++export function ColorThemeSelect() {
++  const { t } = useTranslation('settings');
++  const { colorTheme, setColorTheme } = useTheme();
++
++  return (
++    <select
++      value={colorTheme}
++      onChange={(event) => setColorTheme(event.target.value as ColorTheme)}
++      aria-label={t('appearanceSettings.colorTheme.label')}
++      className="w-full touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary sm:w-36"
++    >
++      {COLOR_THEMES.map((theme) => (
++        <option key={theme} value={theme}>{t(`appearanceSettings.colorTheme.${theme}`)}</option>
++      ))}
++    </select>
++  );
++}
+diff --git a/src/shared/ui/index.ts b/src/shared/ui/index.ts
+index 9d1472294fdddb5f81de64e57c6aba7ffa94744c..b1dcffeb24d3e3f08b81d2e9fbf269c55022fee8 100644
+--- a/src/shared/ui/index.ts
++++ b/src/shared/ui/index.ts
+@@ -17,15 +17,15 @@
+  * importer and the reason it existed.
+  */
+ 
+-export { ActionMenu } from '@/shared/ui/ActionMenu';
++export { ActionMenu, type ActionMenuItem } from '@/shared/ui/ActionMenu';
+ export { Badge } from '@/shared/ui/Badge';
+ export { Button, buttonVariants } from '@/shared/ui/Button';
+ export { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/shared/ui/Card';
+ export { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/shared/ui/Collapsible';
+ export { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/shared/ui/Command';
+-export { DarkModeToggle } from '@/shared/ui/DarkModeToggle';
+ export { Dialog, DialogTrigger, DialogContent, DialogTitle } from '@/shared/ui/Dialog';
+ export { Input } from '@/shared/ui/Input';
++export { LetterTile } from '@/shared/ui/LetterTile';
+ export { LLMProviderLogo } from '@/shared/ui/LLMProviderLogo';
+ export { PillBar, Pill } from '@/shared/ui/PillBar';
+ export { ScrollArea } from '@/shared/ui/ScrollArea';
+diff --git a/src/shared/userSettings.ts b/src/shared/userSettings.ts
+index cb8b9dadcbbc2452377fc6acbda60b5bdc981d86..7acf8ccc93111bde350df1d963ee887d738762ce 100644
+--- a/src/shared/userSettings.ts
++++ b/src/shared/userSettings.ts
+@@ -1,5 +1,6 @@
+ import { api } from '@/shared/api';
+ import { CODE_EDITOR_STORAGE_KEYS } from '@/shared/constants';
++import type { LLMProvider, ProjectSortOrder } from '@/shared/types';
+ 
+ /**
+  * The one reader and writer for the settings that used to live in browser
+@@ -20,7 +21,8 @@ export type UserPreferences = {
+   theme: 'light' | 'dark';
+   userLanguage: string;
+   tasksEnabled: boolean;
+-  projectSortOrder: 'name' | 'date';
++  projectSortOrder: ProjectSortOrder;
++  projectCustomOrder: string[];
+   claudePermissions: unknown;
+   cursorPermissions: unknown;
+   codexPermissions: unknown;
+@@ -30,7 +32,8 @@ export type UserPreferences = {
+   selectedProvider: string;
+ };
+ 
+-export type UserPreferenceKey = keyof UserPreferences;
++type LegacyPreferenceKey = keyof UserPreferences;
++export type UserPreferenceKey = LegacyPreferenceKey | `project-model:${string}:${LLMProvider}`;
+ 
+ /** Fired after any preference changes, from a local write or from a hydrate. */
+ export const USER_PREFERENCES_CHANGED_EVENT = 'user-preferences:changed';
+@@ -53,11 +56,12 @@ const SERVER_WRITE_DEBOUNCE_MS = 400;
+  * location and pushed up. Removing an entry here silently resets that setting
+  * for every user who has not opened the app since the migration.
+  */
+-const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
++const LEGACY_STORAGE_KEYS: Record<LegacyPreferenceKey, string> = {
+   theme: 'theme',
+   userLanguage: 'userLanguage',
+   tasksEnabled: 'tasks-enabled',
+   projectSortOrder: 'claude-settings',
++  projectCustomOrder: '',
+   claudePermissions: 'claude-settings',
+   cursorPermissions: 'cursor-tools-settings',
+   codexPermissions: 'codex-settings',
+@@ -69,7 +73,7 @@ const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
+   selectedProvider: 'selected-provider',
+ };
+ 
+-const PREFERENCE_KEYS = Object.keys(LEGACY_STORAGE_KEYS) as UserPreferenceKey[];
++const PREFERENCE_KEYS = Object.keys(LEGACY_STORAGE_KEYS) as LegacyPreferenceKey[];
+ 
+ type PreferenceRecord = Partial<Record<UserPreferenceKey, unknown>>;
+ 
+@@ -202,7 +206,7 @@ export function subscribeToUserPreferences(listener: () => void): () => void {
+  * `claude-settings` held four settings in one blob, so `projectSortOrder` and
+  * `claudePermissions` are pulled out of it separately.
+  */
+-function readLegacyPreference(key: UserPreferenceKey): unknown {
++function readLegacyPreference(key: LegacyPreferenceKey): unknown {
+   let raw: string | null = null;
+   try {
+     raw = localStorage.getItem(LEGACY_STORAGE_KEYS[key]);
+diff --git a/src/shared/utils.ts b/src/shared/utils.ts
+index d0e8c42f47489d44b13203680ec89cef1faf2590..899666f596d84061e8aba04dca204da7ba0e7a5e 100644
+--- a/src/shared/utils.ts
++++ b/src/shared/utils.ts
+@@ -1,7 +1,7 @@
+ import { clsx, type ClassValue } from 'clsx';
+ import { twMerge } from 'tailwind-merge';
+ 
+-import type { Project, ProjectSession, QuickSettingsTab, SlashCommand } from '@/shared/types';
++import type { Project, ProjectSession, SlashCommand } from '@/shared/types';
+ 
+ //----------------- DEPLOYMENT MODE ------------
+ 
+@@ -110,9 +110,6 @@ export function downloadBlob(blob: Blob, fileName: string): void {
+ 
+ //----------------- NOTIFICATION SOUND ------------
+ 
+-/** localStorage key holding the user's completion-sound preference. Private to the sound helpers. */
+-const NOTIFICATION_SOUND_ENABLED_STORAGE_KEY = 'notificationSoundEnabled';
+-
+ /** The browser's AudioContext constructor, including the webkit-prefixed fallback; undefined outside a browser. */
+ const AudioContextConstructor =
+   typeof window !== 'undefined'
+@@ -122,24 +119,6 @@ const AudioContextConstructor =
+ /** Lazily created and reused, because browsers cap how many AudioContexts a page may open. */
+ let audioContext: AudioContext | null = null;
+ 
+-/** Reports whether the user has left completion sounds on; defaults to on when unset. */
+-export const isNotificationSoundEnabled = (): boolean => {
+-  if (typeof localStorage === 'undefined') {
+-    return true;
+-  }
+-
+-  return localStorage.getItem(NOTIFICATION_SOUND_ENABLED_STORAGE_KEY) !== 'false';
+-};
+-
+-/** Persists the user's completion-sound preference; call it from settings toggles. */
+-export const setNotificationSoundEnabled = (enabled: boolean): void => {
+-  if (typeof localStorage === 'undefined') {
+-    return;
+-  }
+-
+-  localStorage.setItem(NOTIFICATION_SOUND_ENABLED_STORAGE_KEY, String(enabled));
+-};
+-
+ /** Returns the shared AudioContext, creating it on first use. Private to the sound helpers. */
+ const getAudioContext = (): AudioContext | null => {
+   if (!AudioContextConstructor) {
+@@ -178,15 +157,8 @@ const playTone = (
+   oscillator.stop(startsAt + duration + 0.02);
+ };
+ 
+-/**
+- * Plays the two-tone notification chime, honouring the user's preference unless `force`
+- * is set (settings previews pass `force` so the user can hear the sound while it is off).
+- */
+-export const playNotificationSound = async ({ force = false } = {}): Promise<void> => {
+-  if (!force && !isNotificationSoundEnabled()) {
+-    return;
+-  }
+-
++/** Plays the two-tone notification chime; callers decide from the preferences whether to. */
++export const playNotificationSound = async (): Promise<void> => {
+   const context = getAudioContext();
+   if (!context) {
+     return;
+@@ -206,15 +178,12 @@ export const playNotificationSound = async ({ force = false } = {}): Promise<voi
+   }
+ };
+ 
+-/** Plays the chime for a finished assistant turn; named for the chat call site it serves. */
+-export const playChatCompletionSound = (options = {}): Promise<void> => playNotificationSound(options);
+-
+ // ---------------------------
+ 
+ //----------------- DOCUMENT TITLE ------------
+ 
+ /** Browser tab title shown when no project or session is selected. Private to the title helpers. */
+-const DEFAULT_PAGE_TITLE = 'CloudCLI UI';
++const DEFAULT_PAGE_TITLE = 'DevNow';
+ 
+ /**
+  * Resolves the human-readable label for a session: the persisted `summary` (the custom
+@@ -262,11 +231,3 @@ export const isSkillCommand = (command: SlashCommand): boolean =>
+   command.type === 'skill' || command.metadata?.type === 'skill';
+ 
+ // ---------------------------
+-
+-//----------------- QUICK SETTINGS PANEL ------------
+-
+-/** DOM id of a quick settings tab button; pairs with `getQuickSettingsTabPanelId` for aria-controls / aria-labelledby. */
+-export const getQuickSettingsTabId = (tab: QuickSettingsTab): string => `quick-settings-tab-${tab}`;
+-
+-/** DOM id of the tabpanel a quick settings tab controls; pairs with `getQuickSettingsTabId`. */
+-export const getQuickSettingsTabPanelId = (tab: QuickSettingsTab): string => `quick-settings-tabpanel-${tab}`;

@@ -1,0 +1,1517 @@
+diff --git a/src/modules/project-workspace/MobileMenuButton.tsx b/src/modules/project-workspace/MobileMenuButton.tsx
+index ff7882af4ed23ed9742753dbafd389a1a19a300d..b08c31e46d6dc423679512e34e2dac4d3642378d 100644
+--- a/src/modules/project-workspace/MobileMenuButton.tsx
++++ b/src/modules/project-workspace/MobileMenuButton.tsx
+@@ -1,30 +1,17 @@
++import { Menu } from 'lucide-react';
+ import { useTranslation } from 'react-i18next';
+-import { useMobileMenuHandlers } from '@/modules/project-workspace/hooks/useMobileMenuHandlers';
+ 
+-type MobileMenuButtonProps = {
+-  onMenuClick: () => void;
+-  compact?: boolean;
+-};
+-
+-/** Rendered by WorkspaceHeader and WorkspaceStateView to open the sidebar drawer on mobile. */
+-export default function MobileMenuButton({ onMenuClick, compact = false }: MobileMenuButtonProps) {
++/** Rendered by WorkspaceHeader and WorkspaceStateView to open the chat list on a phone. */
++export default function MobileMenuButton({ onMenuClick }: { onMenuClick: () => void }) {
+   const { t } = useTranslation();
+-  const { handleMobileMenuClick, handleMobileMenuTouchEnd } = useMobileMenuHandlers(onMenuClick);
+-
+-  const buttonClasses = compact
+-    ? 'p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent/60 pwa-menu-button'
+-    : 'p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent/60 touch-manipulation active:scale-95 pwa-menu-button flex-shrink-0';
+-
+   return (
+     <button
+-      onClick={handleMobileMenuClick}
+-      onTouchEnd={handleMobileMenuTouchEnd}
+-      className={buttonClasses}
++      type="button"
++      onClick={onMenuClick}
++      className="flex h-11 w-11 flex-shrink-0 touch-manipulation items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+       aria-label={t('misc.openMenu')}
+     >
+-      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+-      </svg>
++      <Menu className="h-5 w-5" aria-hidden />
+     </button>
+   );
+ }
+diff --git a/src/modules/project-workspace/ProjectMainRegion.tsx b/src/modules/project-workspace/ProjectMainRegion.tsx
+index e253e52d7e16c00a2a1e425f2c372a9f59312d70..49dadda5024dec04a56790e8e6eac37ae5323c0f 100644
+--- a/src/modules/project-workspace/ProjectMainRegion.tsx
++++ b/src/modules/project-workspace/ProjectMainRegion.tsx
+@@ -1,6 +1,6 @@
+ import { memo, useCallback } from 'react';
+ 
+-import { useProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
++import { useProjectMainState, useProjectSidebarState } from '@/modules/project-workspace/context/ProjectsStateContext';
+ import type { SessionEstablishedContext, SessionNavigationOptions,ProjectWorkspaceShellProps } from '@/shared/types';
+ import WorkspaceMain from '@/modules/project-workspace/WorkspaceMain';
+ 
+@@ -25,7 +25,9 @@ function ProjectMainRegion({
+     handleProjectSelect,
+     refreshProjectsSilently,
+     renameSession,
++    routeSessionId,
+   } = useProjectMainState();
++  const { projects, onNewSession } = useProjectSidebarState().sidebarSharedProps;
+ 
+   const handleOpenSidebar = useCallback(() => {
+     setSidebarOpen(true);
+@@ -53,6 +55,7 @@ function ProjectMainRegion({
+     <WorkspaceMain
+       selectedProject={selectedProject}
+       selectedSession={selectedSession}
++      routeSessionId={routeSessionId}
+       activeTab={activeTab}
+       setActiveTab={setActiveTab}
+       ws={ws}
+@@ -65,6 +68,8 @@ function ProjectMainRegion({
+       onShowSettings={openSettings}
+       externalMessageUpdate={externalMessageUpdate}
+       newSessionTrigger={newSessionTrigger}
++      projects={projects}
++      onNewChatIn={onNewSession}
+       onProjectSelect={handleProjectSelect}
+       onProjectsRefresh={handleProjectsRefresh}
+       onRenameSession={renameSession}
+diff --git a/src/modules/project-workspace/ProjectQuickSettingsRegion.tsx b/src/modules/project-workspace/ProjectQuickSettingsRegion.tsx
+deleted file mode 100644
+index fde8a4554fa74db018e3e3b763cd20f4026f76bf..0000000000000000000000000000000000000000
+--- a/src/modules/project-workspace/ProjectQuickSettingsRegion.tsx
++++ /dev/null
+@@ -1,28 +0,0 @@
+-import { memo, useCallback } from 'react';
+-
+-import { usePaletteOps } from '@/modules/command-palette';
+-import { QuickSettingsPanel } from '@/modules/quick-settings-panel';
+-import { useProjectCommandState } from '@/modules/project-workspace/context/ProjectsStateContext';
+-import type { SlashCommand } from '@/shared/types';
+-
+-/** Rendered by ProjectWorkspaceShell to bind this module's project state and the chat composer to the quick-settings-panel module. */
+-function ProjectQuickSettingsRegion() {
+-  const { selectedProject, setActiveTab } = useProjectCommandState();
+-  const paletteOps = usePaletteOps();
+-
+-  // A picked command belongs in the chat composer, which only accepts focus
+-  // while the Chat tab is showing.
+-  const handleInsertCommand = useCallback((command: SlashCommand) => {
+-    setActiveTab('chat');
+-    paletteOps.insertComposerText(`${command.name} `);
+-  }, [paletteOps, setActiveTab]);
+-
+-  return (
+-    <QuickSettingsPanel
+-      selectedProject={selectedProject}
+-      onInsertCommand={handleInsertCommand}
+-    />
+-  );
+-}
+-
+-export default memo(ProjectQuickSettingsRegion);
+diff --git a/src/modules/project-workspace/ProjectSidebarRegion.tsx b/src/modules/project-workspace/ProjectSidebarRegion.tsx
+index 53a95741f443948429d60e2b492251993bf68bda..8e3ef6fe4bd166446d942c5713308bfec5b9a59b 100644
+--- a/src/modules/project-workspace/ProjectSidebarRegion.tsx
++++ b/src/modules/project-workspace/ProjectSidebarRegion.tsx
+@@ -1,13 +1,12 @@
+ import { memo, useCallback, useEffect, useRef } from 'react';
+ import type {
+   KeyboardEvent as ReactKeyboardEvent,
+-  MouseEvent as ReactMouseEvent,
+   PointerEvent as ReactPointerEvent,
+-  TouchEvent as ReactTouchEvent,
+ } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import { useProjectSidebarState } from '@/modules/project-workspace/context/ProjectsStateContext';
++import { useOpenWaitingChat } from '@/modules/project-workspace/hooks/useOpenWaitingChat';
+ import { Sidebar } from '@/modules/sidebar';
+ import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+ import {
+@@ -24,8 +23,9 @@ function ProjectSidebarRegion({
+ }: Pick<ProjectWorkspaceShellProps, 'isMobile'>) {
+   const { t } = useTranslation('common');
+   const { sidebarOpen, setSidebarOpen, sidebarSharedProps } = useProjectSidebarState();
++  const { openWaiting } = useOpenWaitingChat();
+   const { width: sidebarWidth, setWidth: setSidebarWidth, resetWidth: resetSidebarWidth } = useSidebarWidth();
+-  // Hide sidebar leaves a 48px icon rail behind, which sizes itself — the stored
++  // Hide sidebar leaves an icon rail behind, which sizes itself — the stored
+   // width and the drag handle only apply while the full sidebar is on screen.
+   const { sidebarVisible } = useUiPreferences();
+   const isSidebarResizable = !isMobile && sidebarVisible;
+@@ -34,16 +34,7 @@ function ProjectSidebarRegion({
+   const resizeFrameRef = useRef<number | null>(null);
+   const pendingWidthRef = useRef<number>(sidebarWidth);
+ 
+-  const handleBackdropClick = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
+-    event.stopPropagation();
+-    setSidebarOpen(false);
+-  }, [setSidebarOpen]);
+-
+-  const handleBackdropTouch = useCallback((event: ReactTouchEvent<HTMLButtonElement>) => {
+-    event.preventDefault();
+-    event.stopPropagation();
+-    setSidebarOpen(false);
+-  }, [setSidebarOpen]);
++  const closeMobile = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
+ 
+   // Sidebar resizing (desktop only). Pointer capture keeps the drag alive when
+   // the cursor leaves the 4px handle, and the width is only written to storage
+@@ -118,10 +109,10 @@ function ProjectSidebarRegion({
+   if (!isMobile) {
+     return (
+       <div
+-        className="relative h-full flex-shrink-0 border-r border-border/50"
++        className="relative h-full flex-shrink-0 border-r border-border"
+         style={isSidebarResizable ? { width: sidebarWidth } : undefined}
+       >
+-        <Sidebar {...sidebarSharedProps} />
++        <Sidebar {...sidebarSharedProps} onCloseMobile={closeMobile} onOpenWaiting={openWaiting} />
+         {isSidebarResizable && (
+           <div
+             role="separator"
+@@ -144,27 +135,14 @@ function ProjectSidebarRegion({
+     );
+   }
+ 
++  // On a phone the chat list is a screen of its own, not a drawer over the chat.
+   return (
+     <div
+-      className={`fixed inset-0 z-50 flex transition-all duration-150 ease-out ${
+-        sidebarOpen ? 'visible opacity-100' : 'invisible opacity-0'
++      className={`fixed inset-0 z-50 bg-background transition-transform duration-150 ease-out ${
++        sidebarOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+       }`}
+     >
+-      <button
+-        className="fixed inset-0 bg-background/60 backdrop-blur-sm transition-opacity duration-150 ease-out"
+-        onClick={handleBackdropClick}
+-        onTouchStart={handleBackdropTouch}
+-        aria-label={t('versionUpdate.ariaLabels.closeSidebar')}
+-      />
+-      <div
+-        className={`relative h-full w-[85vw] max-w-sm transform border-r border-border/40 bg-card transition-transform duration-150 ease-out sm:w-80 ${
+-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+-        }`}
+-        onClick={(event) => event.stopPropagation()}
+-        onTouchStart={(event) => event.stopPropagation()}
+-      >
+-        <Sidebar {...sidebarSharedProps} />
+-      </div>
++      <Sidebar {...sidebarSharedProps} onCloseMobile={closeMobile} onOpenWaiting={openWaiting} />
+     </div>
+   );
+ }
+diff --git a/src/modules/project-workspace/ProjectWorkspaceShell.tsx b/src/modules/project-workspace/ProjectWorkspaceShell.tsx
+index f039511cc98520eade1b11a6431380a71cf4a7d2..efa6d20e3585db187f15727b349ecf93971a5f00 100644
+--- a/src/modules/project-workspace/ProjectWorkspaceShell.tsx
++++ b/src/modules/project-workspace/ProjectWorkspaceShell.tsx
+@@ -4,7 +4,6 @@ import ProjectEffects from '@/modules/project-workspace/controllers/ProjectEffec
+ import type { ProjectWorkspaceShellProps } from '@/shared/types';
+ import ProjectCommandPalette from '@/modules/project-workspace/ProjectCommandPalette';
+ import ProjectMainRegion from '@/modules/project-workspace/ProjectMainRegion';
+-import ProjectQuickSettingsRegion from '@/modules/project-workspace/ProjectQuickSettingsRegion';
+ import ProjectSidebarRegion from '@/modules/project-workspace/ProjectSidebarRegion';
+ 
+ /** Rendered by ProjectWorkspaceRoute to lay out the workspace sidebar, main region and global overlays. */
+@@ -32,8 +31,6 @@ function ProjectWorkspaceShell({
+       </div>
+ 
+       <ProjectCommandPalette />
+-      {/* Last flex child on purpose: when pinned it docks to the right of the main region. */}
+-      <ProjectQuickSettingsRegion />
+     </div>
+   );
+ }
+diff --git a/src/modules/project-workspace/WaitingChatsButton.tsx b/src/modules/project-workspace/WaitingChatsButton.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d29e5912a4ab2b6875e9dbac4022cfa86bbf82f
+--- /dev/null
++++ b/src/modules/project-workspace/WaitingChatsButton.tsx
+@@ -0,0 +1,21 @@
++import { useTranslation } from 'react-i18next';
++
++import { useOpenWaitingChat } from '@/modules/project-workspace/hooks/useOpenWaitingChat';
++
++/** Shown in the header on every tab while another chat waits on the user; one tap opens it. */
++export default function WaitingChatsButton() {
++  const { t } = useTranslation('sidebar');
++  const { count, openWaiting } = useOpenWaitingChat();
++  if (count === 0) return null;
++  return (
++    <button
++      type="button"
++      onClick={openWaiting}
++      data-testid="needs-you-header"
++      title={t('active.openWaiting', { defaultValue: 'Open the chat that waits for you' })}
++      className="h-9 flex-shrink-0 whitespace-nowrap rounded-lg bg-attention px-2.5 text-sm font-semibold text-attention-foreground outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110"
++    >
++      {t('active.needsYouCount', { count, defaultValue: '{{count}} need you' })}
++    </button>
++  );
++}
+diff --git a/src/modules/project-workspace/WorkspaceChatMenu.tsx b/src/modules/project-workspace/WorkspaceChatMenu.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..9aa63a13ff0869ed7d9b3448ad281430edc8d1ec
+--- /dev/null
++++ b/src/modules/project-workspace/WorkspaceChatMenu.tsx
+@@ -0,0 +1,59 @@
++import { Archive, Copy, Download, ListTree, MoreHorizontal, Pencil } from 'lucide-react';
++import { useTranslation } from 'react-i18next';
++
++import { usePaletteOps } from '@/modules/command-palette';
++import { useProviderSessionId } from '@/modules/project-workspace/hooks/useProviderSessionId';
++import type { WorkspaceTab } from '@/modules/project-workspace/hooks/useWorkspaceTabs';
++import type { AppTab, ProjectSession } from '@/shared/types';
++import { ActionMenu, type ActionMenuItem } from '@/shared/ui';
++import { copyTextToClipboard } from '@/shared/utils';
++
++type WorkspaceChatMenuProps = {
++  activeTab: AppTab;
++  selectedSession: ProjectSession | null;
++  /** Views without a tab of their own: the plugin tools, and on a phone every optional view. */
++  tools: WorkspaceTab[];
++  onSelectTab: (tab: AppTab) => void;
++  onRename: () => void;
++};
++
++/** The header's "…" menu: actions on the open chat, then the tools that open as a page. */
++export default function WorkspaceChatMenu({ activeTab, selectedSession, tools, onSelectTab, onRename }: WorkspaceChatMenuProps) {
++  const { t } = useTranslation();
++  const ops = usePaletteOps();
++  const sessionId = useProviderSessionId(selectedSession);
++  const label = t('chatMenu.title', { defaultValue: 'Chat options and tools' });
++
++  const chatItems: ActionMenuItem[] = selectedSession ? [
++    { key: 'rename', icon: Pencil, label: t('chatMenu.rename', { defaultValue: 'Rename chat' }), onSelect: () => { onSelectTab('chat'); onRename(); } },
++    { key: 'export', icon: Download, label: t('chatMenu.export', { defaultValue: 'Export chat' }), onSelect: () => { onSelectTab('chat'); ops.exportChat(); } },
++    { key: 'agents', icon: ListTree, label: t('chatMenu.agentTasks', { defaultValue: 'Agent tasks' }), onSelect: () => { onSelectTab('chat'); ops.openAgentTasks(); } },
++    ...(sessionId ? [{ key: 'copy', icon: Copy, label: t('mainContent.copySessionId', { defaultValue: 'Copy session ID' }), onSelect: () => { void copyTextToClipboard(sessionId); } }] : []),
++    { key: 'archive', icon: Archive, label: t('chatMenu.archive', { defaultValue: 'Archive chat' }), onSelect: () => ops.archiveSession(selectedSession.id) },
++  ] : [];
++  const items: ActionMenuItem[] = [
++    ...chatItems,
++    ...tools.map((tool, index): ActionMenuItem => ({
++      key: tool.id,
++      label: tool.label,
++      checked: tool.id === activeTab,
++      heading: index === 0 ? t('chatMenu.tools', { defaultValue: 'Tools' }) : undefined,
++      showDividerBefore: index === 0 && chatItems.length > 0,
++      onSelect: () => onSelectTab(tool.id),
++    })),
++  ];
++  if (items.length === 0) return null;
++
++  return (
++    <ActionMenu
++      portal
++      iconOnly
++      icon={MoreHorizontal}
++      label={label}
++      items={items}
++      variant="ghost"
++      size="icon"
++      triggerClassName="h-11 w-11 text-muted-foreground md:h-9 md:w-9"
++    />
++  );
++}
+diff --git a/src/modules/project-workspace/WorkspaceHeader.tsx b/src/modules/project-workspace/WorkspaceHeader.tsx
+index a73c95b01e3958c0d1f918e381594a74d032137b..31aa537be9d70b5a51637ab1541a12dbbd7d43ea 100644
+--- a/src/modules/project-workspace/WorkspaceHeader.tsx
++++ b/src/modules/project-workspace/WorkspaceHeader.tsx
+@@ -1,13 +1,16 @@
+-import { ChevronLeft, ChevronRight } from 'lucide-react';
+-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
++import type { Dispatch, SetStateAction } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import type { AppTab, Project, ProjectSession } from '@/shared/types';
+-import { cn } from '@/shared/utils';
++import { getSessionTitle } from '@/shared/utils';
+ import MobileMenuButton from '@/modules/project-workspace/MobileMenuButton';
++import WaitingChatsButton from '@/modules/project-workspace/WaitingChatsButton';
++import WorkspaceChatMenu from '@/modules/project-workspace/WorkspaceChatMenu';
+ import WorkspaceConnectionStatus from '@/modules/project-workspace/WorkspaceConnectionStatus';
+ import WorkspaceTabs from '@/modules/project-workspace/WorkspaceTabs';
+ import WorkspaceTitle from '@/modules/project-workspace/WorkspaceTitle';
++import { useSessionTitleRename } from '@/modules/project-workspace/hooks/useSessionTitleRename';
++import { useWorkspaceTabs } from '@/modules/project-workspace/hooks/useWorkspaceTabs';
+ 
+ type WorkspaceHeaderProps = {
+   activeTab: AppTab;
+@@ -22,7 +25,7 @@ type WorkspaceHeaderProps = {
+   onRenameSession: (sessionId: string, summary: string) => Promise<boolean>;
+ };
+ 
+-/** Rendered by WorkspaceMain to show the workspace title and chat connection status alongside the scrollable tab bar. */
++/** Rendered by WorkspaceMain: what is open, which view of it, and the menu for everything else. */
+ export default function WorkspaceHeader({
+   activeTab,
+   setActiveTab,
+@@ -35,127 +38,38 @@ export default function WorkspaceHeader({
+   onRenameSession,
+ }: WorkspaceHeaderProps) {
+   const { t } = useTranslation();
+-  const scrollRef = useRef<HTMLDivElement>(null);
+-  const [canScrollLeft, setCanScrollLeft] = useState(false);
+-  const [canScrollRight, setCanScrollRight] = useState(false);
+-  const hasOverflow = canScrollLeft || canScrollRight;
+-
+-  const updateScrollState = useCallback(() => {
+-    const el = scrollRef.current;
+-    if (!el) return;
+-    setCanScrollLeft(el.scrollLeft > 2);
+-    setCanScrollRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 2);
+-  }, []);
+-
+-  useEffect(() => {
+-    const el = scrollRef.current;
+-    if (!el) return;
+-    updateScrollState();
+-
+-    const observer = new ResizeObserver(updateScrollState);
+-    observer.observe(el);
+-    if (el.firstElementChild) observer.observe(el.firstElementChild);
+-
+-    return () => observer.disconnect();
+-  }, [updateScrollState]);
+-
+-  useEffect(() => {
+-    const el = scrollRef.current;
+-    if (!el) return;
+-
+-    const handleWheel = (event: WheelEvent) => {
+-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+-
+-      const maxScrollLeft = el.scrollWidth - el.clientWidth;
+-      const canMove = event.deltaY < 0 ? el.scrollLeft > 0 : el.scrollLeft < maxScrollLeft;
+-      if (!canMove) return;
+-
+-      event.preventDefault();
+-      const lineMultiplier = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 20 : 1;
+-      el.scrollBy({ left: event.deltaY * lineMultiplier, behavior: 'auto' });
+-    };
+-
+-    el.addEventListener('wheel', handleWheel, { passive: false });
+-    return () => el.removeEventListener('wheel', handleWheel);
+-  }, []);
+-
+-  useEffect(() => {
+-    const frame = window.requestAnimationFrame(() => {
+-      const activeTabElement = scrollRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+-      activeTabElement?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+-      updateScrollState();
+-    });
+-
+-    return () => window.cancelAnimationFrame(frame);
+-  }, [activeTab, updateScrollState]);
+-
+-  const scrollTabs = (direction: -1 | 1) => {
+-    const el = scrollRef.current;
+-    if (!el) return;
+-    el.scrollBy({ left: direction * Math.max(180, el.clientWidth * 0.65), behavior: 'smooth' });
+-  };
++  const { main, optional, tools } = useWorkspaceTabs({ showTasks: shouldShowTasksTab, showBrowser: shouldShowBrowserTab });
++  const rename = useSessionTitleRename({
++    sessionId: selectedSession?.id ?? null,
++    currentTitle: selectedSession ? getSessionTitle(selectedSession) : '',
++    onRenameSession,
++  });
++  const viewLabel = activeTab === 'chat'
++    ? null
++    : [...main, ...optional, ...tools].find((tab) => tab.id === activeTab)?.label ?? t('misc.projectFallback');
++
++  const menu = (
++    <WorkspaceChatMenu
++      activeTab={activeTab}
++      selectedSession={selectedSession}
++      tools={isMobile ? [...optional, ...tools] : tools}
++      onSelectTab={setActiveTab}
++      onRename={rename.startEditing}
++    />
++  );
+ 
+   return (
+-    <header className="pwa-header-safe flex-shrink-0 border-b border-border/60 bg-background/95 px-3 py-1.5 backdrop-blur-sm sm:px-4 sm:py-2">
+-      <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+-        <div className="flex min-w-0 items-center gap-2 sm:max-w-[min(34%,24rem)] sm:flex-[1_1_18rem]">
+-          {isMobile && <MobileMenuButton onMenuClick={onMenuClick} />}
+-          <WorkspaceTitle
+-            activeTab={activeTab}
+-            selectedProject={selectedProject}
+-            selectedSession={selectedSession}
+-            shouldShowTasksTab={shouldShowTasksTab}
+-            onRenameSession={onRenameSession}
+-          />
+-          <WorkspaceConnectionStatus />
+-        </div>
+-
+-        <div className="-mx-3 min-w-0 sm:mx-0 sm:flex-1">
+-          <div className="relative ml-auto w-fit max-w-full">
+-            {canScrollLeft && (
+-              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-background via-background/90 to-transparent" />
+-            )}
+-            <div
+-              ref={scrollRef}
+-              onScroll={updateScrollState}
+-              className={cn(
+-                'scrollbar-hide max-w-full scroll-smooth overflow-x-auto overscroll-x-contain px-3 [-webkit-overflow-scrolling:touch]',
+-                hasOverflow ? 'sm:px-9' : 'sm:pl-3 sm:pr-0',
+-              )}
+-            >
+-              <WorkspaceTabs
+-                activeTab={activeTab}
+-                setActiveTab={setActiveTab}
+-                shouldShowTasksTab={shouldShowTasksTab}
+-                shouldShowBrowserTab={shouldShowBrowserTab}
+-              />
+-            </div>
+-            {canScrollRight && (
+-              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-background via-background/90 to-transparent" />
+-            )}
+-
+-            {canScrollLeft && (
+-              <button
+-                type="button"
+-                onClick={() => scrollTabs(-1)}
+-                aria-label={t('navigation.scrollTabsLeft', { defaultValue: 'Scroll tabs left' })}
+-                className="absolute left-1 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md border border-border/70 bg-background/95 text-muted-foreground shadow-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/60 sm:flex"
+-              >
+-                <ChevronLeft className="h-4 w-4" />
+-              </button>
+-            )}
+-            {canScrollRight && (
+-              <button
+-                type="button"
+-                onClick={() => scrollTabs(1)}
+-                aria-label={t('navigation.scrollTabsRight', { defaultValue: 'Scroll tabs right' })}
+-                className="absolute right-1 top-1/2 z-20 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md border border-border/70 bg-background/95 text-muted-foreground shadow-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/60 sm:flex"
+-              >
+-                <ChevronRight className="h-4 w-4" />
+-              </button>
+-            )}
+-          </div>
+-        </div>
++    <header className="pwa-header-safe flex min-h-14 flex-shrink-0 flex-wrap items-center gap-x-3 border-b border-border bg-background px-1.5 py-1 md:px-4">
++      <div className="flex min-w-0 flex-1 basis-64 items-center gap-1 md:gap-2.5">
++        {isMobile && <MobileMenuButton onMenuClick={onMenuClick} />}
++        <WorkspaceTitle selectedProject={selectedProject} selectedSession={selectedSession} viewLabel={viewLabel} rename={rename} />
++        <WorkspaceConnectionStatus />
++        <WaitingChatsButton />
++        {isMobile && menu}
++      </div>
++      <div className="flex w-full items-center gap-0.5 md:w-auto">
++        <WorkspaceTabs tabs={isMobile ? main : [...main, ...optional]} activeTab={activeTab} onSelect={setActiveTab} fill={isMobile} />
++        {!isMobile && menu}
+       </div>
+     </header>
+   );
+diff --git a/src/modules/project-workspace/WorkspaceMain.tsx b/src/modules/project-workspace/WorkspaceMain.tsx
+index df230bc126fa9ba8f4d36cb33514f1e32121f338..bae208a73baaad9247038da06911d9f2cc7afbf3 100644
+--- a/src/modules/project-workspace/WorkspaceMain.tsx
++++ b/src/modules/project-workspace/WorkspaceMain.tsx
+@@ -1,4 +1,5 @@
+-import React, { useCallback, useEffect, type Dispatch, type SetStateAction, useState } from 'react';
++import React, { Suspense, useCallback, useEffect, type Dispatch, type SetStateAction, useState } from 'react';
++import { Loader2 } from 'lucide-react';
+ 
+ import { ChatInterface } from '@/modules/chat';
+ import { FileTree } from '@/modules/file-tree';
+@@ -19,6 +20,8 @@ import WorkspaceErrorBoundary from '@/modules/project-workspace/WorkspaceErrorBo
+ type WorkspaceMainProps = {
+   selectedProject: Project | null;
+   selectedSession: ProjectSession | null;
++  /** The session id the route names, so the composer never mistakes "not resolved yet" for "brand-new chat". */
++  routeSessionId?: string | null;
+   activeTab: AppTab;
+   setActiveTab: Dispatch<SetStateAction<AppTab>>;
+   ws: WebSocket | null;
+@@ -31,6 +34,8 @@ type WorkspaceMainProps = {
+   onShowSettings: (tab?: SettingsMainTab) => void;
+   externalMessageUpdate: number;
+   newSessionTrigger: number;
++  projects: Project[];
++  onNewChatIn: (project: Project) => void;
+   /** Switches the app to another project — used by the git panel's Worktrees view. */
+   onProjectSelect: (project: Project) => void;
+   /** Silently re-syncs the sidebar project list after worktree projects change. */
+@@ -39,10 +44,20 @@ type WorkspaceMainProps = {
+   onRenameSession: (sessionId: string, summary: string) => Promise<boolean>;
+ };
+ 
++/** Shown for the moment a view's code takes to arrive the first time. */
++function PanelLoading() {
++  return (
++    <div className="flex h-full items-center justify-center" role="status">
++      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden />
++    </div>
++  );
++}
++
+ /** Rendered by ProjectMainRegion to show the selected project's active tab: chat, files, shell, git, tasks, browser or a plugin. */
+ function WorkspaceMain({
+   selectedProject,
+   selectedSession,
++  routeSessionId = null,
+   activeTab,
+   setActiveTab,
+   ws,
+@@ -55,6 +70,8 @@ function WorkspaceMain({
+   onShowSettings,
+   externalMessageUpdate,
+   newSessionTrigger,
++  projects,
++  onNewChatIn,
+   onProjectSelect,
+   onProjectsRefresh,
+   onRenameSession,
+@@ -161,8 +178,12 @@ function WorkspaceMain({
+             <WorkspaceErrorBoundary showDetails>
+               <ChatInterface
+                 isActive={activeTab === 'chat'}
++                isMobile={isMobile}
++                newChatProjects={selectedSession || routeSessionId ? null : projects}
++                onNewChatIn={onNewChatIn}
+                 selectedProject={selectedProject}
+                 selectedSession={selectedSession}
++                routeSessionId={routeSessionId}
+                 ws={ws}
+                 sendMessage={sendMessage}
+                 onFileOpen={handleFileOpen}
+@@ -179,6 +200,7 @@ function WorkspaceMain({
+             </WorkspaceErrorBoundary>
+           </div>
+ 
++          <Suspense fallback={<PanelLoading />}>
+           {activeTab === 'files' && (
+             <div className="h-full overflow-hidden">
+               <FileTree
+@@ -212,7 +234,7 @@ function WorkspaceMain({
+             </div>
+           )}
+ 
+-          {shouldShowTasksTab && <TaskMasterPanel isVisible={activeTab === 'tasks'} />}
++          {shouldShowTasksTab && activeTab === 'tasks' && <TaskMasterPanel isVisible />}
+ 
+           {shouldShowBrowserTab && activeTab === 'browser' && (
+             <div className="h-full overflow-hidden">
+@@ -229,22 +251,27 @@ function WorkspaceMain({
+               />
+             </div>
+           )}
++          </Suspense>
+         </div>
+ 
+-        <EditorSidebar
+-          editingFile={editingFile}
+-          isMobile={isMobile}
+-          editorExpanded={editorExpanded}
+-          editorWidth={editorWidth}
+-          hasManualWidth={hasManualWidth}
+-          resizeHandleRef={resizeHandleRef}
+-          onResizeStart={handleResizeStart}
+-          onCloseEditor={handleCloseEditor}
+-          onToggleEditorExpand={handleToggleEditorExpand}
+-          onUnsavedChangesChange={handleUnsavedChangesChange}
+-          projectPath={selectedProject.path}
+-          fillSpace={activeTab === 'files'}
+-        />
++        {editingFile && (
++          <Suspense fallback={null}>
++            <EditorSidebar
++              editingFile={editingFile}
++              isMobile={isMobile}
++              editorExpanded={editorExpanded}
++              editorWidth={editorWidth}
++              hasManualWidth={hasManualWidth}
++              resizeHandleRef={resizeHandleRef}
++              onResizeStart={handleResizeStart}
++              onCloseEditor={handleCloseEditor}
++              onToggleEditorExpand={handleToggleEditorExpand}
++              onUnsavedChangesChange={handleUnsavedChangesChange}
++              projectPath={selectedProject.path}
++              fillSpace={activeTab === 'files'}
++            />
++          </Suspense>
++        )}
+       </div>
+     </div>
+   );
+diff --git a/src/modules/project-workspace/WorkspaceStateView.tsx b/src/modules/project-workspace/WorkspaceStateView.tsx
+index f73846f68a656282ee85b93241685897453355de..1722c50f18c2ad985cd90925a10d74c7d31a2961 100644
+--- a/src/modules/project-workspace/WorkspaceStateView.tsx
++++ b/src/modules/project-workspace/WorkspaceStateView.tsx
+@@ -18,8 +18,8 @@ export default function WorkspaceStateView({ mode, isMobile, onMenuClick }: Work
+   return (
+     <div className="flex h-full flex-col">
+       {isMobile && (
+-        <div className="pwa-header-safe flex-shrink-0 border-b border-border/50 bg-background/80 p-2 backdrop-blur-sm sm:p-3">
+-          <MobileMenuButton onMenuClick={onMenuClick} compact />
++        <div className="pwa-header-safe flex-shrink-0 border-b border-border bg-background px-1.5 py-1">
++          <MobileMenuButton onMenuClick={onMenuClick} />
+         </div>
+       )}
+ 
+diff --git a/src/modules/project-workspace/WorkspaceTabs.tsx b/src/modules/project-workspace/WorkspaceTabs.tsx
+index 6e4c290a565bef5b46c6809e3bb09bc177ac4b3e..53747758a3da1e08b1c591d0825c6ef12821d851 100644
+--- a/src/modules/project-workspace/WorkspaceTabs.tsx
++++ b/src/modules/project-workspace/WorkspaceTabs.tsx
+@@ -1,147 +1,60 @@
+-import { MessageSquare, Terminal, Folder, GitBranch, ClipboardCheck, MonitorPlay, type LucideIcon } from 'lucide-react';
+-import { Fragment } from 'react';
+-import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
++import type { KeyboardEvent } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+-import { Tooltip, PillBar, Pill } from '@/shared/ui';
+ import type { AppTab } from '@/shared/types';
+-import { usePlugins,PluginIcon } from '@/modules/plugins';
++import { cn } from '@/shared/utils';
++import type { WorkspaceTab } from '@/modules/project-workspace/hooks/useWorkspaceTabs';
+ 
+ type WorkspaceTabsProps = {
++  tabs: WorkspaceTab[];
+   activeTab: AppTab;
+-  setActiveTab: Dispatch<SetStateAction<AppTab>>;
+-  shouldShowTasksTab: boolean;
+-  shouldShowBrowserTab: boolean;
++  onSelect: (tab: AppTab) => void;
++  /** Equal columns across the whole row, for a phone. */
++  fill: boolean;
+ };
+ 
+-type BuiltInTab = {
+-  kind: 'builtin';
+-  id: AppTab;
+-  labelKey: string;
+-  icon: LucideIcon;
+-};
+-
+-type PluginTab = {
+-  kind: 'plugin';
+-  id: AppTab;
+-  label: string;
+-  pluginName: string;
+-  iconFile: string;
+-};
+-
+-type TabDefinition = BuiltInTab | PluginTab;
+-
+-const BASE_TABS: BuiltInTab[] = [
+-  { kind: 'builtin', id: 'chat',  labelKey: 'tabs.chat',  icon: MessageSquare },
+-  { kind: 'builtin', id: 'shell', labelKey: 'tabs.shell', icon: Terminal },
+-  { kind: 'builtin', id: 'files', labelKey: 'tabs.files', icon: Folder },
+-  { kind: 'builtin', id: 'git',   labelKey: 'tabs.git',   icon: GitBranch },
+-];
+-
+-const BROWSER_TAB: BuiltInTab = {
+-  kind: 'builtin',
+-  id: 'browser',
+-  labelKey: 'tabs.browser',
+-  icon: MonitorPlay,
+-};
+-
+-const TASKS_TAB: BuiltInTab = {
+-  kind: 'builtin',
+-  id: 'tasks',
+-  labelKey: 'tabs.tasks',
+-  icon: ClipboardCheck,
+-};
+-
+-/** Rendered by WorkspaceHeader to show the built-in workspace tabs plus any enabled plugin tabs. */
+-export default function WorkspaceTabs({
+-  activeTab,
+-  setActiveTab,
+-  shouldShowTasksTab,
+-  shouldShowBrowserTab,
+-}: WorkspaceTabsProps) {
++/** Rendered by WorkspaceHeader to switch between chat, terminal, files, changes and any optional view. */
++export default function WorkspaceTabs({ tabs, activeTab, onSelect, fill }: WorkspaceTabsProps) {
+   const { t } = useTranslation();
+-  const { plugins } = usePlugins();
+-
+-  const builtInTabs: BuiltInTab[] = [
+-    ...BASE_TABS,
+-    ...(shouldShowBrowserTab ? [BROWSER_TAB] : []),
+-    ...(shouldShowTasksTab ? [TASKS_TAB] : []),
+-  ];
+-
+-  const pluginTabs: PluginTab[] = plugins
+-    .filter((p) => p.enabled)
+-    .map((p) => ({
+-      kind: 'plugin',
+-      id: `plugin:${p.name}` as AppTab,
+-      label: p.displayName,
+-      pluginName: p.name,
+-      iconFile: p.icon,
+-    }));
+-
+-  const tabs: TabDefinition[] = [...builtInTabs, ...pluginTabs];
+-
+-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+-    const tabList = event.currentTarget.closest('[role="tablist"]');
+-    if (!tabList) return;
+-
+-    const tabButtons = Array.from(tabList.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+-    const currentIndex = tabButtons.indexOf(event.currentTarget);
+-    let nextIndex: number;
+-
+-    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabButtons.length;
+-    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabButtons.length) % tabButtons.length;
+-    else if (event.key === 'Home') nextIndex = 0;
+-    else if (event.key === 'End') nextIndex = tabButtons.length - 1;
+-    else return;
++  // A view opened from the menu has no tab, so the keyboard enters at the first one.
++  const focusableId = tabs.some((tab) => tab.id === activeTab) ? activeTab : tabs[0]?.id;
+ 
++  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
++    const next = { ArrowRight: index + 1, ArrowLeft: index - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
++    if (next === undefined) return;
+     event.preventDefault();
+-    tabButtons[nextIndex]?.focus();
+-    tabButtons[nextIndex]?.click();
++    const target = event.currentTarget.parentElement?.children[next % tabs.length] as HTMLElement | undefined;
++    target?.focus();
++    target?.click();
+   };
+ 
+   return (
+-    <PillBar
++    <div
+       role="tablist"
+       aria-label={t('tabs.views', { defaultValue: 'Workspace views' })}
+-      className="min-w-max border border-border/40 bg-muted/50 shadow-inner shadow-black/[0.025] dark:shadow-black/10"
++      className={cn('gap-0.5', fill ? 'grid w-full auto-cols-fr grid-flow-col' : 'flex flex-wrap items-center')}
+     >
+       {tabs.map((tab, index) => {
+         const isActive = tab.id === activeTab;
+-        const displayLabel = tab.kind === 'builtin' ? t(tab.labelKey) : tab.label;
+-
+         return (
+-          <Fragment key={`${tab.id}-${index}`}>
+-            {index === builtInTabs.length && pluginTabs.length > 0 && (
+-              <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
++          <button
++            key={tab.id}
++            type="button"
++            role="tab"
++            aria-selected={isActive}
++            tabIndex={tab.id === focusableId ? 0 : -1}
++            onClick={() => onSelect(tab.id)}
++            onKeyDown={(event) => handleKeyDown(event, index)}
++            className={cn(
++              'truncate rounded-lg px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
++              fill ? 'h-11 text-center' : 'h-9 max-w-44',
++              isActive ? 'bg-selected font-semibold text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+             )}
+-            <Tooltip content={displayLabel} position="bottom">
+-              <Pill
+-                role="tab"
+-                aria-label={displayLabel}
+-                aria-selected={isActive}
+-                tabIndex={isActive ? 0 : -1}
+-                isActive={isActive}
+-                onClick={() => setActiveTab(tab.id)}
+-                onKeyDown={handleTabKeyDown}
+-                className="h-8 max-w-44 px-2.5 py-[5px]"
+-              >
+-                {tab.kind === 'builtin' ? (
+-                  <tab.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={isActive ? 2.2 : 1.8} />
+-                ) : (
+-                  <PluginIcon
+-                    pluginName={tab.pluginName}
+-                    iconFile={tab.iconFile}
+-                    className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
+-                  />
+-                )}
+-                <span className={`${isActive ? 'inline max-w-28' : 'hidden'} truncate sm:max-w-36 lg:inline`}>
+-                  {displayLabel}
+-                </span>
+-              </Pill>
+-            </Tooltip>
+-          </Fragment>
++          >
++            {tab.label}
++          </button>
+         );
+       })}
+-    </PillBar>
++    </div>
+   );
+ }
+diff --git a/src/modules/project-workspace/WorkspaceTitle.tsx b/src/modules/project-workspace/WorkspaceTitle.tsx
+index f00924e9b1090c4a505860a5a8e70f8b13b485a1..7dfef2d70ad3662994b4701692c98709080464b7 100644
+--- a/src/modules/project-workspace/WorkspaceTitle.tsx
++++ b/src/modules/project-workspace/WorkspaceTitle.tsx
+@@ -1,134 +1,59 @@
+ import { useTranslation } from 'react-i18next';
+ 
+-import { LLMProviderLogo } from '@/shared/ui';
+-import type { AppTab, Project, ProjectSession } from '@/shared/types';
+-import { usePlugins } from '@/modules/plugins';
++import { LetterTile } from '@/shared/ui';
++import type { Project, ProjectSession } from '@/shared/types';
+ import { getSessionTitle } from '@/shared/utils';
+-import { useSessionTitleRename } from '@/modules/project-workspace/hooks/useSessionTitleRename';
++import type { SessionTitleRename } from '@/modules/project-workspace/hooks/useSessionTitleRename';
+ 
+ type WorkspaceTitleProps = {
+-  activeTab: AppTab;
+   selectedProject: Project;
+   selectedSession: ProjectSession | null;
+-  shouldShowTasksTab: boolean;
+-  /** Persists a new title for a session; resolves false when the backend refuses it. */
+-  onRenameSession: (sessionId: string, summary: string) => Promise<boolean>;
++  /** The view's name when it is not the chat. */
++  viewLabel: string | null;
++  rename: SessionTitleRename;
+ };
+ 
+-function getTabTitle(activeTab: AppTab, shouldShowTasksTab: boolean, t: (key: string) => string, pluginDisplayName?: string) {
+-  if (activeTab.startsWith('plugin:') && pluginDisplayName) {
+-    return pluginDisplayName;
+-  }
+-
+-  if (activeTab === 'files') {
+-    return t('mainContent.projectFiles');
+-  }
+-
+-  if (activeTab === 'git') {
+-    return t('tabs.git');
+-  }
+-
+-  if (activeTab === 'tasks' && shouldShowTasksTab) {
+-    return 'TaskMaster';
+-  }
+-
+-  if (activeTab === 'browser') {
+-    return t('tabs.browser');
+-  }
+-
+-  return t('misc.projectFallback');
+-}
+-
+ /**
+- * Rendered by WorkspaceHeader to label the workspace with the active session or
+- * tab name. On the chat tab the session title can be double-clicked to rename
+- * the session in place, as a second way in beside the sidebar's rename.
++ * Rendered by WorkspaceHeader to name the project and the open chat or view.
++ * The chat title can be double-clicked to rename the chat in place, as a second
++ * way in beside the header menu and the sidebar.
+  */
+-export default function WorkspaceTitle({
+-  activeTab,
+-  selectedProject,
+-  selectedSession,
+-  shouldShowTasksTab,
+-  onRenameSession,
+-}: WorkspaceTitleProps) {
++export default function WorkspaceTitle({ selectedProject, selectedSession, viewLabel, rename }: WorkspaceTitleProps) {
+   const { t } = useTranslation();
+-  const { plugins } = usePlugins();
+-
+-  const pluginDisplayName = activeTab.startsWith('plugin:')
+-    ? plugins.find((p) => p.name === activeTab.replace('plugin:', ''))?.displayName
+-    : undefined;
+-
+-  const showSessionIcon = activeTab === 'chat' && Boolean(selectedSession);
+-  const showChatNewSession = activeTab === 'chat' && !selectedSession;
+-  const sessionTitle = selectedSession ? getSessionTitle(selectedSession) : '';
+-
+-  const {
+-    isEditing: isRenaming,
+-    draft: renameDraft,
+-    isSaving: isSavingRename,
+-    inputRef: renameInputRef,
+-    startEditing: startRenaming,
+-    updateDraft: updateRenameDraft,
+-    cancelEditing: cancelRenaming,
+-    handleInputKeyDown: handleRenameKeyDown,
+-  } = useSessionTitleRename({
+-    sessionId: selectedSession?.id ?? null,
+-    currentTitle: sessionTitle,
+-    onRenameSession,
+-  });
++  const isChat = viewLabel === null && selectedSession !== null;
++  const title = viewLabel ?? (selectedSession ? getSessionTitle(selectedSession) : t('mainContent.newSession'));
+ 
+   return (
+-    <div className="scrollbar-hide flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+-      {showSessionIcon && (
+-        <div className="flex h-5 w-5 flex-shrink-0 items-center justify-center">
+-          <LLMProviderLogo provider={selectedSession?.__provider} className="h-4 w-4" />
+-        </div>
++    <div className="flex min-w-0 flex-1 items-center gap-2.5">
++      <LetterTile id={selectedProject.projectId} name={selectedProject.displayName} />
++      <span className="hidden max-w-40 flex-shrink-0 truncate text-sm text-muted-foreground md:block" title={selectedProject.fullPath}>
++        {selectedProject.displayName}
++      </span>
++      {isChat && rename.isEditing ? (
++        <input
++          ref={rename.inputRef}
++          type="text"
++          value={rename.draft}
++          onChange={(event) => rename.updateDraft(event.target.value)}
++          onKeyDown={rename.handleInputKeyDown}
++          // Clicking anywhere else cancels, as the sidebar's rename does.
++          onBlur={rename.cancelEditing}
++          readOnly={rename.isSaving}
++          aria-busy={rename.isSaving}
++          aria-label={t('mainContent.renameSessionLabel')}
++          // Blur cancels, so a touch keyboard needs a key that commits.
++          enterKeyHint="done"
++          className="h-9 w-full min-w-0 max-w-md rounded-md border border-input bg-background px-2 text-base font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring md:text-[15px]"
++        />
++      ) : (
++        <h2
++          title={isChat ? t('mainContent.renameSessionHint', { title }) : undefined}
++          onDoubleClick={isChat ? rename.startEditing : undefined}
++          className="min-w-0 flex-1 truncate text-base font-semibold text-foreground md:text-[15px]"
++        >
++          {title}
++        </h2>
+       )}
+-
+-      <div className="min-w-0 flex-1">
+-        {activeTab === 'chat' && selectedSession ? (
+-          <div className="min-w-0">
+-            {isRenaming ? (
+-              <input
+-                ref={renameInputRef}
+-                type="text"
+-                value={renameDraft}
+-                onChange={(event) => updateRenameDraft(event.target.value)}
+-                onKeyDown={handleRenameKeyDown}
+-                // Clicking anywhere else cancels, as the sidebar's rename does.
+-                onBlur={cancelRenaming}
+-                readOnly={isSavingRename}
+-                aria-busy={isSavingRename}
+-                aria-label={t('mainContent.renameSessionLabel')}
+-                // Blur cancels, so a touch keyboard needs a key that commits.
+-                enterKeyHint="done"
+-                className="w-full max-w-md rounded border border-border bg-background px-1.5 py-0.5 text-sm font-semibold leading-tight text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+-              />
+-            ) : (
+-              <h2
+-                title={t('mainContent.renameSessionHint', { title: sessionTitle })}
+-                onDoubleClick={startRenaming}
+-                className="cursor-text truncate text-sm font-semibold leading-tight text-foreground"
+-              >
+-                {sessionTitle}
+-              </h2>
+-            )}
+-            <div className="truncate text-[11px] leading-tight text-muted-foreground">{selectedProject.displayName}</div>
+-          </div>
+-        ) : showChatNewSession ? (
+-          <div className="min-w-0">
+-            <h2 className="truncate text-base font-semibold leading-tight text-foreground">{t('mainContent.newSession')}</h2>
+-            <div className="truncate text-xs leading-tight text-muted-foreground">{selectedProject.displayName}</div>
+-          </div>
+-        ) : (
+-          <div className="min-w-0">
+-            <h2 className="truncate text-sm font-semibold leading-tight text-foreground">
+-              {getTabTitle(activeTab, shouldShowTasksTab, t, pluginDisplayName)}
+-            </h2>
+-            <div className="truncate text-[11px] leading-tight text-muted-foreground">{selectedProject.displayName}</div>
+-          </div>
+-        )}
+-      </div>
+     </div>
+   );
+ }
+diff --git a/src/modules/project-workspace/context/ProjectsStateContext.tsx b/src/modules/project-workspace/context/ProjectsStateContext.tsx
+index b5849e2e8133d4e4013f8c93d184c3e3227f98b8..b8b05e04d18381d6a6939f101071cb62335a59de 100644
+--- a/src/modules/project-workspace/context/ProjectsStateContext.tsx
++++ b/src/modules/project-workspace/context/ProjectsStateContext.tsx
+@@ -27,7 +27,10 @@ type ProjectMainState = Pick<
+   | 'handleProjectSelect'
+   | 'refreshProjectsSilently'
+   | 'renameSession'
+->;
++> & {
++  /** The session id the route names; null on the project-only route. */
++  routeSessionId: string | null;
++};
+ 
+ type ProjectCommandState = Pick<
+   ProjectsState,
+@@ -99,8 +102,10 @@ export function ProjectsStateProvider({
+       handleProjectSelect: state.handleProjectSelect,
+       refreshProjectsSilently: state.refreshProjectsSilently,
+       renameSession: state.renameSession,
++      routeSessionId: sessionId ?? null,
+     }),
+     [
++      sessionId,
+       state.activeTab,
+       state.externalMessageUpdate,
+       state.handleProjectSelect,
+diff --git a/src/modules/project-workspace/controllers/ProjectEffects.tsx b/src/modules/project-workspace/controllers/ProjectEffects.tsx
+index 87cc5d9042539e8f13e882064b2c78d87e6954fd..67dde1a420c72dbe948a27fb983932ea23d13279 100644
+--- a/src/modules/project-workspace/controllers/ProjectEffects.tsx
++++ b/src/modules/project-workspace/controllers/ProjectEffects.tsx
+@@ -1,11 +1,12 @@
+-import { useEffect } from 'react';
++import { useCallback, useEffect } from 'react';
+ 
+ import { usePaletteOpsRegister } from '@/modules/command-palette';
++import { NotificationToasts } from '@/modules/notifications';
+ import { writeSelectedProvider } from '@/shared/selectedProvider';
+-import { useProjectEffectsState } from '@/modules/project-workspace/context/ProjectsStateContext';
++import { useProjectActiveSessionState, useProjectEffectsState } from '@/modules/project-workspace/context/ProjectsStateContext';
+ import type { LLMProvider, ProjectWorkspaceShellProps } from '@/shared/types';
+ 
+-/** Headless controller rendered by ProjectWorkspaceShell to register palette operations and handle service-worker navigation messages. */
++/** Controller rendered by ProjectWorkspaceShell to register palette operations, handle service-worker navigation messages and show notification toasts. */
+ export default function ProjectEffects({
+   navigate,
+ }: Pick<ProjectWorkspaceShellProps, 'navigate'>) {
+@@ -21,6 +22,20 @@ export default function ProjectEffects({
+     refreshProjects: refreshProjectsSilently,
+   });
+ 
++  const { activeSessionId } = useProjectActiveSessionState();
++
++  const openSession = useCallback((sessionId: unknown, provider: unknown) => {
++    if (typeof provider === 'string' && provider.trim() && provider !== 'system') {
++      writeSelectedProvider(provider as LLMProvider);
++    }
++
++    setActiveTab('chat');
++    setSidebarOpen(false);
++    void refreshProjectsSilently();
++
++    navigate(typeof sessionId === 'string' && sessionId ? `/session/${sessionId}` : '/');
++  }, [navigate, refreshProjectsSilently, setActiveTab, setSidebarOpen]);
++
+   useEffect(() => {
+     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+       return undefined;
+@@ -32,20 +47,7 @@ export default function ProjectEffects({
+         return;
+       }
+ 
+-      if (typeof message.provider === 'string' && message.provider.trim()) {
+-        writeSelectedProvider(message.provider as LLMProvider);
+-      }
+-
+-      setActiveTab('chat');
+-      setSidebarOpen(false);
+-      void refreshProjectsSilently();
+-
+-      if (typeof message.sessionId === 'string' && message.sessionId) {
+-        navigate(`/session/${message.sessionId}`);
+-        return;
+-      }
+-
+-      navigate('/');
++      openSession(message.sessionId, message.provider);
+     };
+ 
+     navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
+@@ -53,7 +55,7 @@ export default function ProjectEffects({
+     return () => {
+       navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage);
+     };
+-  }, [navigate, refreshProjectsSilently, setActiveTab, setSidebarOpen]);
++  }, [openSession]);
+ 
+-  return null;
++  return <NotificationToasts activeSessionId={activeSessionId} onOpenSession={openSession} />;
+ }
+diff --git a/src/modules/project-workspace/hooks/useMobileMenuHandlers.ts b/src/modules/project-workspace/hooks/useMobileMenuHandlers.ts
+deleted file mode 100644
+index d9472b5666050c767e0548442aa53232a99e67e5..0000000000000000000000000000000000000000
+--- a/src/modules/project-workspace/hooks/useMobileMenuHandlers.ts
++++ /dev/null
+@@ -1,50 +0,0 @@
+-import { useCallback, useRef } from 'react';
+-import type { MouseEvent, TouchEvent } from 'react';
+-
+-type MenuEvent = MouseEvent<HTMLButtonElement> | TouchEvent<HTMLButtonElement>;
+-
+-export function useMobileMenuHandlers(onMenuClick: () => void) {
+-  const suppressNextMenuClickRef = useRef(false);
+-
+-  const openMobileMenu = useCallback(
+-    (event?: MenuEvent) => {
+-      if (event) {
+-        event.preventDefault();
+-        event.stopPropagation();
+-      }
+-
+-      onMenuClick();
+-    },
+-    [onMenuClick],
+-  );
+-
+-  const handleMobileMenuTouchEnd = useCallback(
+-    (event: TouchEvent<HTMLButtonElement>) => {
+-      suppressNextMenuClickRef.current = true;
+-      openMobileMenu(event);
+-
+-      window.setTimeout(() => {
+-        suppressNextMenuClickRef.current = false;
+-      }, 350);
+-    },
+-    [openMobileMenu],
+-  );
+-
+-  const handleMobileMenuClick = useCallback(
+-    (event: MouseEvent<HTMLButtonElement>) => {
+-      if (suppressNextMenuClickRef.current) {
+-        event.preventDefault();
+-        event.stopPropagation();
+-        return;
+-      }
+-
+-      openMobileMenu(event);
+-    },
+-    [openMobileMenu],
+-  );
+-
+-  return {
+-    handleMobileMenuClick,
+-    handleMobileMenuTouchEnd,
+-  };
+-}
+diff --git a/src/modules/project-workspace/hooks/useOpenWaitingChat.ts b/src/modules/project-workspace/hooks/useOpenWaitingChat.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7554c5fbc5d73911cedc6d4c4e439c16add9fde3
+--- /dev/null
++++ b/src/modules/project-workspace/hooks/useOpenWaitingChat.ts
+@@ -0,0 +1,28 @@
++import { useCallback } from 'react';
++import { useNavigate } from 'react-router-dom';
++
++import { useProjectMainState } from '@/modules/project-workspace/context/ProjectsStateContext';
++import { useWaitingSessions } from '@/shared/context/SessionProtectionContext';
++
++/**
++ * The way to the next chat that waits on the user: the one waiting longest,
++ * skipping the chat already on screen. `count` leaves that chat out too.
++ */
++export function useOpenWaitingChat() {
++  const waitingSessions = useWaitingSessions();
++  const navigate = useNavigate();
++  const { activeTab, selectedSession, setActiveTab, setSidebarOpen } = useProjectMainState();
++  const shownId = activeTab === 'chat' ? selectedSession?.id : undefined;
++  const others = [...waitingSessions.values()]
++    .filter(({ sessionId }) => sessionId !== shownId)
++    .sort((a, b) => a.since - b.since);
++  const nextId = others[0]?.sessionId;
++
++  const openWaiting = useCallback(() => {
++    setSidebarOpen(false);
++    setActiveTab('chat');
++    if (nextId) navigate(`/session/${nextId}`);
++  }, [navigate, nextId, setActiveTab, setSidebarOpen]);
++
++  return { count: others.length, openWaiting };
++}
+diff --git a/src/modules/project-workspace/hooks/useProjectsState.ts b/src/modules/project-workspace/hooks/useProjectsState.ts
+index c6bbeb767c265f9433107f2797264788a141c534..509c3c3de24149f1ec89c7332f34c225259532f3 100644
+--- a/src/modules/project-workspace/hooks/useProjectsState.ts
++++ b/src/modules/project-workspace/hooks/useProjectsState.ts
+@@ -860,6 +860,15 @@ export function useProjectsState({
+         return mergeProjectSelectionMetadata(previousProject, upsert.project);
+       });
+ 
++      if (upsert.providerSessionId !== undefined) {
++        setSelectedSession((previousSession) => {
++          if (previousSession?.id !== upsert.sessionId || previousSession.providerSessionId === upsert.providerSessionId) {
++            return previousSession;
++          }
++          return { ...previousSession, providerSessionId: upsert.providerSessionId };
++        });
++      }
++
+       const aliasedSelectedSessionId =
+         typeof upsert.providerSessionId === 'string' && upsert.providerSessionId !== upsert.sessionId
+           ? upsert.providerSessionId
+@@ -871,6 +880,7 @@ export function useProjectsState({
+       const normalizedSelectedSession: ProjectSession = {
+         ...upsert.session,
+         id: upsert.sessionId,
++        providerSessionId: upsert.providerSessionId,
+         __provider: upsert.provider,
+         __projectId: upsert.project?.projectId ?? currentSelectedSession?.__projectId,
+       };
+@@ -1060,21 +1070,12 @@ export function useProjectsState({
+       }
+ 
+       if (isMobile) {
+-        // Sessions are tagged with the owning project's DB `projectId` when
+-        // picked from the sidebar (see useSidebarController); compare against
+-        // the current selection's `projectId` so we know whether to collapse
+-        // the sidebar after navigation.
+-        const sessionProjectId = session.__projectId;
+-        const currentProjectId = selectedProject?.projectId;
+-
+-        if (sessionProjectId !== currentProjectId) {
+-          setSidebarOpen(false);
+-        }
++        setSidebarOpen(false);
+       }
+ 
+       navigate(`/session/${session.id}`);
+     },
+-    [activeTab, clearSessionAttention, isMobile, navigate, selectedProject?.projectId],
++    [activeTab, clearSessionAttention, isMobile, navigate],
+   );
+ 
+   const handleNewSession = useCallback(
+diff --git a/src/modules/project-workspace/hooks/useProviderSessionId.ts b/src/modules/project-workspace/hooks/useProviderSessionId.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e7abdc26eb1c4094d62ee5a96723ff643f2e559e
+--- /dev/null
++++ b/src/modules/project-workspace/hooks/useProviderSessionId.ts
+@@ -0,0 +1,33 @@
++import { useEffect, useState } from 'react';
++
++import { api } from '@/shared/api';
++import type { ProjectSession } from '@/shared/types';
++
++/**
++ * The id the agent's own CLI knows this chat by, for resuming it in a terminal.
++ * Null until the agent has one; a Codex chat then falls back to DevNow's id.
++ */
++export function useProviderSessionId(session: ProjectSession | null): string | null {
++  const appId = session?.id ?? null;
++  const announcedId = session?.providerSessionId;
++  const lastActivity = session?.updated_at ?? session?.lastActivity;
++  const [fetched, setFetched] = useState<{ appId: string; providerId: string } | null>(null);
++
++  useEffect(() => {
++    if (!appId || announcedId !== undefined) return;
++    let current = true;
++    api.providerSessionId(appId)
++      .then((response) => (response.ok ? response.json() : null))
++      .then((payload) => {
++        const id = payload?.data?.sessionId;
++        if (current && typeof id === 'string' && id) setFetched({ appId, providerId: id });
++      })
++      .catch(() => {});
++    return () => { current = false; };
++  }, [appId, announcedId, lastActivity]);
++
++  const providerId = announcedId === undefined
++    ? (fetched?.appId === appId ? fetched?.providerId ?? null : null)
++    : announcedId;
++  return providerId ?? ((session?.__provider ?? session?.provider) === 'codex' ? appId : null);
++}
+diff --git a/src/modules/project-workspace/hooks/useSessionTitleRename.ts b/src/modules/project-workspace/hooks/useSessionTitleRename.ts
+index f137d98b75b877a31e22d23bd1b0969a1dbe16f2..1c30c0c6038b3d63611dd7c80235a9e337f39974 100644
+--- a/src/modules/project-workspace/hooks/useSessionTitleRename.ts
++++ b/src/modules/project-workspace/hooks/useSessionTitleRename.ts
+@@ -19,7 +19,7 @@ type SessionTitleDraft = {
+   isSaving: boolean;
+ };
+ 
+-type SessionTitleRename = {
++export type SessionTitleRename = {
+   isEditing: boolean;
+   draft: string;
+   isSaving: boolean;
+diff --git a/src/modules/project-workspace/hooks/useWorkspaceTabs.ts b/src/modules/project-workspace/hooks/useWorkspaceTabs.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..098acce6ded423a31465444e38c368177b85acf5
+--- /dev/null
++++ b/src/modules/project-workspace/hooks/useWorkspaceTabs.ts
+@@ -0,0 +1,46 @@
++import { useMemo } from 'react';
++import { useTranslation } from 'react-i18next';
++
++import { usePlugins } from '@/modules/plugins';
++import type { AppTab } from '@/shared/types';
++
++export type WorkspaceTab = { id: AppTab; label: string };
++
++/** Plugin pages that show information about a chat; they open from the header menu instead of a tab. */
++const INFORMATION_PLUGINS = new Set([
++  'agent-monitor',
++  'claude-usage',
++  'codex-usage',
++  'glm-usage',
++  'ponytail-controls',
++  'project-stats',
++  'session-manager',
++  'task-queue',
++  'token-cost-calculator',
++  'workspace-scheduled-prompts',
++]);
++
++/**
++ * The workspace's views in three groups: the four that are always tabs, the
++ * optional ones that join them where there is room, and the plugin tools.
++ */
++export function useWorkspaceTabs({ showTasks, showBrowser }: { showTasks: boolean; showBrowser: boolean }) {
++  const { t } = useTranslation();
++  const { plugins } = usePlugins();
++
++  return useMemo(() => {
++    const builtIn = (id: AppTab): WorkspaceTab => ({ id, label: t(`tabs.${id}`) });
++    const pluginTabs = (information: boolean) => plugins
++      .filter((plugin) => plugin.enabled && INFORMATION_PLUGINS.has(plugin.name) === information)
++      .map((plugin): WorkspaceTab => ({ id: `plugin:${plugin.name}`, label: plugin.displayName }));
++    return {
++      main: (['chat', 'shell', 'files', 'git'] as const).map(builtIn),
++      optional: [
++        ...(showBrowser ? [builtIn('browser')] : []),
++        ...(showTasks ? [builtIn('tasks')] : []),
++        ...pluginTabs(false),
++      ],
++      tools: pluginTabs(true),
++    };
++  }, [plugins, showBrowser, showTasks, t]);
++}
+diff --git a/src/modules/project-workspace/tests/openWaitingChat.test.tsx b/src/modules/project-workspace/tests/openWaitingChat.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..66dfd35687c8ee8fc85a8338b02ea0c9eba40c35
+--- /dev/null
++++ b/src/modules/project-workspace/tests/openWaitingChat.test.tsx
+@@ -0,0 +1,30 @@
++import assert from 'node:assert/strict';
++
++import { act, renderHook } from '@testing-library/react';
++import { test, vi } from 'vitest';
++
++import { useOpenWaitingChat } from '@/modules/project-workspace/hooks/useOpenWaitingChat';
++
++const navigate = vi.fn();
++const state = { activeTab: 'chat', selectedSession: { id: 'oldest' }, setActiveTab: vi.fn(), setSidebarOpen: vi.fn() };
++const waiting = new Map(
++  [['newer', 3], ['oldest', 1], ['older', 2]].map(([sessionId, since]) => [sessionId, { sessionId, since }]),
++);
++
++vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }));
++vi.mock('@/modules/project-workspace/context/ProjectsStateContext', () => ({ useProjectMainState: () => state }));
++vi.mock('@/shared/context/SessionProtectionContext', () => ({ useWaitingSessions: () => waiting }));
++
++test('opens the longest wait, skipping and not counting the chat on screen', () => {
++  const { result, rerender } = renderHook(() => useOpenWaitingChat());
++  assert.equal(result.current.count, 2);
++  act(() => result.current.openWaiting());
++  assert.deepEqual(navigate.mock.lastCall, ['/session/older']);
++
++  // Another tab covers that chat, so it is not on screen.
++  state.activeTab = 'files';
++  rerender();
++  assert.equal(result.current.count, 3);
++  act(() => result.current.openWaiting());
++  assert.deepEqual(navigate.mock.lastCall, ['/session/oldest']);
++});
+diff --git a/src/modules/project-workspace/tests/workspaceConnectionIndicator.test.tsx b/src/modules/project-workspace/tests/workspaceConnectionIndicator.test.tsx
+index 37a93c2f949fe98dee7ef56d635cb87ea7fbd6b4..4ea9c77cae01c4a66a622240b9a31aa184a179ff 100644
+--- a/src/modules/project-workspace/tests/workspaceConnectionIndicator.test.tsx
++++ b/src/modules/project-workspace/tests/workspaceConnectionIndicator.test.tsx
+@@ -22,6 +22,11 @@ vi.mock('@/modules/auth', () => ({
+   useAuth: () => AUTH,
+ }));
+ 
++// The header's chat menu and waiting-chats button read workspace state the
++// socket has no part in.
++vi.mock('@/modules/project-workspace/WorkspaceChatMenu', () => ({ default: () => null }));
++vi.mock('@/modules/project-workspace/WaitingChatsButton', () => ({ default: () => null }));
++
+ vi.mock('@/modules/plugins', () => ({
+   usePlugins: () => ({ plugins: [] }),
+   PluginIcon: () => null,
+diff --git a/src/modules/project-workspace/tests/workspaceTabs.test.tsx b/src/modules/project-workspace/tests/workspaceTabs.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f1aeacd209b2ead24d3a4ab41f96bb3ecb55ba7
+--- /dev/null
++++ b/src/modules/project-workspace/tests/workspaceTabs.test.tsx
+@@ -0,0 +1,22 @@
++import assert from 'node:assert/strict';
++
++import { renderHook } from '@testing-library/react';
++import { test, vi } from 'vitest';
++
++import '@/modules/i18n';
++import { useWorkspaceTabs } from '@/modules/project-workspace/hooks/useWorkspaceTabs';
++
++const plugins = [
++  { name: 'project-stats', displayName: 'Stats', enabled: true },
++  { name: 'notes', displayName: 'Notes', enabled: true },
++  { name: 'off', displayName: 'Off', enabled: false },
++];
++
++vi.mock('@/modules/plugins', () => ({ usePlugins: () => ({ plugins }) }));
++
++test('information plugins land in tools, other enabled ones in optional', () => {
++  const { result } = renderHook(() => useWorkspaceTabs({ showTasks: false, showBrowser: false }));
++
++  assert.deepEqual(result.current.tools.map((tab) => tab.id), ['plugin:project-stats']);
++  assert.deepEqual(result.current.optional.map((tab) => tab.id), ['plugin:notes']);
++});
+diff --git a/src/modules/project-workspace/tests/workspaceTitleRename.test.tsx b/src/modules/project-workspace/tests/workspaceTitleRename.test.tsx
+index dbd21ba26fc52e08a693da5cbddc231666b006ad..dc8d2b3d54fcb79bd9f886171b2d13bd1dde572c 100644
+--- a/src/modules/project-workspace/tests/workspaceTitleRename.test.tsx
++++ b/src/modules/project-workspace/tests/workspaceTitleRename.test.tsx
+@@ -22,15 +22,8 @@ vi.mock('react-i18next', () => ({
+   }),
+ }));
+ 
+-vi.mock('@/modules/plugins', () => ({
+-  usePlugins: () => ({ plugins: [] }),
+-}));
+-
+-vi.mock('@/shared/ui', () => ({
+-  LLMProviderLogo: () => null,
+-}));
+-
+ const { default: WorkspaceTitle } = await import('@/modules/project-workspace/WorkspaceTitle');
++const { useSessionTitleRename } = await import('@/modules/project-workspace/hooks/useSessionTitleRename');
+ 
+ const project: Project = {
+   projectId: 'project-1',
+@@ -51,14 +44,20 @@ const session: ProjectSession = {
+ 
+ const onRenameSession = vi.fn<(sessionId: string, summary: string) => Promise<boolean>>();
+ 
+-const renderTitle = (overrides: { selectedSession?: ProjectSession | null; activeTab?: 'chat' | 'files' } = {}) => render(
+-  <WorkspaceTitle
+-    activeTab={overrides.activeTab ?? 'chat'}
+-    selectedProject={project}
+-    selectedSession={overrides.selectedSession === undefined ? session : overrides.selectedSession}
+-    shouldShowTasksTab={false}
+-    onRenameSession={onRenameSession}
+-  />,
++type TitleProps = { selectedSession: ProjectSession | null; viewLabel: string | null };
++
++// The header owns the rename hook and hands its result to the title.
++function Title({ selectedSession, viewLabel }: TitleProps) {
++  const rename = useSessionTitleRename({
++    sessionId: selectedSession?.id ?? null,
++    currentTitle: selectedSession?.summary ?? '',
++    onRenameSession,
++  });
++  return <WorkspaceTitle selectedProject={project} selectedSession={selectedSession} viewLabel={viewLabel} rename={rename} />;
++}
++
++const renderTitle = ({ selectedSession = session, viewLabel = null }: Partial<TitleProps> = {}) => render(
++  <Title selectedSession={selectedSession} viewLabel={viewLabel} />,
+ );
+ 
+ const titleHeading = () => screen.getByRole('heading', { level: 2 });
+@@ -178,13 +177,13 @@ test('a refused rename is reported the way the sidebar reports it', async () =>
+   assert.equal(queryRenameInput(), null);
+ });
+ 
+-test('the title is not editable without a session or off the chat tab', () => {
++test('the title is not editable without a session or off the chat view', () => {
+   const { unmount } = renderTitle({ selectedSession: null });
+   fireEvent.doubleClick(titleHeading());
+   assert.equal(queryRenameInput(), null);
+   unmount();
+ 
+-  renderTitle({ activeTab: 'files' });
++  renderTitle({ viewLabel: 'Files' });
+   fireEvent.doubleClick(titleHeading());
+   assert.equal(queryRenameInput(), null);
+   assert.equal(onRenameSession.mock.calls.length, 0);

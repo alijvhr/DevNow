@@ -1,0 +1,268 @@
+diff --git a/src/modules/version-upgrade/VersionUpgradeModal.tsx b/src/modules/version-upgrade/VersionUpgradeModal.tsx
+index 4cbac6969c159a282b702ddd4980fb900566d44e..92851e68ece5ebcee79544892ddeed7644b046ce 100644
+--- a/src/modules/version-upgrade/VersionUpgradeModal.tsx
++++ b/src/modules/version-upgrade/VersionUpgradeModal.tsx
+@@ -1,11 +1,10 @@
+-import { useCallback, useEffect, useState, type ReactNode } from "react";
++import { type ReactNode } from "react";
+ import ReactMarkdown from "react-markdown";
+ import remarkGfm from "remark-gfm";
+ import { useTranslation } from "react-i18next";
+ 
+-import { api } from "@/shared/api";
++import { DEVNOW_GITHUB_URL } from "@/shared/constants";
+ import type { ReleaseInfo,InstallMode } from "@/shared/types";
+-import { copyTextToClipboard,IS_PLATFORM } from "@/shared/utils";
+ 
+ type VersionUpgradeModalProps = {
+     isOpen: boolean;
+@@ -16,117 +15,15 @@ type VersionUpgradeModalProps = {
+     installMode: InstallMode;
+ };
+ 
+-const RELOAD_COUNTDOWN_START = 120;
+-
+-/** This module's only public export: rendered by the sidebar module's modal layer to show release notes and run the app upgrade. */
++/** This module's only public export: rendered by the sidebar module's modal layer to show DevNow release notes. */
+ export function VersionUpgradeModal({
+     isOpen,
+     onClose,
+     releaseInfo,
+     currentVersion,
+-    latestVersion,
+-    installMode
++    latestVersion
+ }: VersionUpgradeModalProps) {
+     const { t } = useTranslation('common');
+-    const upgradeCommand = installMode === 'npm'
+-        ? t('versionUpdate.npmUpgradeCommand')
+-        : IS_PLATFORM
+-            ? 'npm run update:platform'
+-            : 'git checkout main && git pull && npm install';
+-    const [isUpdating, setIsUpdating] = useState(false);
+-    const [updateOutput, setUpdateOutput] = useState('');
+-    const [updateError, setUpdateError] = useState('');
+-    const [reloadCountdown, setReloadCountdown] = useState<number | null>(null);
+-
+-    useEffect(() => {
+-        if (!IS_PLATFORM || reloadCountdown === null) {
+-            return;
+-        }
+-
+-        if (reloadCountdown <= 0) {
+-            // Force a hard reload (bypass cache) so stale assets from the
+-            // previous version aren't served after the environment updates.
+-            const url = new URL(window.location.href);
+-            url.searchParams.set('_hardReload', Date.now().toString());
+-            window.location.replace(url.toString());
+-            return;
+-        }
+-
+-        const timeoutId = window.setTimeout(() => {
+-            setReloadCountdown((previousCountdown) => {
+-                if (previousCountdown === null) {
+-                    return null;
+-                }
+-
+-                return Math.max(previousCountdown - 1, 0);
+-            });
+-        }, 1000);
+-
+-        return () => window.clearTimeout(timeoutId);
+-    }, [reloadCountdown]);
+-
+-    const handleUpdateNow = useCallback(async () => {
+-        setIsUpdating(true);
+-        setUpdateOutput(t('versionUpdate.startingUpdate') + '\n');
+-        setReloadCountdown(IS_PLATFORM ? RELOAD_COUNTDOWN_START : null);
+-        setUpdateError('');
+-
+-        try {
+-            // Call the backend API to run the update command
+-            const response = await api.system.update();
+-
+-            // The server (or a proxy in front of it) can answer with an HTML
+-            // page instead of JSON — e.g. while a hosted/Docker deployment
+-            // restarts mid-update — so never parse the body blindly.
+-            const rawBody = await response.text();
+-            let data: { output?: string; error?: string } | null = null;
+-            try {
+-                data = JSON.parse(rawBody);
+-            } catch {
+-                data = null;
+-            }
+-
+-            if (!data) {
+-                if (IS_PLATFORM) {
+-                    // On platform the update restarts the server, which often
+-                    // cuts the response short. Treat it as in progress and let
+-                    // the reload countdown pick up the new version.
+-                    setUpdateOutput(prev => prev + '\n' + t('versionUpdate.updateStartedRestarting') + '\n');
+-                } else {
+-                    setReloadCountdown(null);
+-                    const message = t('versionUpdate.unexpectedResponse', { status: response.status });
+-                    setUpdateError(message);
+-                    setUpdateOutput(prev => prev + '\n❌ ' + t('versionUpdate.updateFailed') + ': ' + message + '\n');
+-                }
+-                return;
+-            }
+-
+-            if (response.ok) {
+-                setUpdateOutput(prev => prev + (data.output || '') + '\n');
+-                setUpdateOutput(prev => prev + '\n✅ ' + t('versionUpdate.updateCompleted') + '\n');
+-                if (!IS_PLATFORM) {
+-                    setUpdateOutput(prev => prev + t('versionUpdate.restartServer') + '\n');
+-                }
+-            } else {
+-                setReloadCountdown(null);
+-                setUpdateError(data.error || t('versionUpdate.updateFailed'));
+-                setUpdateOutput(prev => prev + '\n❌ ' + t('versionUpdate.updateFailed') + ': ' + (data.error || t('versionUpdate.unknownError')) + '\n');
+-            }
+-        } catch (error: any) {
+-            if (IS_PLATFORM) {
+-                // Connection dropped mid-request — expected when the platform
+-                // update restarts the server. Keep the countdown running.
+-                setUpdateOutput(prev => prev + '\n' + t('versionUpdate.connectionInterrupted') + '\n');
+-            } else {
+-                setReloadCountdown(null);
+-                setUpdateError(error.message);
+-                setUpdateOutput(prev => prev + '\n❌ ' + t('versionUpdate.updateFailed') + ': ' + error.message + '\n');
+-            }
+-        } finally {
+-            setIsUpdating(false);
+-        }
+-    }, [t]);
+-
+     if (!isOpen) return null;
+ 
+     return (
+@@ -143,8 +40,8 @@ export function VersionUpgradeModal({
+                 {/* Header */}
+                 <div className="flex items-center justify-between">
+                     <div className="flex items-center gap-3">
+-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30">
+-                            <svg className="h-5 w-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
++                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-selected">
++                            <svg className="h-5 w-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
+                             </svg>
+                         </div>
+@@ -171,9 +68,9 @@ export function VersionUpgradeModal({
+                         <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('versionUpdate.currentVersion')}</span>
+                         <span className="font-mono text-sm text-gray-900 dark:text-white">{currentVersion}</span>
+                     </div>
+-                    <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-700 dark:bg-blue-900/20">
+-                        <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('versionUpdate.latestVersion')}</span>
+-                        <span className="font-mono text-sm text-blue-900 dark:text-blue-100">{latestVersion}</span>
++                    <div className="flex items-center justify-between rounded-lg border border-primary/40 bg-selected p-3">
++                        <span className="text-sm font-medium text-primary">{t('versionUpdate.latestVersion')}</span>
++                        <span className="font-mono text-sm text-primary">{latestVersion}</span>
+                     </div>
+                 </div>
+ 
+@@ -187,7 +84,7 @@ export function VersionUpgradeModal({
+                                     href={releaseInfo.htmlUrl}
+                                     target="_blank"
+                                     rel="noopener noreferrer"
+-                                    className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
++                                    className="flex items-center gap-1 text-xs text-primary hover:text-primary hover:underline"
+                                 >
+                                     {t('versionUpdate.viewFullRelease')}
+                                     <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+@@ -206,75 +103,22 @@ export function VersionUpgradeModal({
+                     </div>
+                 )}
+ 
+-                {/* Update Output */}
+-                {(updateOutput || updateError) && (
+-                    <div className="space-y-2">
+-                        <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.updateProgress')}</h3>
+-                        <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-4 dark:bg-gray-950">
+-                            <pre className="whitespace-pre-wrap font-mono text-xs text-green-400">{updateOutput}</pre>
+-                        </div>
+-                        {IS_PLATFORM && reloadCountdown !== null && (
+-                            <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-200">
+-                                {reloadCountdown === 0
+-                                    ? t('versionUpdate.refreshNow')
+-                                    : t('versionUpdate.refreshIn', { count: reloadCountdown })}
+-                            </div>
+-                        )}
+-                        {updateError && (
+-                            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-200">
+-                                {updateError}
+-                            </div>
+-                        )}
+-                    </div>
+-                )}
+-
+-                {/* Upgrade Instructions */}
+-                {!isUpdating && !updateOutput && (
+-                    <div className="space-y-3">
+-                        <h3 className="text-sm font-medium text-gray-900 dark:text-white">{t('versionUpdate.manualUpgrade')}</h3>
+-                        <div className="rounded-lg border bg-gray-100 p-3 dark:bg-gray-800">
+-                            <code className="font-mono text-sm text-gray-800 dark:text-gray-200">
+-                                {upgradeCommand}
+-                            </code>
+-                        </div>
+-                        <p className="text-xs text-gray-600 dark:text-gray-400">
+-                            {t('versionUpdate.manualUpgradeHint')}
+-                        </p>
+-                    </div>
+-                )}
+-
+-                {/* Actions */}
+-                <div className="flex gap-2 pt-2">
++                <div className="flex justify-end gap-2 pt-2">
+                     <button
++                        type="button"
+                         onClick={onClose}
+-                        className="flex-1 rounded-md bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
++                        className="rounded-md bg-muted px-4 py-2 text-sm font-medium"
+                     >
+-                        {updateOutput ? t('versionUpdate.buttons.close') : t('versionUpdate.buttons.later')}
++                        {t('versionUpdate.buttons.close')}
+                     </button>
+-                    {!updateOutput && (
+-                        <>
+-                            <button
+-                                onClick={() => copyTextToClipboard(upgradeCommand)}
+-                                className="flex-1 rounded-md bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+-                            >
+-                                {t('versionUpdate.buttons.copyCommand')}
+-                            </button>
+-                            <button
+-                                onClick={handleUpdateNow}
+-                                disabled={isUpdating}
+-                                className="flex flex-1 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-400"
+-                            >
+-                                {isUpdating ? (
+-                                    <>
+-                                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+-                                        {t('versionUpdate.buttons.updating')}
+-                                    </>
+-                                ) : (
+-                                    t('versionUpdate.buttons.updateNow')
+-                                )}
+-                            </button>
+-                        </>
+-                    )}
++                    <a
++                        href={releaseInfo?.htmlUrl || `${DEVNOW_GITHUB_URL}/releases`}
++                        target="_blank"
++                        rel="noopener noreferrer"
++                        className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
++                    >
++                        {t('versionUpdate.viewFullRelease')}
++                    </a>
+                 </div>
+             </div>
+         </div>
+@@ -283,7 +127,7 @@ export function VersionUpgradeModal({
+ 
+ const changelogComponents = {
+     a: ({ href, children }: { href?: string; children?: ReactNode }) => (
+-        <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline dark:text-blue-400">
++        <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+             {children}
+         </a>
+     ),

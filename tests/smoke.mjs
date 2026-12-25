@@ -59,7 +59,7 @@ try {
     await mkdir(cwd);
     await writeFile(path.join(cwd, 'auth.db'), '', { mode: 0o600 });
     if (label === 'patched') {
-      execFileSync(process.execPath, [fileURLToPath(new URL('../install-ponytail.mjs', import.meta.url))], {
+      execFileSync(process.execPath, [fileURLToPath(new URL('../install-plugins.mjs', import.meta.url)), '--ponytail-only'], {
         env: { ...process.env, HOME: cwd },
       });
       const preferences = path.join(cwd, '.config', 'ponytail');

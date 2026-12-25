@@ -1,0 +1,56 @@
+diff --git a/src/modules/browser-use/BrowserUsePanel.tsx b/src/modules/browser-use/BrowserUsePanel.tsx
+index 0ca2d46079d21dd6d2b9674eba4df4a17b2286ce..76523136e198d1fec59f9803c315e2b49eb566d8 100644
+--- a/src/modules/browser-use/BrowserUsePanel.tsx
++++ b/src/modules/browser-use/BrowserUsePanel.tsx
+@@ -348,11 +348,11 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
+             </div>
+             <div className="mt-1 truncate pl-3.5 text-xs text-muted-foreground">{getDomain(session.url, t)}</div>
+           </div>
+-          <Badge variant="outline" className="shrink-0 border-border bg-background text-[10px] text-muted-foreground">
++          <Badge variant="outline" className="shrink-0 border-border bg-background text-xs text-muted-foreground">
+             {getStatusLabel(session.status, t)}
+           </Badge>
+         </div>
+-        <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
++        <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+           <Clock3 className="h-3 w-3" />
+           <span>{formatRelativeTime(session.updatedAt, t)}</span>
+           <span className="truncate">- {formatAction(session.lastAction, t)}</span>
+@@ -502,7 +502,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
+           <div className="flex items-center gap-2">
+             <MonitorPlay className="h-4 w-4 text-primary" />
+             <h3 className="text-sm font-semibold text-foreground">{t('browserUse.title')}</h3>
+-            <Badge variant="outline" className={cn('text-[10px]', getRuntimeTone(status, isInstalling))}>
++            <Badge variant="outline" className={cn('text-xs', getRuntimeTone(status, isInstalling))}>
+               {runtimeLabel}
+             </Badge>
+           </div>
+@@ -585,7 +585,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
+             <div className="min-h-0 flex-1 overflow-auto bg-muted/20 p-4">
+               <div className="mx-auto flex min-h-[500px] max-w-7xl flex-col overflow-hidden rounded-md border border-border bg-background shadow-sm">
+                 <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
+-                  <Badge variant="outline" className={selectedSession ? cn('text-[10px]', getStatusTone(selectedSession.status)) : 'text-[10px]'}>
++                  <Badge variant="outline" className={selectedSession ? cn('text-xs', getStatusTone(selectedSession.status)) : 'text-xs'}>
+                     {getStatusLabel(selectedSession?.status, t)}
+                   </Badge>
+                   <div className="min-w-0 flex-1">
+@@ -623,7 +623,7 @@ export default function BrowserUsePanel({ isVisible, onShowSettings }: BrowserUs
+                 <div className="text-sm font-semibold text-foreground">{t('browserUse.sessions')}</div>
+                 <div className="mt-0.5 text-xs text-muted-foreground">{t('browserUse.totalCount', { n: sessions.length })}</div>
+               </div>
+-              <Badge variant="outline" className="text-[10px]">{t('browserUse.activeCount', { n: activeSessions.length })}</Badge>
++              <Badge variant="outline" className="text-xs">{t('browserUse.activeCount', { n: activeSessions.length })}</Badge>
+             </div>
+           </div>
+ 
+diff --git a/src/modules/browser-use/index.ts b/src/modules/browser-use/index.ts
+index a78f192d3d9d61dc50271603dd63bde946040024..abe31c50a31f26be27dd61dac8e9e21d9154caab 100644
+--- a/src/modules/browser-use/index.ts
++++ b/src/modules/browser-use/index.ts
+@@ -1,2 +1,5 @@
+-export { default as BrowserUsePanel } from '@/modules/browser-use/BrowserUsePanel';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const BrowserUsePanel = lazy(() => import('@/modules/browser-use/BrowserUsePanel'));
+ export { useBrowserUseEnabled } from '@/modules/browser-use/hooks/useBrowserUseEnabled';

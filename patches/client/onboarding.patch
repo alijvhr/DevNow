@@ -1,0 +1,39 @@
+diff --git a/src/modules/onboarding/AgentConnectionsStep.tsx b/src/modules/onboarding/AgentConnectionsStep.tsx
+index 2871dcb5b824f5a006eb0a8af118c74c9464f651..788196e48a08852b4bd1d41c91268afc96e2eed8 100644
+--- a/src/modules/onboarding/AgentConnectionsStep.tsx
++++ b/src/modules/onboarding/AgentConnectionsStep.tsx
+@@ -12,9 +12,9 @@ const providerCards = [
+   {
+     provider: 'claude' as const,
+     title: 'Claude Code',
+-    connectedClassName: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800',
+-    iconContainerClassName: 'bg-blue-100 dark:bg-blue-900/30',
+-    loginButtonClassName: 'bg-blue-600 hover:bg-blue-700',
++    connectedClassName: 'bg-selected border-primary/40',
++    iconContainerClassName: 'bg-selected',
++    loginButtonClassName: 'bg-primary hover:bg-primary/90',
+   },
+   {
+     provider: 'cursor' as const,
+@@ -48,7 +48,7 @@ export default function AgentConnectionsStep({
+   return (
+     <div className="space-y-4">
+       <div className="text-center">
+-        <h2 className="font-serif text-xl font-bold tracking-tight text-foreground">{t('onboarding.agentsStepTitle')}</h2>
++        <h2 className="text-xl font-bold tracking-tight text-foreground">{t('onboarding.agentsStepTitle')}</h2>
+         <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-muted-foreground">
+           {t('onboarding.agentsStepDescription')}
+         </p>
+diff --git a/src/modules/onboarding/GitConfigurationStep.tsx b/src/modules/onboarding/GitConfigurationStep.tsx
+index ce8534d38da0162eb6f21d7f422e32d9586309b3..e92d36332ccad66f9d5996c6ce0420ec83a87aca 100644
+--- a/src/modules/onboarding/GitConfigurationStep.tsx
++++ b/src/modules/onboarding/GitConfigurationStep.tsx
+@@ -24,7 +24,7 @@ export default function GitConfigurationStep({
+         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-inset ring-primary/20">
+           <GitBranch className="h-7 w-7 text-primary" />
+         </div>
+-        <h2 className="font-serif text-xl font-bold tracking-tight text-foreground">{t('onboarding.gitStepTitle')}</h2>
++        <h2 className="text-xl font-bold tracking-tight text-foreground">{t('onboarding.gitStepTitle')}</h2>
+         <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-muted-foreground">
+           {t('onboarding.gitStepDescription')}
+         </p>

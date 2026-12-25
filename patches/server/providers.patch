@@ -1,0 +1,2530 @@
+diff --git a/server/modules/providers/list/claude/claude-models.provider.ts b/server/modules/providers/list/claude/claude-models.provider.ts
+index 09669ee882352da9f2c4089f4a16051ff6dd1de7..73611777b09c57103921d9bf760f9e0af7203f4d 100644
+--- a/server/modules/providers/list/claude/claude-models.provider.ts
++++ b/server/modules/providers/list/claude/claude-models.provider.ts
+@@ -1,4 +1,8 @@
+-import { readFile } from 'node:fs/promises';
++import { mkdtemp, readFile, rm } from 'node:fs/promises';
++import os from 'node:os';
++import path from 'node:path';
++
++import { query, type ModelInfo } from '@anthropic-ai/claude-agent-sdk';
+ 
+ import { sessionsDb } from '@/modules/database/index.js';
+ import type { IProviderModels } from '@/shared/interfaces.js';
+@@ -7,6 +11,7 @@ import type {
+   ProviderModelOption,
+   ProviderModelsDefinition,
+ } from '@/shared/types.js';
++import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
+ import {
+   buildDefaultProviderCurrentActiveModel,
+   isPlaceholderProviderModel,
+@@ -400,20 +405,83 @@ const readClaudeSessionModelFromJsonl = async (
+   return null;
+ };
+ 
++/** Maps the SDK catalog onto picker options; exported for tests. */
++export const buildClaudeModelsDefinition = (models: ModelInfo[]): ProviderModelsDefinition => {
++  const options: ProviderModelOption[] = models.flatMap((model) => {
++    const value = model.value?.trim();
++    if (!value) return [];
++    const levels = model.supportsEffort === false ? [] : model.supportedEffortLevels ?? [];
++    const predefined = findClaudeModelOption(value);
++    const effort = levels.length
++      ? buildPinnedModelEffort(
++        predefined?.effort?.default && (levels as string[]).includes(predefined.effort.default)
++          ? predefined.effort.default
++          : levels.includes('high') ? 'high' : levels[0],
++        levels,
++        // Same rule as the static catalog: xhigh-capable, and not Haiku.
++        { ultracode: levels.includes('xhigh') && !/haiku/i.test(`${value} ${model.resolvedModel ?? ''}`) },
++      )
++      : undefined;
++    return [{ value, label: model.displayName || value, description: model.description, ...(effort ? { effort } : {}) }];
++  });
++  if (!options.length) return CLAUDE_PREDEFINED_MODELS;
++  // Claude Code accepts these aliases but its picker does not list them.
++  const listed = new Set(options.map(({ value }) => value));
++  const aliases = CLAUDE_PREDEFINED_MODELS.OPTIONS.filter(({ value }) => !value.startsWith('claude-') && !listed.has(value));
++  const all = [...options, ...aliases];
++  return { OPTIONS: all, DEFAULT: listed.has('default') ? 'default' : all[0].value };
++};
++
++const CATALOG_TTL_MS = 60_000;
++const CATALOG_TIMEOUT_MS = 20_000;
++
++/** Asks the installed Claude Code for the account's models without recording a session. */
++const discoverClaudeModels = async (): Promise<ProviderModelsDefinition> => {
++  // An empty working directory keeps project settings and the session list out of it.
++  const cwd = await mkdtemp(path.join(os.tmpdir(), 'devnow-claude-models-'));
++  const abortController = new AbortController();
++  const timer = setTimeout(() => abortController.abort(), CATALOG_TIMEOUT_MS);
++  const instance = query({
++    prompt: (async function* idle() { await new Promise<never>(() => {}); })(),
++    options: {
++      cwd,
++      abortController,
++      persistSession: false,
++      settingSources: [],
++      pathToClaudeCodeExecutable: resolveClaudeCodeExecutablePath(process.env.CLAUDE_CLI_PATH),
++    },
++  });
++  try {
++    return buildClaudeModelsDefinition(await instance.supportedModels());
++  } finally {
++    clearTimeout(timer);
++    instance.close();
++    await rm(cwd, { recursive: true, force: true });
++  }
++};
++
+ export class ClaudeProviderModels implements IProviderModels {
++  private cached?: { expiresAt: number; catalog: Promise<ProviderModelsDefinition> };
++  private lastGood?: ProviderModelsDefinition;
++
++  constructor(private readonly discover: () => Promise<ProviderModelsDefinition> = discoverClaudeModels) {}
++
++  /** Serves the last good catalog while a stale one refreshes, so the picker never waits on the CLI twice. */
+   async getSupportedModels(): Promise<ProviderModelsDefinition> {
+-    // claude creates a new jsonl file as a separate session for this request.
+-    // As a result, it lists the workspace where this is invoked when it shouldn't.
+-    //
+-    // Disabled for now:
+-    // const queryInstance = query({
+-    //   prompt: 'Get supported models',
+-    //   options: buildClaudeQueryOptions(),
+-    // });
+-    // const supportedModels = await queryInstance.supportedModels();
+-    // queryInstance.close();
+-    // return buildClaudeModelsDefinition(supportedModels);
+-    return CLAUDE_PREDEFINED_MODELS;
++    if (!this.cached || Date.now() >= this.cached.expiresAt) {
++      const catalog = this.discover().then((definition) => {
++        this.lastGood = definition;
++        return definition;
++      }, (error) => {
++        console.warn('[Claude] Model discovery failed:', error instanceof Error ? error.message : error);
++        // Retry on the next request instead of keeping the fallback for the whole TTL.
++        this.cached = undefined;
++        return this.lastGood ?? CLAUDE_PREDEFINED_MODELS;
++      });
++      this.cached = { expiresAt: Date.now() + CATALOG_TTL_MS, catalog };
++      if (this.lastGood) return this.lastGood;
++    }
++    return this.cached.catalog;
+   }
+ 
+   async getCurrentActiveModel(sessionId?: string): Promise<ProviderCurrentActiveModel> {
+diff --git a/server/modules/providers/list/claude/claude-runtime.provider.ts b/server/modules/providers/list/claude/claude-runtime.provider.ts
+index af0f63f011d56481999c1cf8e77b200859fd5c52..8b9e5a9c1ea0e902f90efa28fb5aa8447492dda3 100644
+--- a/server/modules/providers/list/claude/claude-runtime.provider.ts
++++ b/server/modules/providers/list/claude/claude-runtime.provider.ts
+@@ -36,7 +36,9 @@ import {
+   notifyBackgroundWorkCompleted,
+   notifyRunFailed,
+   notifyRunStopped,
+-  notifyUserIfEnabled
++  notifyUserIfEnabled,
++  addWaiting,
++  removeWaiting,
+ } from '@/modules/notifications/index.js';
+ import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
+ import {
+@@ -70,6 +72,10 @@ type ActiveSession = {
+   status: 'active' | 'aborted';
+   writer: ClaudeRuntimeWriter | null;
+   releaseInput: (() => void) | null;
++  waitingForBackgroundResult: boolean;
++  // Claude is replying to finished background work in a turn the client was
++  // already told is complete; listed as a running, stoppable turn meanwhile.
++  followUpActive?: boolean;
+   // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
+   // ending with no background work left). A native side question writes
+   // into that same stdin, and the SDK drops a write after it has been
+@@ -122,6 +128,93 @@ type TokenBudget = {
+ };
+ 
+ const activeSessions = new Map<string, ActiveSession>();
++
++export type ClaudeContextUsage = {
++  source: 'sdk-summary' | 'sdk-full'; model: string | null; total: number; max: number;
++  categories: { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' }[];
++  memoryFiles: { path: string; type: string; tokens: number }[];
++  skills: { name: string; source: string; plugin: string | null; tokens: number }[];
++  agents: { name: string; source: string; plugin: string | null; tokens: number }[];
++  mcpTools: { name: string; server: string; tokens: number }[];
++  plugins: { name: string; tokens: number }[];
++};
++
++/** Last SDK context reading per provider session id; process memory only, like the reported window. */
++const claudeContextUsage = new Map<string, ClaudeContextUsage>();
++const MAX_CLAUDE_CONTEXT_USAGE = 200;
++
++export function getClaudeContextUsage(providerSessionId: string | null | undefined) {
++  return providerSessionId ? claudeContextUsage.get(providerSessionId) ?? null : null;
++}
++
++/** Reshapes an SDKControlGetContextUsageResponse; plugins sum skills and agents by plugin name. */
++export function normalizeClaudeContextUsage(raw: AnyRecord, source: ClaudeContextUsage['source']): ClaudeContextUsage {
++  const num = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
++  const pluginName = (id: unknown) => (typeof id === 'string' && id ? id.split('@')[0] : null);
++  const skills = (raw.skills?.skillFrontmatter ?? []).map((skill: AnyRecord) => ({
++    name: String(skill.name), source: String(skill.source ?? ''),
++    plugin: pluginName(skill.pluginName ?? skill.pluginId), tokens: num(skill.tokens),
++  }));
++  const agents = (raw.agents ?? []).map((agent: AnyRecord) => ({
++    name: String(agent.agentType), source: String(agent.source ?? ''),
++    plugin: pluginName(agent.pluginId), tokens: num(agent.tokens),
++  }));
++  const byPlugin = new Map<string, number>();
++  for (const { plugin, tokens } of [...skills, ...agents]) {
++    if (plugin) byPlugin.set(plugin, (byPlugin.get(plugin) ?? 0) + tokens);
++  }
++  return {
++    source,
++    model: typeof raw.model === 'string' ? raw.model : null,
++    total: num(raw.totalTokens),
++    max: num(raw.rawMaxTokens),
++    categories: (raw.categories ?? []).map((category: AnyRecord) => ({
++      id: String(category.id ?? category.name), name: String(category.name),
++      tokens: num(category.tokens), kind: category.kind,
++    })),
++    memoryFiles: (raw.memoryFiles ?? []).map((file: AnyRecord) => ({ path: String(file.path), type: String(file.type ?? ''), tokens: num(file.tokens) })),
++    skills,
++    agents,
++    mcpTools: (raw.mcpTools ?? []).map((tool: AnyRecord) => ({ name: String(tool.name), server: String(tool.serverName ?? ''), tokens: num(tool.tokens) })),
++    plugins: [...byPlugin].map(([name, tokens]) => ({ name, tokens })),
++  };
++}
++
++function rememberClaudeContextUsage(providerSessionId: string, usage: ClaudeContextUsage) {
++  claudeContextUsage.delete(providerSessionId);
++  claudeContextUsage.set(providerSessionId, usage);
++  if (claudeContextUsage.size > MAX_CLAUDE_CONTEXT_USAGE) {
++    claudeContextUsage.delete(claudeContextUsage.keys().next().value as string);
++  }
++}
++
++async function readContextUsage(instance: ClaudeQuery, detail: 'summary' | 'full', timeoutMs: number) {
++  let timer: NodeJS.Timeout | undefined;
++  try {
++    return await Promise.race([
++      (instance as AnyRecord).getContextUsage({ detail }) as Promise<AnyRecord>,
++      new Promise<never>((_, reject) => {
++        timer = setTimeout(() => reject(new Error('Context usage timed out.')), timeoutMs);
++      }),
++    ]);
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
++/**
++ * Exact recount through the session's live CLI. Resuming a closed session only to ask appends
++ * cost-state, mode and derived-from rows to its transcript (verified against the SDK), so
++ * that is refused rather than done. The live entry is keyed by app or provider session id.
++ */
++export async function countClaudeContext(providerSessionId: string, appSessionId?: string): Promise<ClaudeContextUsage> {
++  const entry = [providerSessionId, appSessionId]
++    .map((key) => (key ? activeSessions.get(key) : undefined)).find((live) => live?.status === 'active');
++  if (!entry) throw new Error('Exact recount needs a live session');
++  const usage = normalizeClaudeContextUsage(await readContextUsage(entry.instance, 'full', 30_000), 'sdk-full');
++  rememberClaudeContextUsage(providerSessionId, usage);
++  return usage;
++}
+ // Outstanding background tasks per live session, keyed like activeSessions. An
+ // entry lives exactly as long as the map entry it shadows: cleared when the
+ // session is removed, and reset when a newer run takes the key over.
+@@ -136,7 +229,11 @@ const abortedSessionIds = new Set<string>();
+ // entry, the abort flag, and all client-facing events belong to the new run.
+ const supersededInstances = new WeakSet<ClaudeQuery>();
+ 
+-const TOOL_APPROVAL_TIMEOUT_MS = parseInt(process.env.CLAUDE_TOOL_APPROVAL_TIMEOUT_MS ?? '', 10) || 55000;
++const configuredApprovalTimeout = Number(process.env.CLAUDE_TOOL_APPROVAL_TIMEOUT_MS ?? 0);
++const TOOL_APPROVAL_TIMEOUT_MS = Number.isInteger(configuredApprovalTimeout) && configuredApprovalTimeout >= 0
++  && configuredApprovalTimeout <= 2_147_483_647
++  ? configuredApprovalTimeout
++  : 0;
+ 
+ // How long background work is allowed to keep running after a turn ends. This drives
+ // two halves of the same behaviour:
+@@ -277,13 +374,14 @@ function waitForToolApproval(requestId: string, options: ToolApprovalWaitOptions
+ 
+     const cleanup = () => {
+       pendingToolApprovals.delete(requestId);
++      removeWaiting(requestId);
+       if (timeout) clearTimeout(timeout);
+       if (signal && abortHandler) {
+         signal.removeEventListener('abort', abortHandler);
+       }
+     };
+ 
+-    // timeoutMs 0 = wait indefinitely (interactive tools)
++    // Zero keeps the request pending until the user answers or the run is cancelled.
+     if (timeoutMs > 0) {
+       timeout = setTimeout(() => {
+         onCancel?.('timeout');
+@@ -313,6 +411,9 @@ function waitForToolApproval(requestId: string, options: ToolApprovalWaitOptions
+       Object.assign(resolver, metadata);
+     }
+     pendingToolApprovals.set(requestId, resolver);
++    if (metadata?._userId) {
++      addWaiting({ key: requestId, userId: metadata._userId, sessionId: metadata._sessionId, toolName: metadata._toolName, input: metadata._input });
++    }
+   });
+ }
+ 
+@@ -514,6 +615,7 @@ function addSession(
+     startTime: carried?.startTime || Date.now(),
+     status: 'active',
+     writer,
++    waitingForBackgroundResult: carried?.waitingForBackgroundResult ?? false,
+     // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
+     // ending with no background work left). A native side question writes
+     // into that same stdin, and the SDK drops a write after it has been
+@@ -569,6 +671,7 @@ function releaseHeldSession(sessionId: string) {
+   if (!held) {
+     return;
+   }
++  supersededInstances.add(held.instance);
+   for (const task of backgroundWork.outstanding(sessionId)) {
+     // A stop that cannot be delivered changes nothing about what happens
+     // next: the process is on its way out either way. Guard the synchronous
+@@ -824,7 +927,20 @@ function extractCumulativeTokenBudget(rawMessage: unknown, reportedContextWindow
+ // Workflow belongs here rather than in a branch of its own: its input schema has
+ // no foreground option at all, so every call returns a task id immediately and
+ // reports back in a later turn.
+-const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate', 'TaskCreate', 'Workflow']);
++const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate', 'Workflow']);
++
++function backgroundToolUses(sdkMessage: AnyRecord | null | undefined): AnyRecord[] {
++  const content = sdkMessage?.message?.content;
++  if (!Array.isArray(content)) return [];
++
++  return content.filter((block: AnyRecord | null) => {
++    if (block?.type !== 'tool_use') return false;
++    if (block.name === 'Bash') return block.input?.run_in_background === true;
++    if (block.name === 'Agent' || block.name === 'Task') return block.input?.run_in_background !== false;
++    if (block.name === 'ScheduleWakeup' && block.input?.stop === true) return false;
++    return DEFERRED_WORK_TOOLS.has(block.name);
++  });
++}
+ 
+ /**
+  * Detects tool calls that keep working after the turn's `result` arrives.
+@@ -840,29 +956,7 @@ const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate',
+  * @returns {boolean} True when the message launches work that outlives the turn
+  */
+ export function startsBackgroundWork(sdkMessage: AnyRecord | null | undefined) {
+-  const content = sdkMessage?.message?.content;
+-  if (!Array.isArray(content)) {
+-    return false;
+-  }
+-
+-  return content.some((block: AnyRecord | null) => {
+-    if (block?.type !== 'tool_use') {
+-      return false;
+-    }
+-    if (block.name === 'Bash') {
+-      return block.input?.run_in_background === true;
+-    }
+-    // A backgrounded subagent outlives the turn exactly like a backgrounded
+-    // Bash does, so the process has to be held open for it to report back.
+-    // Agents background by default — `run_in_background` is optional and only
+-    // an explicit `false` opts out — hence `!== false` rather than `=== true`.
+-    // A foreground agent must stay out of DEFERRED_WORK_TOOLS: it never pushes
+-    // a follow-up turn, so it would pin the process for the full ceiling.
+-    if (block.name === 'Agent') {
+-      return block.input?.run_in_background !== false;
+-    }
+-    return DEFERRED_WORK_TOOLS.has(block.name);
+-  });
++  return backgroundToolUses(sdkMessage).length > 0;
+ }
+ 
+ // `task_updated` patch statuses after which a task is gone for good. `pending`,
+@@ -1195,21 +1289,18 @@ async function queryClaudeSDK(
+   const pendingSteerIds = new Set<string>();
+   let steerFollowUpTimer: ReturnType<typeof setTimeout> | null = null;
+   let idleReleaseTimer: ReturnType<typeof setTimeout> | null = null;
++  const backgroundAbortController = new AbortController();
++  let backgroundFailureReported = false;
+   // The client is told the turn is over as soon as `result` lands, even though
+   // the process lingers, so the UI never waits out the idle hold.
+   let turnCompleteSent = false;
+-  // Set when a turn starts background work, cleared when the next `result`
+-  // arrives — only turns with work still outstanding hold their process open.
+-  let backgroundWorkPending = false;
+-  // Set when the stream reports a task starting during this turn. Task events
+-  // are the exact word on what is still running, so when the turn produced
+-  // any, the tracker decides the hold; `startsBackgroundWork` is the fallback
+-  // for tools that emit none (Monitor, ScheduleWakeup, CronCreate, TaskCreate)
+-  // and for an SDK that does not report tasks at all.
+-  let sawTaskEventThisTurn = false;
+-  // True while the process is being held open for background work, so a later
+-  // `result` can be recognised as that work reporting back.
+-  let heldForBackgroundWork = false;
++  // Use tool calls as a fallback only when their own task event or a
++  // synchronous tool result has not confirmed what happened to the call.
++  const pendingBackgroundCalls = new Set<string>();
++  const reportedTaskCalls = new Set<string>();
++  // A stopped task does not start a follow-up, but a previous completion can
++  // already have started one by the time the last remaining task is stopped.
++  let backgroundCompletionAwaited = false;
+   // Set once a turn publishes a budget read from an assistant message, so the
+   // turn-ending `result` is only mined for usage when nothing better arrived.
+   let assistantBudgetSent = false;
+@@ -1227,6 +1318,29 @@ async function queryClaudeSDK(
+     releaseHeldSession(sessionKey()!);
+   }
+ 
++  let queryInstance: ClaudeQuery | null = null;
++  const ownSession = () => {
++    const key = sessionKey();
++    const entry = key ? getSession(key) : undefined;
++    return entry?.instance === queryInstance ? entry : undefined;
++  };
++
++  const reportBackgroundFailure = (error: Error) => {
++    if (backgroundFailureReported) return;
++    backgroundFailureReported = true;
++    const key = sessionKey();
++    const sid = capturedSessionId || sessionId || null;
++    const tasks = key ? backgroundWork.outstanding(key) : [];
++    for (const task of tasks) {
++      ws.send(createNormalizedMessage({
++        kind: 'task_status', provider: 'claude', sessionId: sid, event: 'notification',
++        taskId: task.taskId, toolUseId: task.toolUseId, status: 'stopped', summary: error.message,
++      }));
++    }
++    ws.send(createNormalizedMessage({ kind: 'error', provider: 'claude', sessionId: sid, content: error.message }));
++    notifyRunFailed({ userId: ws?.userId || null, provider: 'claude', sessionId: key, sessionName: sessionSummary, error });
++  };
++
+   // Closes the held stdin, going through the activeSessions entry so
+   // `inputReleased` is set accurately for `askSideQuestion`'s own check —
+   // unless a native side question (`askSideQuestion` below) is still
+@@ -1252,8 +1366,7 @@ async function queryClaudeSDK(
+   // question the CLI never answers would otherwise hold the process (and its
+   // MCP servers) forever, so the ceiling forces the release through instead.
+   const maybeReleasePromptStream = (isIdleCeiling = false) => {
+-    const found = sessionKey() ? getSession(sessionKey()!) : undefined;
+-    const entry = found && found.instance === queryInstance ? found : null;
++    const entry = ownSession();
+     if (entry && entry.pendingNativeSideQuestions > 0 && !isIdleCeiling) {
+       entry.releaseDeferred = true;
+       // Re-arm (rather than drop) the same idle ceiling that governs every
+@@ -1262,6 +1375,10 @@ async function queryClaudeSDK(
+       scheduleRelease();
+       return;
+     }
++    if (idleReleaseTimer) {
++      clearTimeout(idleReleaseTimer);
++      idleReleaseTimer = null;
++    }
+     if (entry) {
+       entry.releaseDeferred = false;
+       if (entry.releaseInput) {
+@@ -1282,36 +1399,57 @@ async function queryClaudeSDK(
+     }
+     idleReleaseTimer = setTimeout(() => {
+       idleReleaseTimer = null;
++      const key = sessionKey();
++      if (key && ownSession()?.waitingForBackgroundResult && !abortedSessionIds.has(key) && !supersededInstances.has(queryInstance!)) {
++        reportBackgroundFailure(new Error('Claude Code stopped waiting for background work after 30 minutes without activity.'));
++        maybeReleasePromptStream(true);
++        backgroundAbortController.abort();
++        removeSession(key);
++        return;
++      }
+       maybeReleasePromptStream(true);
+     }, BG_WAIT_CEILING_MS);
+     // Never let the hold keep the server process alive on its own.
+     idleReleaseTimer?.unref?.();
+   };
+ 
+-  // Hoisted above the try so the catch's cleanup can tell whether this run
+-  // still owns the activeSessions entry (or was superseded by a newer run).
+-  let queryInstance: ClaudeQuery | null = null;
+-
+   // Delivers a message into this run while its turn is going. Priority `next`
+   // makes the CLI read it at the next tool-call boundary, without stopping the
+   // turn; a turn that ends before one runs it as a follow-up turn instead.
+   // Refused once the turn has been reported complete: the client then sends
+   // it as an ordinary new turn.
++  // A process held open for background work after its turn ended (agents, a
++  // Monitor, a ScheduleWakeup) is idle, so a message steered into it starts a
++  // turn of its own there and the pending work survives; a new run would
++  // replace the process and stop it.
++  const canSteer = () => !turnCompleteSent || Boolean(ownSession()?.waitingForBackgroundResult);
+   const steerIntoTurn: SteerInput = async ({ command: steerCommand, images, files, messageId }) => {
+-    if (turnCompleteSent) {
++    if (!canSteer()) {
+       return false;
+     }
+     const [steerMessage] = await buildPromptMessages(steerCommand, images, files, options.cwd);
+     // Reading attachments takes a moment; the turn may have ended meanwhile.
+-    if (turnCompleteSent || !steerMessage) {
++    if (!canSteer() || !steerMessage) {
+       return false;
+     }
++    const reopens = turnCompleteSent;
+     pendingSteerIds.add(messageId);
+     steeredMessageIds.add(messageId);
+     const pushed = pushPromptMessage({ ...steerMessage, priority: 'next', uuid: messageId });
+     if (!pushed) {
+       pendingSteerIds.delete(messageId);
+       steeredMessageIds.delete(messageId);
++    } else if (reopens) {
++      // The turn's own `result` settles it again and sends its `complete`;
++      // meanwhile it is listed as an interruptible turn, and the idle ceiling
++      // is re-armed (or the process released) only once it ends.
++      turnCompleteSent = false;
++      const entry = ownSession();
++      if (entry) entry.followUpActive = true;
++      if (idleReleaseTimer) {
++        clearTimeout(idleReleaseTimer);
++        idleReleaseTimer = null;
++      }
+     }
+     return pushed;
+   };
+@@ -1331,6 +1469,7 @@ async function queryClaudeSDK(
+       model: resolvedModel || options.model,
+       effortModels,
+     });
++    sdkOptions.abortController = backgroundAbortController;
+ 
+     const mcpServers = await loadMcpConfig(options.cwd);
+     if (mcpServers) {
+@@ -1352,6 +1491,10 @@ async function queryClaudeSDK(
+       Notification: [{
+         matcher: '',
+         hooks: [async (input: AnyRecord) => {
++          // These are already reported by canUseTool, onElicitation and the turn's end.
++          if (['permission_prompt', 'elicitation_dialog', 'idle_prompt'].includes(input?.notification_type)) {
++            return {};
++          }
+           const message = typeof input?.message === 'string' ? input.message : 'Claude requires your attention.';
+           // Notifications are app-facing, so they carry the app session id.
+           emitNotification(notificationEvent({
+@@ -1401,7 +1544,7 @@ async function queryClaudeSDK(
+           sessionId: sessionId || capturedSessionId || null,
+           kind: 'action_required',
+           code: 'agent.notification',
+-          meta: { message: `${serverLabel} asks: ${request.message}`, sessionName: sessionSummary },
++          meta: { message: `${serverLabel} asks: ${request.message}`, sessionName: sessionSummary, event: 'question' },
+           severity: 'warning',
+           requiresUserAction: true,
+           dedupeKey: `claude:elicitation:${sessionId || capturedSessionId || 'none'}:${requestId}`
+@@ -1413,6 +1556,7 @@ async function queryClaudeSDK(
+           metadata: {
+             _sessionId: sessionId || capturedSessionId || null,
+             _toolName: MCP_ELICITATION_TOOL_NAME,
++            _userId: ws?.userId || null,
+             _input: input,
+             _receivedAt: new Date(),
+           },
+@@ -1478,6 +1622,8 @@ async function queryClaudeSDK(
+           // approvals up directly; provider id only for legacy callers.
+           _sessionId: sessionId || capturedSessionId || null,
+           _toolName: toolName,
++          // An unattended run has nobody to answer, so it never counts as waiting.
++          _userId: options.unattended ? null : ws?.userId || null,
+           _input: input,
+           _receivedAt: new Date(),
+         },
+@@ -1550,9 +1696,20 @@ async function queryClaudeSDK(
+     // Settles a turn whose `result` has arrived: tells the client the turn is
+     // over, then holds the process for background work or lets it go.
+     const settleTurnResult = () => {
++      if (supersededInstances.has(queryInstance!)) return;
+       // The turn is done as far as the client is concerned.
+       const abortPending = sessionKey() ? abortedSessionIds.has(sessionKey()) : false;
+       const stillOutstanding = backgroundWork.hasOutstanding(sessionKey()!);
++      const entry = ownSession();
++      const wasWaiting = entry?.waitingForBackgroundResult ?? false;
++      if (entry) entry.followUpActive = false;
++      // Prefer live task events to the tool names, which can also identify
++      // agents that already settled in the foreground.
++      const holdForTurn = !abortPending && (stillOutstanding || pendingBackgroundCalls.size > 0);
++      if (entry) entry.waitingForBackgroundResult = holdForTurn;
++      pendingBackgroundCalls.clear();
++      reportedTaskCalls.clear();
++      backgroundCompletionAwaited = false;
+       if (!turnCompleteSent && !abortPending) {
+         turnCompleteSent = true;
+         ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
+@@ -1563,7 +1720,7 @@ async function queryClaudeSDK(
+           sessionName: sessionSummary,
+           stopReason: 'completed'
+         });
+-      } else if (heldForBackgroundWork && !abortPending && !stillOutstanding) {
++      } else if (wasWaiting && !abortPending && !holdForTurn) {
+         // A result after the turn already reported complete means the work we
+         // held the process open for has finished and pushed a follow-up turn
+         // — the last of it, when nothing else is still running.
+@@ -1584,24 +1741,13 @@ async function queryClaudeSDK(
+       // follow-up turn the CLI pushes for it, not the settling event
+       // itself: closing stdin at that moment would cut the turn that
+       // relays the task's result.
+-      //
+-      // When the turn reported its tasks, the tracker is the whole truth: an
+-      // Agent call without `run_in_background` is scored as background by
+-      // `startsBackgroundWork`, but the CLI runs it in the foreground and
+-      // it has settled before this `result` — holding for it kept a process
+-      // alive for the full ceiling with nothing outstanding.
+-      const holdForTurn = sawTaskEventThisTurn ? stillOutstanding : backgroundWorkPending || stillOutstanding;
+-      backgroundWorkPending = false;
+-      sawTaskEventThisTurn = false;
+       if (holdForTurn) {
+-        heldForBackgroundWork = true;
+         scheduleRelease();
+       } else {
+         // Either nothing was backgrounded, or the background work just
+         // reported in — let the CLI exit now, as it always has (unless a
+         // native side question is still in flight; see
+         // `maybeReleasePromptStream`).
+-        heldForBackgroundWork = false;
+         maybeReleasePromptStream();
+       }
+     };
+@@ -1627,7 +1773,18 @@ async function queryClaudeSDK(
+     // Process streaming messages
+     console.log('Starting async generator loop for session:', capturedSessionId || 'NEW');
+     for await (const rawMessage of queryInstance) {
++      if (backgroundFailureReported) break;
+       const message = rawMessage as AnyRecord;
++      if (supersededInstances.has(queryInstance)) {
++        // Send late stop receipts to the old writer without applying them to
++        // the replacement process's task tracker.
++        if (message.type === 'system' && message.subtype === 'task_notification' && message.status === 'stopped') {
++          for (const receipt of context.normalizeMessage(transformMessage(message), capturedSessionId || sessionId || null)) {
++            ws.send(receipt);
++          }
++        }
++        continue;
++      }
+       // Capture session ID from first message
+       if (message.session_id && !capturedSessionId) {
+ 
+@@ -1675,6 +1832,14 @@ async function queryClaudeSDK(
+         continue;
+       }
+ 
++      if (message.type === 'result' && (message.is_error === true || (typeof message.subtype === 'string' && message.subtype.startsWith('error_')))) {
++        if (sessionKey() && abortedSessionIds.has(sessionKey()!)) break;
++        const detail = Array.isArray(message.errors)
++          ? message.errors.filter((entry: unknown) => typeof entry === 'string').join('\n')
++          : message.result;
++        throw new Error(detail || 'Claude Code reported that the turn failed.');
++      }
++
+       // Transform and normalize message via adapter
+       const transformedMessage = transformMessage(message);
+       const sid = capturedSessionId || sessionId || null;
+@@ -1735,11 +1900,23 @@ async function queryClaudeSDK(
+         ws.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget: tokenBudgetData, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
+       }
+ 
+-      if (startsBackgroundWork(message)) {
+-        backgroundWorkPending = true;
++      if (message.type === 'assistant' && turnCompleteSent) {
++        const entry = ownSession();
++        if (entry?.waitingForBackgroundResult) entry.followUpActive = true;
+       }
+-      if (message.type === 'system' && message.subtype === 'task_started') {
+-        sawTaskEventThisTurn = true;
++      if (message.type === 'assistant') {
++        for (const { id } of backgroundToolUses(message)) {
++          if (typeof id === 'string' && !reportedTaskCalls.has(id)) pendingBackgroundCalls.add(id);
++        }
++      } else if (message.type === 'system' && message.subtype === 'task_started' && typeof message.tool_use_id === 'string') {
++        reportedTaskCalls.add(message.tool_use_id);
++        pendingBackgroundCalls.delete(message.tool_use_id);
++      } else if (message.type === 'user' && Array.isArray(message.message?.content)) {
++        const results = message.message.content.filter((block: AnyRecord | null) => block?.type === 'tool_result');
++        for (const block of results) {
++          const synchronous = results.length === 1 && message.tool_use_result?.status === 'completed';
++          if (block.is_error === true || synchronous) pendingBackgroundCalls.delete(block.tool_use_id);
++        }
+       }
+       backgroundWork.apply(sessionKey()!, message);
+ 
+@@ -1749,18 +1926,27 @@ async function queryClaudeSDK(
+       // the process would sit until the idle ceiling. Release it here. A
+       // completed task is different: the CLI relays its result in a turn of
+       // its own, which closing stdin now would cut short.
+-      if (
+-        heldForBackgroundWork
+-        && message.type === 'system'
+-        && message.subtype === 'task_notification'
+-        && message.status === 'stopped'
+-        && !backgroundWork.hasOutstanding(sessionKey()!)
+-      ) {
+-        heldForBackgroundWork = false;
+-        maybeReleasePromptStream();
++      const entry = ownSession();
++      if (entry?.waitingForBackgroundResult && message.type === 'system') {
++        const status = message.subtype === 'task_notification' ? message.status
++          : message.subtype === 'task_updated' ? message.patch?.status : undefined;
++        if (status === 'completed' || status === 'failed') {
++          backgroundCompletionAwaited = true;
++        } else if ((status === 'stopped' || status === 'killed') && !backgroundCompletionAwaited && !backgroundWork.hasOutstanding(sessionKey()!)) {
++          entry.waitingForBackgroundResult = false;
++          maybeReleasePromptStream();
++        }
+       }
+ 
+       if (message.type === 'result') {
++        // Not awaited: the turn must not wait on a diagnostic. Asked before the settle
++        // below, which can release the CLI's stdin.
++        const usageId = capturedSessionId || sessionId || null;
++        readContextUsage(queryInstance!, 'summary', 5000).then((raw) => {
++          if (!capturedSessionId) return;
++          rememberClaudeContextUsage(capturedSessionId, normalizeClaudeContextUsage(raw, 'sdk-summary'));
++          ws.send(createNormalizedMessage({ kind: 'status', text: 'context_usage', sessionId: usageId, provider: 'claude' }));
++        }).catch(() => {});
+         const abortPending = sessionKey() ? abortedSessionIds.has(sessionKey()) : false;
+         if (pendingSteerIds.size > 0 && !abortPending) {
+           // The turn ended before Claude reached a tool-call boundary, so the
+@@ -1777,6 +1963,12 @@ async function queryClaudeSDK(
+       }
+     }
+ 
++    const superseded = supersededInstances.has(queryInstance);
++    const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
++    if (!superseded && !wasAborted && ownSession()?.waitingForBackgroundResult) {
++      reportBackgroundFailure(new Error('The Claude Code stream ended before background work reported back.'));
++    }
++
+     // Clean up session on completion — only while this run still owns the map
+     // entry. A superseding run may have replaced it, and deleting here would
+     // strand that run.
+@@ -1784,25 +1976,19 @@ async function queryClaudeSDK(
+       removeSession(sessionKey()!);
+     }
+ 
+-    // A superseded run winds down silently: the map entry, the abort flag,
+-    // and all client-facing events belong to the run that replaced it.
+-    const superseded = supersededInstances.has(queryInstance);
+-
+     // Send the terminal completion event — skipped for aborted runs, whose
+     // terminal `complete` (aborted: true) was already sent by abort-session, and
+     // for runs that already reported completion when their `result` arrived.
+-    const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
+     if (!turnCompleteSent && !superseded) {
+-      turnCompleteSent = true;
+       if (!wasAborted) {
+-        ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
++        throw new Error('The Claude Code stream ended before it confirmed that the turn completed.');
+       }
+       notifyRunStopped({
+         userId: ws?.userId || null,
+         provider: 'claude',
+         sessionId: sessionId || capturedSessionId || null,
+         sessionName: sessionSummary,
+-        stopReason: wasAborted ? 'aborted' : 'completed'
++        stopReason: 'aborted'
+       });
+     }
+     // Complete
+@@ -1810,19 +1996,22 @@ async function queryClaudeSDK(
+   } catch (error) {
+     console.error('SDK query error:', error);
+ 
++    const superseded = queryInstance && supersededInstances.has(queryInstance);
++    const wasAborted = !superseded && sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
++    if (!superseded && !wasAborted && ownSession()?.waitingForBackgroundResult) {
++      reportBackgroundFailure(new Error(`Claude Code stopped while waiting for background work. ${errorMessage(error)}`));
++    }
++
+     // Clean up session on error — only while this run still owns the map entry
+     // (a superseding run may have replaced it).
+     if (sessionKey() && getSession(sessionKey()!)?.instance === queryInstance) {
+       removeSession(sessionKey()!);
+     }
+ 
+-    if (queryInstance && supersededInstances.has(queryInstance)) {
+-      // Interrupted because a newer run took over this session id; that run
+-      // owns the abort flag and all further client-facing events.
++    if (superseded || backgroundFailureReported) {
+       return;
+     }
+ 
+-    const wasAborted = sessionKey() ? abortedSessionIds.delete(sessionKey()!) : false;
+     if (wasAborted) {
+       // The abort already produced the terminal complete; a generator throw
+       // caused by interrupt() is expected noise, not a user-facing error. It
+@@ -1880,6 +2069,8 @@ async function queryClaudeSDK(
+  * @param {string} sessionId - Session identifier
+  * @returns {boolean} True if session was aborted, false if not found
+  */
++const INTERRUPT_GRACE_MS = 5000;
++
+ async function abortClaudeSDKSession(sessionId: string) {
+   const session = getSession(sessionId);
+ 
+@@ -1895,8 +2086,16 @@ async function abortClaudeSDKSession(sessionId: string) {
+     // terminal complete (the abort handler sends the aborted one).
+     abortedSessionIds.add(sessionId);
+ 
+-    // Call interrupt() on the query instance
+-    await session.instance.interrupt();
++    // A wedged CLI never answers interrupt(); after 5s kill the process instead.
++    let timer: NodeJS.Timeout | undefined;
++    const answered = await Promise.race([
++      session.instance.interrupt().then(() => true),
++      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), INTERRUPT_GRACE_MS); }),
++    ]).finally(() => clearTimeout(timer));
++    if (!answered) {
++      console.warn(`Session ${sessionId} did not answer the interrupt; killing its process`);
++      session.instance.close();
++    }
+ 
+     // Release the held stdin stream; without this the CLI stays up for the rest
+     // of the post-turn hold even though the user cancelled.
+@@ -1944,15 +2143,24 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
+ }
+ 
+ /**
+- * Sessions whose background tasks are still outstanding, with the tasks.
++ * Sessions with outstanding tasks or a follow-up still expected from Claude.
+  *
+  * A session stays here after its turn's `result` for as long as the process
+- * is held open for the work — which is exactly the window in which nothing
+- * else (the chat run registry marks the run completed at `result`) knows the
+- * session is still busy.
++ * is held open for the work. The task list is empty once the last task
++ * finishes and Claude is preparing its follow-up.
+  */
+-function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }> {
+-  return backgroundWork.list();
++function listClaudeSDKBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[]; followUp?: true }> {
++  const entries: Array<{ sessionId: string; tasks: BackgroundTaskSummary[]; followUp?: true }> = backgroundWork.list();
++  const tracked = new Set(entries.map(({ sessionId }) => sessionId));
++  for (const [sessionId, session] of activeSessions) {
++    if (session.waitingForBackgroundResult && !tracked.has(sessionId)) {
++      entries.push({ sessionId, tasks: [] });
++    }
++  }
++  for (const entry of entries) {
++    if (activeSessions.get(entry.sessionId)?.followUpActive) entry.followUp = true;
++  }
++  return entries;
+ }
+ 
+ /**
+diff --git a/server/modules/providers/list/codex/codex-app-server.client.ts b/server/modules/providers/list/codex/codex-app-server.client.ts
+index 87a1f1e6b818e7cd3ee478cfed7000a6869c123c..81796a6b220ff2105e783a2355baddaa0c370baa 100644
+--- a/server/modules/providers/list/codex/codex-app-server.client.ts
++++ b/server/modules/providers/list/codex/codex-app-server.client.ts
+@@ -46,7 +46,7 @@ type JsonRpcResponse = {
+ 
+ /** A line from the app-server: a reply to us, a notification, or a server request. */
+ type JsonRpcLine = {
+-  id?: number;
++  id?: number | string;
+   method?: string;
+   params?: unknown;
+   result?: unknown;
+@@ -54,6 +54,7 @@ type JsonRpcLine = {
+ };
+ 
+ /** Handler for a notification the app-server sent us (never a reply). */
++type RequestHandler = (method: string, params: unknown, id: number | string, reply: (result: unknown) => void) => boolean;
+ type NotificationHandler = (method: string, params: unknown) => void;
+ 
+ /**
+@@ -77,10 +78,11 @@ export type CodexThreadFork = {
+  * a crash taking every pending fork with it — for no measurable gain next to
+  * the model turn that follows.
+  */
+-async function withAppServer<T>(
++export async function withAppServer<T>(
+   run: (helpers: {
+     call: (method: string, params: unknown) => Promise<unknown>;
+     /** Registers a handler for every notification (no `id`) the app-server sends. Returns a function that removes it. */
++    onRequest: (handler: RequestHandler) => void;
+     onNotification: (handler: NotificationHandler) => () => void;
+     /**
+      * Registers a handler for the child exiting or erroring. Separate from
+@@ -92,6 +94,7 @@ async function withAppServer<T>(
+     onExit: (handler: (reason: string) => void) => () => void;
+   }) => Promise<T>,
+   signal?: AbortSignal,
++  experimentalApi = false,
+ ): Promise<T> {
+   // Resolved through the exported object, not a module-local function, so
+   // tests can replace `codexAppServer.resolveCommand` with a fake app-server
+@@ -112,6 +115,7 @@ async function withAppServer<T>(
+ 
+   let nextRequestId = 1;
+   const pending = new Map<number, (response: JsonRpcResponse) => void>();
++  let requestHandler: RequestHandler | undefined;
+   const notificationListeners = new Set<NotificationHandler>();
+   let exitReason: string | null = null;
+ 
+@@ -143,7 +147,12 @@ async function withAppServer<T>(
+     // match one of our own pending requests (the app-server reuses our
+     // `turn/start` id when it turns around and asks *us* something).
+     if (typeof message.method === 'string') {
+-      if (typeof message.id === 'number') {
++      if (typeof message.id === 'number' || typeof message.id === 'string') {
++        const id = message.id;
++        const reply = (result: unknown) => {
++          if (!exitReason) child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
++        };
++        if (requestHandler?.(message.method, message.params, id, reply)) return;
+         // A server request (`item/tool/requestUserInput`,
+         // `mcpServer/elicitation/request`, `item/tool/call`, …) that
+         // `approvalPolicy: 'never'` does not suppress. A side question has no
+@@ -152,7 +161,7 @@ async function withAppServer<T>(
+         child.stdin?.write(`${JSON.stringify({
+           jsonrpc: '2.0',
+           id: message.id,
+-          error: { code: -32601, message: 'Side questions do not support interactive requests.' },
++          error: { code: -32601, message: 'This chat does not support this interactive request.' },
+         })}\n`);
+         return;
+       }
+@@ -240,11 +249,11 @@ async function withAppServer<T>(
+     // are gated behind `experimentalApi`, and neither is needed here.
+     await call('initialize', {
+       clientInfo: { name: 'cloudcli', title: 'CloudCLI', version: '1' },
+-      capabilities: {},
++      capabilities: experimentalApi ? { experimentalApi } : {},
+     });
+     child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
+ 
+-    return await run({ call, onNotification, onExit });
++    return await run({ call, onNotification, onExit, onRequest: (handler) => { requestHandler = handler; } });
+   } catch (error) {
+     if (error instanceof AppError && exitReason) {
+       throw new AppError(`${error.message}${stderr ? ` — ${stderr.trim().split('\n').slice(-1)[0]}` : ''}`, {
+diff --git a/server/modules/providers/list/codex/codex-async-questions.ts b/server/modules/providers/list/codex/codex-async-questions.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3d39022fa5ff9a5dee5250a35408d4442875a70
+--- /dev/null
++++ b/server/modules/providers/list/codex/codex-async-questions.ts
+@@ -0,0 +1,43 @@
++import type { AnyRecord } from '@/shared/index.js';
++import type { NormalizedMessage } from '@/shared/types.js';
++
++export function readCodexAsyncQuestions(item: AnyRecord | undefined) {
++  if (item?.delivery !== 'async' || typeof item.id !== 'string' || !Array.isArray(item.questions)) return null;
++  const questions = item.questions.flatMap((question: AnyRecord, index: number) => {
++    if (typeof question?.title !== 'string' || !question.title.trim()) return [];
++    const options = Array.isArray(question.options)
++      ? question.options.filter((option: unknown) => typeof option === 'string').map((label: string) => ({ label, description: '' }))
++      : [];
++    return [{ question: question.title, options, index }];
++  });
++  return questions.length ? { itemId: item.id, questions } : null;
++}
++
++/** Find unanswered questions across the transcript before it is paginated. */
++export function findPendingCodexQuestions(transcript: NormalizedMessage[]) {
++  const answered = new Set<string>();
++  for (const row of transcript) {
++    if (row.kind !== 'text' || row.role !== 'user' || !row.content) continue;
++    for (const [, body] of row.content.matchAll(/<send_user_message_question_reply>\s*(\[[^\n]*\])\s*<\/send_user_message_question_reply>/g)) {
++      try {
++        const replies: unknown = JSON.parse(body);
++        if (!Array.isArray(replies)) continue;
++        for (const reply of replies) {
++          if (typeof reply?.questionItemId === 'string') answered.add(reply.questionItemId);
++        }
++      } catch {
++        continue;
++      }
++    }
++  }
++
++  return transcript.flatMap((row) => {
++    if (row.kind !== 'tool_use' || row.toolName !== 'AskUserQuestion') return [];
++    const input = row.toolInput as ReturnType<typeof readCodexAsyncQuestions>;
++    if (typeof input?.itemId !== 'string' || !Array.isArray(input.questions)) return [];
++    const questions = input.questions.filter(({ index }) => !answered.has(JSON.stringify([
++      'request_user_input_async', input.itemId, index,
++    ])));
++    return questions.length ? [{ ...row, toolInput: { ...input, questions } }] : [];
++  });
++}
+diff --git a/server/modules/providers/list/codex/codex-models.provider.ts b/server/modules/providers/list/codex/codex-models.provider.ts
+index c994fe65585fa8855eb3e157b3ecae10cd8bbc19..fcf94cce0328b33da980d7361388197011a2b060 100644
+--- a/server/modules/providers/list/codex/codex-models.provider.ts
++++ b/server/modules/providers/list/codex/codex-models.provider.ts
+@@ -1,12 +1,15 @@
++import { execFile } from 'node:child_process';
+ import { readFile } from 'node:fs/promises';
+ import os from 'node:os';
+ import path from 'node:path';
++import { promisify } from 'node:util';
+ 
+ import TOML from '@iarna/toml';
+ 
+ import type { IProviderModels } from '@/shared/interfaces.js';
+ import type {
+   ProviderCurrentActiveModel,
++  ProviderModelOption,
+   ProviderModelsDefinition,
+ } from '@/shared/types.js';
+ import {
+@@ -14,15 +17,15 @@ import {
+   readObjectRecord,
+   readOptionalString,
+ } from '@/shared/utils.js';
++import { createCodexProcessEnv, resolveCodexCli } from './codex-cli.js';
+ 
+ /** Curated Codex catalog shipped as immutable CloudCLI defaults. */
+ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
+   // Chats run the bundled `@openai/codex` CLI (or the user's own Codex when it
+   // is newer), which takes model metadata from its own bundled catalog
+   // (`codex debug models --bundled`), from a slug-prefix match against that
+-  // catalog, or (signed in to ChatGPT) from OpenAI's remote catalog; anything
+-  // else runs on fallback metadata. So every entry must be one of the bundled
+-  // catalog's exact slugs, which codex-models.test.ts checks.
++  // catalog, or from OpenAI's refreshed catalog. Keep this last-resort list
++  // limited to exact slugs that have shipped in Codex's bundled catalog.
+   OPTIONS: [
+     {
+       value: 'gpt-6-astra',
+@@ -163,28 +166,87 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
+   DEFAULT: 'gpt-5.6-sol',
+ };
+ 
+-const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
++const execFileAsync = promisify(execFile);
++
++function parseNativeModels(raw: string): ProviderModelOption[] {
++  const catalog = readObjectRecord(JSON.parse(raw));
++  if (!Array.isArray(catalog?.models)) return [];
++
++  return catalog.models.flatMap((entry: unknown) => {
++    const model = readObjectRecord(entry);
++    const value = readOptionalString(model?.slug);
++    if (!model || !value || model.visibility !== 'list') return [];
++    const levels = Array.isArray(model.supported_reasoning_levels) ? model.supported_reasoning_levels : [];
++    const values = levels.flatMap((entry: unknown) => {
++      const level = readObjectRecord(entry);
++      const value = readOptionalString(level?.effort);
++      return value ? [{ value, description: readOptionalString(level?.description) }] : [];
++    });
++    const defaultEffort = readOptionalString(model.default_reasoning_level);
++    return [{
++      value,
++      label: readOptionalString(model.display_name) ?? value,
++      description: readOptionalString(model.description),
++      ...(values.length ? { effort: { default: defaultEffort, values } } : {}),
++    }];
++  });
++}
++
++async function readConfiguredModel(): Promise<string | undefined> {
++  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
++  try {
++    const raw = await readFile(path.join(codexHome, 'config.toml'), 'utf8');
++    return readOptionalString(readObjectRecord(TOML.parse(raw))?.model);
++  } catch {
++    return undefined;
++  }
++}
+ 
+-/** Provider registry model adapter for Codex predefined models and active config. */
+ export class CodexProviderModels implements IProviderModels {
++  private cached?: { expiresAt: number; catalog: Promise<ProviderModelsDefinition> };
++
+   async getSupportedModels(): Promise<ProviderModelsDefinition> {
+-    return CODEX_PREDEFINED_MODELS;
++    if (!this.cached || Date.now() >= this.cached.expiresAt) {
++      this.cached = { expiresAt: Date.now() + 60_000, catalog: this.discoverModels() };
++    }
++    return this.cached.catalog;
+   }
+ 
+-  async getCurrentActiveModel(): Promise<ProviderCurrentActiveModel> {
+-    try {
+-      const raw = await readFile(CODEX_CONFIG_PATH, 'utf8');
+-      const parsed = readObjectRecord(TOML.parse(raw));
+-      const model = readOptionalString(parsed?.model);
+-      if (!model) {
+-        return buildDefaultProviderCurrentActiveModel(await this.getSupportedModels());
+-      }
++  private async discoverModels(): Promise<ProviderModelsDefinition> {
++    const cli = resolveCodexCli();
++    if (!cli) return CODEX_PREDEFINED_MODELS;
++
++    const [options, configuredModel] = await Promise.all([
++      this.readNativeOptions(cli),
++      readConfiguredModel(),
++    ]);
++    if (!options.length) return CODEX_PREDEFINED_MODELS;
++    const defaultModel = options.find(({ value }) => value === configuredModel)
++      ?? options.find(({ value }) => value === CODEX_PREDEFINED_MODELS.DEFAULT)
++      ?? options[0];
++    return { OPTIONS: options, DEFAULT: defaultModel.value };
++  }
+ 
+-      return {
+-        model,
+-      };
+-    } catch {
+-      return buildDefaultProviderCurrentActiveModel(await this.getSupportedModels());
++  private async readNativeOptions(cli: NonNullable<ReturnType<typeof resolveCodexCli>>): Promise<ProviderModelOption[]> {
++    const env = createCodexProcessEnv(cli);
++    for (const catalogArgs of [[], ['--bundled']]) {
++      try {
++        const { stdout } = await execFileAsync(cli.command, [...cli.commandArgs, 'debug', 'models', ...catalogArgs], {
++          env,
++          timeout: 3000,
++          maxBuffer: 8 * 1024 * 1024,
++        });
++        const options = parseNativeModels(stdout);
++        if (options.length) return options;
++      } catch {
++        // An unavailable refresh or an older CLI can still use a local catalog.
++      }
+     }
++    return [];
++  }
++
++  async getCurrentActiveModel(): Promise<ProviderCurrentActiveModel> {
++    const model = await readConfiguredModel();
++    return model ? { model } : buildDefaultProviderCurrentActiveModel(await this.getSupportedModels());
+   }
+ }
+diff --git a/server/modules/providers/list/codex/codex-runtime.provider.ts b/server/modules/providers/list/codex/codex-runtime.provider.ts
+index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..7765bb95c67ac9f6b32f31bf1c89e421bf1b925e 100644
+--- a/server/modules/providers/list/codex/codex-runtime.provider.ts
++++ b/server/modules/providers/list/codex/codex-runtime.provider.ts
+@@ -11,6 +11,8 @@
+  * - codexRuntime.abort(sessionId) - Cancel an active session
+  */
+ 
++import { randomUUID } from 'node:crypto';
++
+ import { Codex } from '@openai/codex-sdk';
+ import type { ModelReasoningEffort, Thread, ThreadOptions } from '@openai/codex-sdk';
+ 
+@@ -21,24 +23,74 @@ import {
+   createCompleteMessage,
+   createNormalizedMessage,
+ } from '@/shared/index.js';
+-import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
++import {
++  addWaiting,
++  createNotificationEvent,
++  notifyRunFailed,
++  notifyRunStopped,
++  notifyUserIfEnabled,
++  removeWaiting,
++} from '@/modules/notifications/index.js';
+ import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/index.js';
+ // Not re-exported through the `@/shared/index.js` barrel yet (same seam the
+ // Claude side-question provider already uses), so imported directly.
+-import type { SideQuestionOutcome, SideQuestionRequest, SideQuestionSink } from '@/shared/types.js';
++import type { ProviderPermissionDecision, SideQuestionOutcome, SideQuestionRequest, SideQuestionSink } from '@/shared/types.js';
+ 
+ import { codexAppServer } from './codex-app-server.client.js';
++import { startSteerableCodexTurn } from './codex-steering.js';
++import { readCodexAsyncQuestions } from './codex-async-questions.js';
+ import { createCodexProcessEnv, resolveCodexCli } from './codex-cli.js';
+ 
+ type ActiveCodexSession = {
+-  thread: Thread;
+-  codex: Codex;
++  steer?: ReturnType<typeof startSteerableCodexTurn>['steer'];
++  workingDirectory: string;
+   status: 'running' | 'aborted' | 'completed';
+   abortController: AbortController;
+   startedAt: string;
+ };
+ 
+ const activeCodexSessions = new Map<string, ActiveCodexSession>();
++const pendingCodexPrompts = new Map<string, {
++  requestId: string;
++  sessionId: string | null;
++  toolName: string;
++  input: AnyRecord;
++  context?: AnyRecord;
++  receivedAt: Date;
++  answer: (decision: ProviderPermissionDecision) => void;
++}>();
++
++function codexPrompt(method: string, params: AnyRecord) {
++  if (method === 'item/tool/requestUserInput') {
++    const questions = Array.isArray(params.questions) ? params.questions : [];
++    return {
++      toolName: 'AskUserQuestion',
++      input: { questions: questions.map(({ question, header, options, isSecret }: AnyRecord) => ({
++        question, header, options: options ?? [], secret: isSecret === true,
++      })) },
++      context: { answerFormat: 'label-lists' },
++      response: ({ allow, updatedInput }: ProviderPermissionDecision) => {
++        const labels = (updatedInput as AnyRecord | undefined)?.answers;
++        const answers = allow && Array.isArray(labels) ? questions.flatMap(({ id }: AnyRecord, index) => {
++          const values = labels[index];
++          return Array.isArray(values) && values.every((value) => typeof value === 'string') && values.length
++            ? [[id, { answers: values }]]
++            : [];
++        }) : [];
++        return { answers: Object.fromEntries(answers) };
++      },
++    };
++  }
++  if (params.mode !== 'form' && params.mode !== 'url') return null;
++  return {
++    toolName: 'McpElicitation',
++    input: params,
++    response: ({ allow, updatedInput }: ProviderPermissionDecision) => allow
++      ? { action: 'accept', content: (updatedInput as AnyRecord | undefined)?.content ?? null }
++      : { action: 'decline' },
++  };
++}
++
+ 
+ // Codex CLI requires non-whitespace stdin even when --image arguments are
+ // present, so attachment-only turns need a small text instruction.
+@@ -62,15 +114,21 @@ function extractCodexTokenBudget(event: AnyRecord) {
+     return null;
+   }
+ 
+-  const inputTokens = readUsageNumber(usage.input_tokens);
++  // Every model call re-reads the cached context and Codex counts it as input again,
++  // so usage leaves cache reads out, as Anthropic's input_tokens does for Claude.
++  const cacheReadTokens = readUsageNumber(usage.cached_input_tokens);
++  const inputTokens = Math.max(0, readUsageNumber(usage.input_tokens) - cacheReadTokens);
+   const outputTokens = readUsageNumber(usage.output_tokens);
+-  const used = readUsageNumber(usage.total_tokens) || inputTokens + outputTokens;
++  // The latest request carried the whole context; the totals above add up every request.
++  const last = info?.last_token_usage || event?.usage?.last_token_usage;
+ 
+   return {
+-    used,
++    used: inputTokens + outputTokens,
++    ...(last ? { context: readUsageNumber(last.input_tokens) + readUsageNumber(last.output_tokens) } : {}),
+     total: readUsageNumber(info?.model_context_window || event?.usage?.model_context_window) || 200000,
+     inputTokens,
+     outputTokens,
++    cacheReadTokens,
+     breakdown: {
+       input: inputTokens,
+       output: outputTokens,
+@@ -295,8 +353,8 @@ async function queryCodex(
+     ? effort as ModelReasoningEffort
+     : undefined;
+ 
+-  let codex: Codex;
+-  let thread: Thread;
++  let thread: Thread | undefined;
++  let nativeTurn: ReturnType<typeof startSteerableCodexTurn> | undefined;
+   // Provider-native thread id (starts as the resume id, or is captured from
+   // the stream for brand-new sessions).
+   let capturedSessionId = providerSessionId;
+@@ -313,6 +371,7 @@ async function queryCodex(
+     });
+   };
+   let terminalFailure: { message: string } | null = null;
++  let turnCompleted = false;
+   // Codex surfaces API failures as streamed error items/turn.failed events, and
+   // then the SDK also throws "Codex Exec exited with code N: <stderr>" once the
+   // process dies. Showing both means the rendered error is followed by a raw
+@@ -323,28 +382,77 @@ async function queryCodex(
+   // Session-map key: the app session id when the caller supplied one, else
+   // the provider-native thread id once captured (legacy/direct API callers).
+   const sessionKey = () => sessionId || capturedSessionId || null;
++  const interactiveRequests = new Map<number | string, (reason?: string) => void>();
++
++  const showCodexPrompt = (event: AnyRecord) => {
++    const { method, params, reply, requestId: rpcId } = event;
++    const prompt = codexPrompt(method, params);
++    if (!prompt) {
++      reply({ action: 'decline' });
++      return;
++    }
++    const requestId = randomUUID();
++    const settle = (reason?: string) => {
++      clearTimeout(timer);
++      interactiveRequests.delete(rpcId);
++      pendingCodexPrompts.delete(requestId);
++      removeWaiting(requestId);
++      sendMessage(ws, createNormalizedMessage({
++        kind: reason ? 'permission_cancelled' : 'permission_resolved',
++        requestId, sessionId: sessionKey(), provider: 'codex', ...(reason ? { reason } : {}),
++      }));
++    };
++    const timer = setTimeout(() => {
++      settle('timeout');
++      reply(prompt.response({ allow: false }));
++    }, 5 * 60_000);
++    timer.unref();
++    interactiveRequests.set(rpcId, settle);
++    const { toolName, input, context } = prompt;
++    pendingCodexPrompts.set(requestId, {
++      requestId, sessionId: sessionKey(), toolName, input, context, receivedAt: new Date(),
++      answer: (decision) => {
++        settle();
++        reply(prompt.response(decision));
++      },
++    });
++    sendMessage(ws, createNormalizedMessage({ kind: 'permission_request', requestId, toolName, input, context, sessionId: sessionKey(), provider: 'codex' }));
++    addWaiting({ key: requestId, userId: ws?.userId, sessionId: sessionKey(), toolName, input });
++    notifyCodexRequest('permission.required', requestId, { toolName });
++  };
+ 
+-  try {
+-    // The SDK finds the bundled CLI by itself; the user's own Codex is handed
+-    // over with the PATH helpers the SDK would otherwise add for the bundle.
+-    const cli = resolveCodexCli();
+-    codex = cli?.source === 'user'
+-      ? new Codex({ codexPathOverride: cli.executablePath, env: createCodexProcessEnv(cli) })
+-      : new Codex();
++  const notifyCodexRequest = (code: string, requestId: string, meta: AnyRecord) => {
++    notifyUserIfEnabled({
++      userId: ws?.userId || null,
++      event: (createNotificationEvent as (event: AnyRecord) => unknown)({
++        provider: 'codex',
++        sessionId: sessionKey(),
++        kind: 'action_required',
++        code,
++        meta: { ...meta, sessionName: sessionSummary },
++        severity: 'warning',
++        requiresUserAction: true,
++        dedupeKey: `codex:${code}:${sessionKey() || 'none'}:${requestId}`,
++      }),
++    });
++  };
++
++  // A new user turn supersedes (or answers) the session's async questions.
++  removeWaiting(`codex-async:${sessionKey()}`);
+ 
++  try {
+     const threadOptions: ThreadOptions = {
+-      workingDirectory,
+-      skipGitRepoCheck: true,
+-      sandboxMode,
+-      approvalPolicy,
+-      model: resolvedModel,
+-      modelReasoningEffort: resolvedEffort,
++      workingDirectory, skipGitRepoCheck: true, sandboxMode, approvalPolicy,
++      model: resolvedModel, modelReasoningEffort: resolvedEffort,
+     };
+-
+-    if (providerSessionId) {
+-      thread = codex.resumeThread(providerSessionId, threadOptions);
+-    } else {
+-      thread = codex.startThread(threadOptions);
++    if (process.env.DEVNOW_CODEX_STEERING === '0') {
++      const cli = resolveCodexCli();
++      const codex = cli?.source === 'user'
++        ? new Codex({ codexPathOverride: cli.executablePath, env: createCodexProcessEnv(cli) })
++        : new Codex();
++      thread = providerSessionId
++        ? codex.resumeThread(providerSessionId, threadOptions)
++        : codex.startThread(threadOptions);
+     }
+ 
+     const registerSession = (id: string | null) => {
+@@ -352,18 +460,14 @@ async function queryCodex(
+         return;
+       }
+       activeCodexSessions.set(id, {
+-        thread,
+-        codex,
++        steer: nativeTurn?.steer,
++        workingDirectory,
+         status: 'running',
+         abortController,
+         startedAt: new Date().toISOString()
+       });
+     };
+ 
+-    if (sessionKey()) {
+-      registerSession(sessionKey());
+-    }
+-
+     // Execute with streaming. Turns with image attachments send structured
+     // input items so Codex reads the images from their local asset paths.
+     const promptWithFiles = appendFilesInputTag(command, files);
+@@ -374,9 +478,9 @@ async function queryCodex(
+     const turnInput = normalizedImages.length > 0
+       ? buildCodexInputItems(promptWithImageFallback, normalizedImages, workingDirectory)
+       : promptWithFiles;
+-    const streamedTurn = await thread.runStreamed(turnInput, {
+-      signal: abortController.signal
+-    });
++    if (!thread) nativeTurn = startSteerableCodexTurn(providerSessionId, threadOptions, turnInput, abortController.signal);
++    registerSession(sessionKey());
++    const streamedTurn = nativeTurn ?? await thread!.runStreamed(turnInput, { signal: abortController.signal });
+ 
+     for await (const event of streamedTurn.events) {
+       // Capture thread/session id lazily from the stream (Codex emits this asynchronously).
+@@ -421,20 +525,45 @@ async function queryCodex(
+         continue;
+       }
+ 
+-      const transformed = transformCodexEvent(event);
+-      if (transformed.type === 'error' || transformed.itemType === 'error') {
+-        errorSurfaced = true;
++      if (event.type === 'interactive.request') {
++        showCodexPrompt(event);
++        continue;
+       }
+-
++      if (event.type === 'interactive.resolved') {
++        interactiveRequests.get(event.requestId)?.('resolved');
++        continue;
++      }
++      if (event.type === 'steer.echo') {
++        sendMessage(ws, createNormalizedMessage({ id: event.id, kind: 'text', role: 'user', content: event.text, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
++        continue;
++      }
++      if (event.type === 'item.completed' && event.item?.type === 'agent_message') {
++        const input = readCodexAsyncQuestions(event.item);
++        if (input) {
++          sendMessage(ws, createNormalizedMessage({
++            id: input.itemId, sessionId: sessionKey(), provider: 'codex', kind: 'tool_use',
++            toolId: input.itemId, toolName: 'AskUserQuestion', toolInput: input, status: 'completed',
++          }));
++          // Outlives the run: cleared by the session's next user turn, which is also how it is answered.
++          addWaiting({ key: `codex-async:${sessionKey()}`, userId: ws?.userId, sessionId: sessionKey(), toolName: 'AskUserQuestion', input });
++          notifyCodexRequest('question.asked', input.itemId, { message: input.questions[0].question });
++          continue;
++        }
++      }
++      const transformed = transformCodexEvent(event);
+       // Normalize the transformed event into NormalizedMessage(s) via adapter
+-      const normalizedMsgs = context.normalizeMessage(transformed, capturedSessionId || sessionId || null);
++      const normalizedMsgs = event.type === 'turn.completed' ? [] : context.normalizeMessage(transformed, capturedSessionId || sessionId || null);
+       for (const msg of normalizedMsgs) {
+         sendMessage(ws, msg);
+       }
++      errorSurfaced ||= normalizedMsgs.some((message) => message.kind === 'error');
+ 
+       if (event.type === 'turn.failed' && !terminalFailure) {
+         terminalFailure = event.error || new Error('Turn failed');
+-        errorSurfaced = true;
++        if (!errorSurfaced) {
++          sendMessage(ws, createNormalizedMessage({ kind: 'error', content: terminalFailure.message, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
++          errorSurfaced = true;
++        }
+         // Notifications are app-facing, so they carry the app session id.
+         notifyRunFailed({
+           userId: ws?.userId || null,
+@@ -447,6 +576,7 @@ async function queryCodex(
+ 
+       // Extract and send token usage if available (normalized to match Claude format)
+       if (event.type === 'turn.completed') {
++        turnCompleted = true;
+         const tokenBudget = extractCodexTokenBudget(event);
+         if (tokenBudget) {
+           sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+@@ -459,10 +589,13 @@ async function queryCodex(
+     const runSession = activeCodexSessions.get(sessionKey() || '');
+     const runAborted = runSession?.status === 'aborted' || abortController.signal.aborted;
+     if (!runAborted) {
++      if (!turnCompleted && !terminalFailure) {
++        throw new Error('The Codex stream ended before it confirmed that the turn completed.');
++      }
+       sendMessage(ws, createCompleteMessage({
+         provider: 'codex',
+         sessionId: capturedSessionId || sessionId || null,
+-        actualSessionId: capturedSessionId || thread.id || sessionId || null,
++        actualSessionId: capturedSessionId || thread?.id || sessionId || null,
+         exitCode: terminalFailure ? 1 : 0,
+       }));
+       if (!terminalFailure) {
+@@ -481,10 +614,7 @@ async function queryCodex(
+   } catch (error) {
+     const session = activeCodexSessions.get(sessionKey() || '');
+     const runError = error instanceof Error ? error : new Error(String(error));
+-    const wasAborted =
+-      session?.status === 'aborted' ||
+-      runError.name === 'AbortError' ||
+-      runError.message.toLowerCase().includes('aborted');
++    const wasAborted = session?.status === 'aborted' || abortController.signal.aborted;
+ 
+     if (!wasAborted) {
+       console.error('[Codex] Error:', error);
+@@ -512,14 +642,12 @@ async function queryCodex(
+           error
+         });
+       }
+-    } else if (!terminalFailure && (session?.status === 'aborted' || abortController.signal.aborted)) {
+-      // The SDK rethrows the spawn AbortError once the CLI is killed. Only a
+-      // real user abort counts; an error that merely mentions "aborted" stays
+-      // silent as before.
++    } else if (!terminalFailure) {
+       notifyCodexRunAborted();
+     }
+ 
+   } finally {
++    for (const settle of interactiveRequests.values()) settle('turn_ended');
+     // Update session status
+     if (sessionKey()) {
+       const session = activeCodexSessions.get(sessionKey() || '');
+@@ -588,10 +716,36 @@ async function askCodexSideQuestion(
+   }
+ }
+ 
++async function steerCodex(sessionId: string, command: string, options: AnyRecord = {}) {
++  const session = activeCodexSessions.get(sessionId);
++  if (!session?.steer || session.status !== 'running' || typeof options.messageId !== 'string') return false;
++  const filesPrompt = appendFilesInputTag(command, options.files);
++  const images = normalizeImageDescriptors(options.images);
++  const input = images.length
++    ? buildCodexInputItems(filesPrompt.trim() ? filesPrompt : CODEX_IMAGE_ONLY_PROMPT, images, session.workingDirectory)
++    : filesPrompt;
++  const steered = await session.steer(input, options.messageId);
++  if (steered) {
++    removeWaiting(`codex-async:${sessionId}`);
++  }
++  return steered;
++}
++
+ /** Used by the providers module's CodexProvider to run and abort SDK turns. */
+ export const codexRuntime = {
+   run: queryCodex,
+   abort: abortCodexSession,
++  steer: steerCodex,
++  permissions: {
++    resolve(requestId: string, decision: ProviderPermissionDecision) {
++      pendingCodexPrompts.get(requestId)?.answer(decision);
++    },
++    listPending(sessionId: string) {
++      return Array.from(pendingCodexPrompts.values())
++        .filter((prompt) => prompt.sessionId === sessionId)
++        .map(({ requestId, toolName, input, context, receivedAt }) => ({ requestId, toolName, input, context, receivedAt }));
++    },
++  },
+   askSideQuestion: askCodexSideQuestion,
+ };
+ 
+diff --git a/server/modules/providers/list/codex/codex-sessions.provider.ts b/server/modules/providers/list/codex/codex-sessions.provider.ts
+index d35941677f06581e0541ab6540ce7aa5bcdf1115..dc057a8f2376c835700d1501fa11649015ab24e9 100644
+--- a/server/modules/providers/list/codex/codex-sessions.provider.ts
++++ b/server/modules/providers/list/codex/codex-sessions.provider.ts
+@@ -4,7 +4,10 @@ import path from 'node:path';
+ import readline from 'node:readline';
+ 
+ import { sessionsDb } from '@/modules/database/index.js';
++import { findPendingCodexQuestions, readCodexAsyncQuestions } from './codex-async-questions.js';
++
+ import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
++import { summarizeCodexTokenUsage } from '@/modules/providers/services/provider-token-usage.service.js';
+ import { parseFilesInputTag, toImageAttachments } from '@/shared/image-attachments.js';
+ import type { IProviderSessions } from '@/shared/interfaces.js';
+ import { prepareTranscriptMessages } from '@/shared/message-unification.js';
+@@ -1357,11 +1360,26 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
+ 
+     // ── event_msg ──────────────────────────────────────────────────────────
+     if (entry.type === 'event_msg') {
++      if (payload.type === 'item_completed' && payload.item?.type === 'AgentMessage') {
++        const input = readCodexAsyncQuestions(payload.item);
++        if (input) {
++          messages.push({
++            uuid: input.itemId,
++            type: 'tool_use',
++            timestamp,
++            toolName: 'AskUserQuestion',
++            toolInput: JSON.stringify(input),
++            toolCallId: input.itemId,
++            status: 'completed',
++          });
++        }
++        continue;
++      }
++
+       if (payload.type === 'token_count' && payload.info) {
+         const info = payload.info as AnyRecord;
+         if (info.total_token_usage) {
+-          const usage = info.total_token_usage as AnyRecord;
+-          tokenUsage = { used: usage.total_tokens || 0, total: info.model_context_window || 200000 };
++          tokenUsage = summarizeCodexTokenUsage(info.total_token_usage, info.model_context_window, info.last_token_usage);
+         }
+         continue;
+       }
+@@ -1594,6 +1612,11 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
+       const name = readNonEmptyString(payload.name) ?? 'tool';
+       const rawInput = payload.type === 'custom_tool_call' ? payload.input : payload.arguments;
+ 
++      if (name === 'request_user_input_async') {
++        ignoredToolCallIds.add(callId);
++        continue;
++      }
++
+       if (name === 'spawn_agent') {
+         let taskName = 'agent';
+         let prompt: string | undefined;
+@@ -2128,6 +2151,7 @@ export class CodexSessionsProvider implements IProviderSessions {
+         toolName: raw.toolName || 'Unknown',
+         toolInput: raw.toolInput,
+         toolId: raw.toolCallId || baseId,
++        status: raw.status,
+         subagentTools: raw.subagentTools,
+         subagent: raw.subagent,
+         memoryCitations: raw.memoryCitations,
+@@ -2419,6 +2443,7 @@ export class CodexSessionsProvider implements IProviderSessions {
+       offset: normalizedOffset,
+       limit: normalizedLimit,
+       tokenUsage: result.tokenUsage,
++      pendingCodexQuestions: findPendingCodexQuestions(transcript),
+     };
+   }
+ }
+diff --git a/server/modules/providers/list/codex/codex-steering.ts b/server/modules/providers/list/codex/codex-steering.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fab2dfa897fd4a2f1423a785ea9ee33fe8a7fd33
+--- /dev/null
++++ b/server/modules/providers/list/codex/codex-steering.ts
+@@ -0,0 +1,121 @@
++import { Readable } from 'node:stream';
++
++import type { AnyRecord } from '@/shared/index.js';
++import { withAppServer } from './codex-app-server.client.js';
++
++function appServerInput(input: string | Array<{ type: string; text?: string; path?: string }>) {
++  const items = typeof input === 'string' ? [{ type: 'text', text: input }] : input;
++  return items.map((item) => item.type === 'local_image'
++    ? { type: 'localImage', path: item.path }
++    : { type: 'text', text: item.text, text_elements: [] });
++}
++
++const sdkItems: Record<string, string> = {
++  agentMessage: 'agent_message', commandExecution: 'command_execution', fileChange: 'file_change',
++  mcpToolCall: 'mcp_tool_call', webSearch: 'web_search', reasoning: 'reasoning',
++};
++
++/** Keeps one app-server connection open from thread start/resume through turn completion. */
++export function startSteerableCodexTurn(threadId: string | null, options: AnyRecord, input: Parameters<typeof appServerInput>[0], signal: AbortSignal) {
++  const events = new Readable({ objectMode: true, read() {} });
++  let steer: ((message: Parameters<typeof appServerInput>[0], messageId: string) => Promise<boolean>) | undefined;
++  const emit = (event: AnyRecord) => { events.push(event); };
++  const result = withAppServer(async ({ call, onNotification, onExit, onRequest }) => {
++    const launched = await call(threadId ? 'thread/resume' : 'thread/start', {
++      ...(threadId ? { threadId, excludeTurns: true } : {}),
++      cwd: options.workingDirectory,
++      model: options.model,
++      sandbox: options.sandboxMode,
++      approvalPolicy: options.approvalPolicy,
++      config: { 'features.default_mode_request_user_input': true },
++    }) as AnyRecord;
++    const id = launched.thread?.id;
++    if (typeof id !== 'string') throw new Error('Codex did not return a thread ID.');
++    emit({ type: 'thread.started', thread_id: id });
++
++    let turnId: string | undefined;
++    let completed = false;
++    let usage: AnyRecord | undefined;
++    const sent = new Set<string>();
++    const commands = new Map<string, AnyRecord>();
++    let complete!: () => void;
++    let fail!: (error: Error) => void;
++    const terminal = new Promise<void>((resolve, reject) => { complete = resolve; fail = reject; });
++    void terminal.catch(() => {});
++    const unsubscribeExit = onExit((reason) => fail(new Error(reason)));
++    onRequest((method, raw, requestId, reply) => {
++      const params = raw as AnyRecord | null;
++      if (params?.threadId !== id || completed) return false;
++      if (method !== 'item/tool/requestUserInput' && method !== 'mcpServer/elicitation/request') return false;
++      emit({ type: 'interactive.request', method, requestId, params, reply });
++      return true;
++    });
++    const unsubscribe = onNotification((method, raw) => {
++      const params = raw as AnyRecord | null;
++      if (!params || params.threadId !== id || completed) return;
++      if (method === 'turn/started') {
++        turnId = params.turn?.id;
++        emit({ type: 'turn.started' });
++      } else if (method === 'turn/completed') {
++        completed = true;
++        const turn = params.turn;
++        emit(turn?.status === 'completed'
++          ? { type: 'turn.completed', usage }
++          : { type: 'turn.failed', error: { message: turn?.error?.message ?? 'Codex ended the turn early.' } });
++        complete();
++      } else if (method === 'serverRequest/resolved') {
++        emit({ type: 'interactive.resolved', requestId: params.requestId });
++      } else if (method === 'thread/tokenUsage/updated' && params.tokenUsage?.total) {
++        const { total, last } = params.tokenUsage;
++        usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens, total_tokens: total.totalTokens, cached_input_tokens: total.cachedInputTokens, model_context_window: params.tokenUsage.modelContextWindow,
++          ...(last ? { last_token_usage: { input_tokens: last.inputTokens, output_tokens: last.outputTokens } } : {}) };
++      } else if (method === 'turn/plan/updated') {
++        emit({ type: 'item.updated', item: { id: `plan-${params.turnId}`, type: 'todo_list', items: params.plan?.map((step: AnyRecord) => ({ text: step.step, completed: step.status === 'completed' })) ?? [] } });
++      } else if (method === 'item/commandExecution/outputDelta') {
++        const item = commands.get(params.itemId);
++        if (item) {
++          item.aggregated_output += params.delta;
++          emit({ type: 'item.updated', item: { ...item } });
++        }
++      } else if (method === 'item/started' || method === 'item/completed') {
++        const item = params.item;
++        if (item?.type === 'userMessage' && method === 'item/completed' && sent.delete(item.clientId)) {
++          emit({ type: 'steer.echo', id: item.clientId, text: item.content.filter((entry: AnyRecord) => entry.type === 'text').map((entry: AnyRecord) => entry.text).join('\n') });
++        }
++        if (!item || !sdkItems[item.type]) return;
++        const normalized = {
++          ...item, type: sdkItems[item.type], aggregated_output: item.aggregatedOutput ?? '',
++          exit_code: item.exitCode, text: item.text ?? item.summary?.join('\n'),
++          status: item.status === 'inProgress' ? 'in_progress' : item.status,
++        };
++        if (item.type === 'commandExecution') {
++          if (method === 'item/started') commands.set(item.id, normalized);
++          else commands.delete(item.id);
++        }
++        emit({ type: method.replace('/', '.'), item: normalized });
++      }
++    });
++    steer = async (message, messageId) => {
++      if (completed || !turnId || signal.aborted) return false;
++      sent.add(messageId);
++      try {
++        await call('turn/steer', { threadId: id, expectedTurnId: turnId, clientUserMessageId: messageId, input: appServerInput(message) });
++        return true;
++      } catch {
++        sent.delete(messageId);
++        return false;
++      }
++    };
++    try {
++      const started = await call('turn/start', { threadId: id, input: appServerInput(input), effort: options.modelReasoningEffort }) as AnyRecord;
++      turnId ??= started.turn?.id;
++      await terminal;
++    } finally {
++      unsubscribeExit();
++      unsubscribe();
++      steer = undefined;
++    }
++  }, signal, true);
++  void result.then(() => events.push(null), (error) => events.destroy(error));
++  return { events, steer: (message: Parameters<typeof appServerInput>[0], messageId: string) => steer?.(message, messageId) ?? Promise.resolve(false) };
++}
+diff --git a/server/modules/providers/list/opencode/opencode-runtime.provider.ts b/server/modules/providers/list/opencode/opencode-runtime.provider.ts
+index 6c723a70011ba11232fb6b24323e8480a3b0e09b..7380640c96eab04855023b5bd0f2a127fc76fbed 100644
+--- a/server/modules/providers/list/opencode/opencode-runtime.provider.ts
++++ b/server/modules/providers/list/opencode/opencode-runtime.provider.ts
+@@ -60,6 +60,8 @@ import {
+   notifyRunFailed,
+   notifyRunStopped,
+   notifyUserIfEnabled,
++  addWaiting,
++  removeWaiting,
+ } from '@/modules/notifications/index.js';
+ import {
+   createCompleteMessage,
+@@ -972,6 +974,7 @@ async function runOpenCodeTurn(
+         }
+         clearTimeout(pending.timer);
+         pendingPrompts.delete(prompt.requestId);
++        removeWaiting(prompt.requestId);
+         turnPromptIds.delete(prompt.requestId);
+         send(createNormalizedMessage({
+           kind: reason ? 'permission_cancelled' : 'permission_resolved',
+@@ -984,6 +987,7 @@ async function runOpenCodeTurn(
+     };
+ 
+     pendingPrompts.set(prompt.requestId, pending);
++    addWaiting({ key: prompt.requestId, userId, sessionId: pending.sessionId, toolName: prompt.toolName, input: prompt.input });
+     turnPromptIds.add(prompt.requestId);
+     if (prompt.timeoutMs > 0) {
+       pending.timer = setTimeout(() => {
+@@ -1078,7 +1082,7 @@ async function runOpenCodeTurn(
+       sessionId: turnSessionId(),
+       kind: 'action_required',
+       code: 'agent.notification',
+-      meta: { message: request.questions[0]?.question || 'OpenCode has a question for you', sessionName: sessionSummary },
++      meta: { message: request.questions[0]?.question || 'OpenCode has a question for you', sessionName: sessionSummary, event: 'question' },
+       severity: 'warning',
+       requiresUserAction: true,
+       dedupeKey: `opencode:question:${turnSessionId()}:${request.id}`,
+diff --git a/server/modules/providers/provider.routes.ts b/server/modules/providers/provider.routes.ts
+index 663ef436f2f6d037cc9a92777ba8c0c88c24b71d..3e27ada38c10e6cf90324e8da507af58cadcfd33 100644
+--- a/server/modules/providers/provider.routes.ts
++++ b/server/modules/providers/provider.routes.ts
+@@ -1,5 +1,6 @@
+ import express, { type Request, type Response } from 'express';
+ 
++import { listWaitingSessions } from '@/modules/notifications/index.js';
+ import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
+ import { claudeSettingsPermissionsService } from '@/modules/providers/services/claude-settings-permissions.service.js';
+ import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
+@@ -974,9 +975,10 @@ router.post(
+ 
+ router.get(
+   '/sessions/running',
+-  asyncHandler(async (_req: Request, res: Response) => {
++  asyncHandler(async (req: Request, res: Response) => {
+     const sessions = await sessionsService.listRunningSessions();
+-    res.json(createApiSuccessResponse({ sessions }));
++    const waiting = listWaitingSessions((req as Request & { user?: { id?: unknown } }).user?.id);
++    res.json(createApiSuccessResponse({ sessions, waiting }));
+   }),
+ );
+ 
+diff --git a/server/modules/providers/services/provider-capabilities.service.ts b/server/modules/providers/services/provider-capabilities.service.ts
+index 1f2d5219f9ee5b64c5aca9b9e36bddfbf12eaed2..af46b0ae74f6fdcf8eca45a735683aee4e526175 100644
+--- a/server/modules/providers/services/provider-capabilities.service.ts
++++ b/server/modules/providers/services/provider-capabilities.service.ts
+@@ -116,7 +116,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
+     supportsImages: true,
+     supportsFiles: true,
+     supportsAbort: true,
+-    supportsPermissionRequests: false,
++    supportsPermissionRequests: process.env.DEVNOW_CODEX_STEERING !== '0',
+     supportsTokenUsage: true,
+     supportsEffort: true,
+     effortLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+@@ -127,7 +127,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
+     supportsMessageEditing: true,
+     supportsSessionForking: true,
+     supportsSideQuestions: true,
+-    supportsSteering: false,
++    supportsSteering: process.env.DEVNOW_CODEX_STEERING !== '0',
+     supportsContextClearing: false,
+   },
+   opencode: {
+diff --git a/server/modules/providers/services/provider-token-usage.service.ts b/server/modules/providers/services/provider-token-usage.service.ts
+index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..15fd8c6250e0fd4b9dd7e2823d956ba44193bc82 100644
+--- a/server/modules/providers/services/provider-token-usage.service.ts
++++ b/server/modules/providers/services/provider-token-usage.service.ts
+@@ -34,6 +34,8 @@ type ProviderTokenUsageServiceDependencies = {
+ 
+ type TokenUsageResult = {
+   used: number;
++  /** Tokens the context holds now, where `used` counts the whole session instead (Codex). */
++  context?: number;
+   total?: number;
+   inputTokens: number;
+   outputTokens: number;
+@@ -184,6 +186,29 @@ async function findCodexSessionFile(
+   return null;
+ }
+ 
++/** Session totals for both the token-usage endpoint and Codex transcript history. */
++export function summarizeCodexTokenUsage(
++  usage: AnyRecord | null | undefined,
++  modelContextWindow: unknown,
++  lastRequest?: AnyRecord | null,
++): TokenUsageResult {
++  // Codex includes cached input in every request's input total.
++  const cacheReadTokens = readUsageNumber(usage?.cached_input_tokens);
++  const inputTokens = Math.max(0, readUsageNumber(usage?.input_tokens) - cacheReadTokens);
++  const outputTokens = readUsageNumber(usage?.output_tokens);
++
++  return {
++    used: inputTokens + outputTokens,
++    // The latest request carried the whole context, cached part included.
++    ...(lastRequest ? { context: readUsageNumber(lastRequest.input_tokens) + readUsageNumber(lastRequest.output_tokens) } : {}),
++    ...(cacheReadTokens ? { cacheReadTokens } : {}),
++    total: readUsageNumber(modelContextWindow) || 200_000,
++    inputTokens,
++    outputTokens,
++    breakdown: { input: inputTokens, output: outputTokens },
++  };
++}
++
+ /** Newest `token_count` snapshot in the given JSONL text, or null when it has none. */
+ function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
+   const lines = fileContent.trim().split('\n');
+@@ -198,22 +223,7 @@ function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
+         continue;
+       }
+ 
+-      let inputTokens = 0;
+-      let outputTokens = 0;
+-      let totalTokens = 0;
+-      if (tokenInfo.total_token_usage) {
+-        inputTokens = readUsageNumber(tokenInfo.total_token_usage.input_tokens);
+-        outputTokens = readUsageNumber(tokenInfo.total_token_usage.output_tokens);
+-        totalTokens = readUsageNumber(tokenInfo.total_token_usage.total_tokens)
+-          || inputTokens + outputTokens;
+-      }
+-      return {
+-        used: totalTokens,
+-        total: readUsageNumber(tokenInfo.model_context_window) || 200_000,
+-        inputTokens,
+-        outputTokens,
+-        breakdown: { input: inputTokens, output: outputTokens },
+-      };
++      return summarizeCodexTokenUsage(tokenInfo.total_token_usage, tokenInfo.model_context_window, tokenInfo.last_token_usage);
+     } catch {
+       // A provider may be writing the last JSONL line while this read happens.
+     }
+diff --git a/server/modules/providers/services/sessions.service.ts b/server/modules/providers/services/sessions.service.ts
+index 37e420efe01bae9a647be64afe97b011852c5532..d6fc03e446ae36a235392fc4bacfa39bbd6c6093 100644
+--- a/server/modules/providers/services/sessions.service.ts
++++ b/server/modules/providers/services/sessions.service.ts
+@@ -40,7 +40,7 @@ type RunningSessionEntry = {
+   startedAt: number;
+   lastSeq: number;
+   background?: true;
+-  canInterrupt?: false;
++  canInterrupt?: boolean;
+   statusText?: string;
+   tasks?: BackgroundTaskSummary[];
+ };
+@@ -303,21 +303,24 @@ export const sessionsService = {
+     const runningById = new Map(entries.map((entry) => [entry.sessionId, entry]));
+ 
+     for (const provider of providerRegistry.listProviders()) {
+-      for (const { sessionId, tasks } of provider.runtime.listBackgroundWork?.() ?? []) {
++      for (const work of provider.runtime.listBackgroundWork?.() ?? []) {
++        const { sessionId, tasks } = work;
++        // Claude is replying to the finished work: a real turn, so it shows as running and can be stopped.
++        const followUp = (work as { followUp?: true }).followUp === true;
+         const running = runningById.get(sessionId);
+         if (running) {
+           running.tasks = tasks;
+           continue;
+         }
++        const run = chatRunRegistry.getRun(sessionId);
+         entries.push({
+           sessionId,
+           provider: provider.id,
+-          startedAt: Math.min(...tasks.map((task) => task.startedAt)),
+-          // The completed run stays in the registry for a while, and a client
+-          // that subscribes with its lastSeq replays the tail it missed.
+-          lastSeq: chatRunRegistry.getRun(sessionId)?.lastSeq ?? 0,
+-          background: true,
+-          canInterrupt: false,
++          startedAt: tasks.length ? Math.min(...tasks.map((task) => task.startedAt)) : run?.startedAt ?? Date.now(),
++          lastSeq: run?.lastSeq ?? 0,
++          ...(followUp
++            ? { canInterrupt: true, statusText: 'Following up on background work' }
++            : { background: true as const, canInterrupt: false }),
+           tasks,
+         });
+       }
+@@ -748,10 +751,12 @@ export const sessionsService = {
+       // provider session, and an explicit null usage says so — leaving it out
+       // would let the client keep showing the cleared context's numbers.
+       let tokenUsage: unknown = null;
++      let pendingCodexQuestions: NormalizedMessage[] | undefined;
+       if (session.provider_session_id) {
+         const current = await readCurrentContextHistory(session, null, 0);
+         messages.push(...current.messages);
+         tokenUsage = current.tokenUsage;
++        pendingCodexQuestions = current.pendingCodexQuestions;
+       }
+ 
+       const { page, hasMore } = sliceTailPage(messages, requestedLimit, Math.max(0, requestedOffset));
+@@ -762,6 +767,7 @@ export const sessionsService = {
+         offset: requestedOffset,
+         limit: requestedLimit,
+         tokenUsage,
++        pendingCodexQuestions,
+       };
+     }
+ 
+diff --git a/server/modules/providers/tests/claude-runtime.test.ts b/server/modules/providers/tests/claude-runtime.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2679f4a408a71eaee91340c77d149800abf66bc5
+--- /dev/null
++++ b/server/modules/providers/tests/claude-runtime.test.ts
+@@ -0,0 +1,234 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++
++import { claudeRuntime } from '@/modules/providers/list/claude/claude-runtime.provider.js';
++import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-sessions.provider.js';
++import type { NormalizedMessage, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/types.js';
++
++for (const [scenario, result, expected] of [
++  ['reports premature stream closure', null, /before it confirmed/],
++  ['reports a failed SDK result', { subtype: 'error_during_execution', errors: ['Provider failed'] }, /Provider failed/],
++  ['reports an API error in a success-shaped SDK result', { subtype: 'success', is_error: true, result: 'Provider unavailable' }, /Provider unavailable/],
++  ['keeps a successful result successful', { subtype: 'success', is_error: false, result: 'Done' }, null],
++] as const) {
++  test(`Claude ${scenario}`, async (t) => {
++    t.mock.method(console, 'error', () => {});
++    const messages: NormalizedMessage[] = [];
++    const writer = { send: (message: NormalizedMessage) => messages.push(message) } as ProviderRuntimeWriter;
++    const context: ProviderRuntimeContext = {
++      resolveProviderSessionId: () => null,
++      resolveResumeModel: async () => undefined,
++      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++      normalizeMessage: () => [],
++      isProviderInstalled: async () => true,
++      createQuery: () => Object.assign((async function* () {
++        yield { type: 'system', subtype: 'init', session_id: 'native-claude-test' };
++        if (result) yield { type: 'result', session_id: 'native-claude-test', ...result };
++      })(), { interrupt: async () => {} }),
++    };
++    await claudeRuntime.run('Hello', { sessionId: 'claude-test', cwd: process.cwd() }, writer, context);
++    const errors = messages.filter(({ kind }) => kind === 'error');
++    if (expected) assert.match(errors[0]?.content ?? '', expected);
++    assert.equal(errors.length, expected ? 1 : 0);
++    assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [expected ? 1 : 0]);
++  });
++}
++
++const appSessionId = 'claude-background-test';
++const nativeSessionId = 'native-claude-background-test';
++const init = { type: 'system', subtype: 'init', session_id: nativeSessionId };
++const result = { type: 'result', subtype: 'success', session_id: nativeSessionId, result: 'Done' };
++
++function backgroundTask(id: string) {
++  const toolUseId = `tool_${id}`;
++  return [
++    {
++      type: 'assistant', session_id: nativeSessionId,
++      message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { run_in_background: true } }] },
++    },
++    { type: 'system', subtype: 'task_started', session_id: nativeSessionId, task_id: id, tool_use_id: toolUseId, task_type: 'local_bash' },
++  ];
++}
++
++function taskNotification(id: string, status: 'completed' | 'stopped') {
++  return { type: 'system', subtype: 'task_notification', session_id: nativeSessionId, task_id: id, tool_use_id: `tool_${id}`, status };
++}
++
++function runScript(script: (signal: AbortSignal) => AsyncGenerator<unknown>) {
++  const messages: NormalizedMessage[] = [];
++  const sessions = new ClaudeSessionsProvider({ getLiveRunStartTime: () => null });
++  const context: ProviderRuntimeContext = {
++    resolveProviderSessionId: () => null,
++    resolveResumeModel: async () => undefined,
++    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++    normalizeMessage: (message, sessionId) => sessions.normalizeMessage(message, sessionId),
++    isProviderInstalled: async () => true,
++    createQuery: ({ options }) => Object.assign(script(options.abortController.signal), { interrupt: async () => {} }),
++  };
++  const writer = { send: (message: NormalizedMessage) => messages.push(message) } as ProviderRuntimeWriter;
++  const done = claudeRuntime.run('Hello', { sessionId: appSessionId, cwd: process.cwd() }, writer, context);
++  return { done, messages };
++}
++
++test('Claude keeps the background hold through the last task notification and follow-up', async () => {
++  const { done, messages } = runScript(async function* () {
++    yield init;
++    yield* backgroundTask('first');
++    yield* backgroundTask('second');
++    yield result;
++    yield taskNotification('first', 'completed');
++    yield taskNotification('second', 'stopped');
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [] }]);
++    yield { type: 'assistant', session_id: nativeSessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'Background output' }] } };
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [], followUp: true }]);
++    yield result;
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++  });
++  await done;
++  assert.equal(messages.find(({ content }) => content === 'Background output')?.kind, 'text');
++  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
++  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
++});
++
++test('Claude stop kills a follow-up turn whose CLI does not answer the interrupt', async (t) => {
++  t.mock.method(console, 'warn', () => {});
++  let closed = false;
++  let unblock: () => void = () => {};
++  const messages: NormalizedMessage[] = [];
++  const context: ProviderRuntimeContext = {
++    resolveProviderSessionId: () => null,
++    resolveResumeModel: async () => undefined,
++    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++    normalizeMessage: () => [],
++    isProviderInstalled: async () => true,
++    createQuery: () => Object.assign((async function* () {
++      yield init;
++      yield* backgroundTask('wedged');
++      yield result;
++      yield taskNotification('wedged', 'completed');
++      yield { type: 'assistant', session_id: nativeSessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'Following up' }] } };
++      await new Promise<void>((resolve) => { unblock = resolve; });
++    })(), {
++      interrupt: () => new Promise(() => {}),
++      close: () => { closed = true; unblock(); },
++    }),
++  };
++  const writer = { send: (message: NormalizedMessage) => messages.push(message) } as ProviderRuntimeWriter;
++  const done = claudeRuntime.run('Hello', { sessionId: appSessionId, cwd: process.cwd() }, writer, context);
++  while (!claudeRuntime.listBackgroundWork().some((work) => (work as { followUp?: true }).followUp)) {
++    await new Promise((resolve) => setTimeout(resolve, 10));
++  }
++  t.mock.timers.enable({ apis: ['setTimeout'] });
++  const stopped = claudeRuntime.abort(appSessionId);
++  await Promise.resolve();
++  t.mock.timers.tick(5000);
++  assert.equal(await stopped, true);
++  assert.equal(closed, true);
++  t.mock.timers.reset();
++  await done;
++  assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++});
++
++for (const throws of [false, true]) {
++  test(`Claude reports background interruption after a ${throws ? 'stream failure' : 'clean EOF'}`, async (t) => {
++    t.mock.method(console, 'error', () => {});
++    const { done, messages } = runScript(async function* () {
++      yield init;
++      yield* backgroundTask('shell');
++      yield result;
++      if (throws) throw new Error('Connection lost');
++    });
++    await done;
++    assert.ok(messages.some(({ kind, taskId, status }) => kind === 'task_status' && taskId === 'shell' && status === 'stopped'));
++    assert.deepEqual(messages.filter(({ kind }) => kind === 'error').map(({ content }) => content), [throws
++      ? 'Claude Code stopped while waiting for background work. Connection lost'
++      : 'The Claude Code stream ended before background work reported back.']);
++    assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++  });
++}
++
++test('Claude reports the background timeout and aborts the held query', async (t) => {
++  t.mock.timers.enable({ apis: ['setTimeout'] });
++  const waiting = Promise.withResolvers<void>();
++  const { done, messages } = runScript(async function* (signal) {
++    yield init;
++    yield* backgroundTask('shell');
++    yield result;
++    waiting.resolve();
++    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
++  });
++  await waiting.promise;
++  t.mock.timers.tick(30 * 60 * 1000);
++  await done;
++  assert.equal(messages.filter(({ kind }) => kind === 'error').length, 1);
++  assert.match(messages.find(({ kind }) => kind === 'error')?.content ?? '', /30 minutes without activity/);
++  assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++});
++
++test('Claude does not wait for background work after creating a checklist task', async () => {
++  const { done, messages } = runScript(async function* () {
++    yield init;
++    yield {
++      type: 'assistant', session_id: nativeSessionId,
++      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'todo', name: 'TaskCreate', input: { subject: 'Check output' } }] },
++    };
++    yield result;
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++  });
++  await done;
++  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
++});
++
++test('Claude does not hold for a foreground Agent confirmed by its tool result', async () => {
++  const { done, messages } = runScript(async function* () {
++    yield init;
++    yield {
++      type: 'assistant', session_id: nativeSessionId,
++      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'agent', name: 'Agent', input: {} }] },
++    };
++    yield {
++      type: 'user', session_id: nativeSessionId, tool_use_result: { status: 'completed' },
++      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'agent', content: 'Done' }] },
++    };
++    yield result;
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++  });
++  await done;
++  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
++});
++
++test('Claude releases the background hold when the last task reports killed', async () => {
++  const { done, messages } = runScript(async function* () {
++    yield init;
++    yield* backgroundTask('shell');
++    yield result;
++    yield { type: 'system', subtype: 'task_updated', session_id: nativeSessionId, task_id: 'shell', patch: { status: 'killed' } };
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++  });
++  await done;
++  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
++});
++
++test('Claude runs a message steered into a held process as a turn on that process', async () => {
++  const { done, messages } = runScript(async function* () {
++    yield init;
++    yield {
++      type: 'assistant', session_id: nativeSessionId,
++      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tool_wakeup', name: 'ScheduleWakeup', input: { delaySeconds: 1500 } }] },
++    };
++    yield result;
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [] }]);
++    assert.equal(await claudeRuntime.steer(appSessionId, 'Next request', { messageId: 'steer-1' }), true);
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), [{ sessionId: appSessionId, tasks: [], followUp: true }]);
++    yield { type: 'user', isReplay: true, uuid: 'steer-1', session_id: nativeSessionId, message: { role: 'user', content: 'Next request' } };
++    yield { type: 'assistant', session_id: nativeSessionId, message: { role: 'assistant', content: [{ type: 'text', text: 'Steered reply' }] } };
++    yield result;
++    assert.deepEqual(claudeRuntime.listBackgroundWork(), []);
++    assert.equal(await claudeRuntime.steer(appSessionId, 'Too late', { messageId: 'steer-2' }), false);
++  });
++  await done;
++  assert.equal(messages.find(({ content }) => content === 'Steered reply')?.kind, 'text');
++  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
++  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0, 0]);
++});
+diff --git a/server/modules/providers/tests/codex-async-waiting.test.ts b/server/modules/providers/tests/codex-async-waiting.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b697488da01885bed2a5233d1afc255225e0afb8
+--- /dev/null
++++ b/server/modules/providers/tests/codex-async-waiting.test.ts
+@@ -0,0 +1,77 @@
++import assert from 'node:assert/strict';
++import { mkdtemp, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
++import test from 'node:test';
++
++import { closeConnection, initializeDatabase, sessionsDb, userDb } from '@/modules/database/index.js';
++import { listWaitingSessions, registerChatSocket, unregisterChatSocket } from '@/modules/notifications/index.js';
++import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
++import { codexRuntime } from '@/modules/providers/list/codex/codex-runtime.provider.js';
++import type { ProviderRuntimeContext } from '@/shared/index.js';
++
++type Frame = Record<string, unknown>;
++
++/** An isolated DB with one user, their session and their chat socket. */
++async function withUser(runTest: (context: { userId: number; frames: Frame[] }) => Promise<void>): Promise<void> {
++  const previousDatabasePath = process.env.DATABASE_PATH;
++  const directory = await mkdtemp(path.join(tmpdir(), 'codex-waiting-'));
++  closeConnection();
++  process.env.DATABASE_PATH = path.join(directory, 'auth.db');
++  await initializeDatabase();
++
++  const frames: Frame[] = [];
++  const socket = { readyState: 1, send: (data: string) => { frames.push(JSON.parse(data)); } };
++  try {
++    const userId = Number(userDb.createUser('waiter', 'x').id);
++    sessionsDb.createAppSession('app-id', 'codex', directory, 'My chat');
++    registerChatSocket(socket, userId);
++    await runTest({ userId, frames });
++  } finally {
++    unregisterChatSocket(socket);
++    closeConnection();
++    if (previousDatabasePath === undefined) delete process.env.DATABASE_PATH;
++    else process.env.DATABASE_PATH = previousDatabasePath;
++    await rm(directory, { recursive: true, force: true });
++  }
++}
++
++test('a Codex async question stays waiting after its run until the next user turn', async (t) => {
++  const fakeServer = `
++    const readline = require('node:readline');
++    const write = (value) => console.log(JSON.stringify(value));
++    const notify = (method, value) => write({ method, params: { threadId: 'thread', ...value } });
++    readline.createInterface({ input: process.stdin }).on('line', (line) => {
++      const { id, method, params } = JSON.parse(line);
++      if (method === 'initialize') write({ id, result: {} });
++      if (method === 'thread/start' || method === 'thread/resume') write({ id, result: { thread: { id: 'thread' } } });
++      if (method === 'turn/start') {
++        write({ id, result: { turn: { id: 'turn' } } });
++        notify('turn/started', { turn: { id: 'turn' } });
++        if (params.input[0].text === 'Start') notify('item/completed', { item: {
++          type: 'agentMessage', id: 'ask', delivery: 'async', text: 'Which region?',
++          questions: [{ title: 'Which region?', options: null }],
++        } });
++        notify('turn/completed', { turn: { id: 'turn', status: 'completed' } });
++      }
++    });`;
++  t.mock.method(codexAppServer, 'resolveCommand', () => ({ command: process.execPath, args: ['-e', fakeServer, '--'], env: process.env }));
++  const context: ProviderRuntimeContext = {
++    resolveProviderSessionId: () => null,
++    resolveResumeModel: async () => 'test-model',
++    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++    normalizeMessage: () => [],
++    isProviderInstalled: async () => true,
++  };
++
++  await withUser(async ({ userId, frames }) => {
++    const writer = { isWebSocketWriter: true, userId, send: () => {} };
++
++    await codexRuntime.run('Start', { sessionId: 'app-id', cwd: process.cwd() }, writer, context);
++    assert.deepEqual(listWaitingSessions(userId).map(({ kind, label }) => [kind, label]), [['question', 'Which region?']]);
++    assert.equal(frames.filter((frame) => frame.event === 'question').length, 1);
++
++    await codexRuntime.run('Europe', { sessionId: 'app-id', cwd: process.cwd() }, writer, context);
++    assert.deepEqual(listWaitingSessions(userId), []);
++  });
++});
+diff --git a/server/modules/providers/tests/codex-runtime.test.ts b/server/modules/providers/tests/codex-runtime.test.ts
+index 8d986f83ba6691824efd73056c144350867bc581..9db82a829692e7b2f3e5233653cbdff61c254c57 100644
+--- a/server/modules/providers/tests/codex-runtime.test.ts
++++ b/server/modules/providers/tests/codex-runtime.test.ts
+@@ -1,4 +1,6 @@
+ import assert from 'node:assert/strict';
++import { mkdtemp, rm, writeFile } from 'node:fs/promises';
++import os from 'node:os';
+ import path from 'node:path';
+ import test from 'node:test';
+ 
+@@ -6,8 +8,14 @@ import { Codex } from '@openai/codex-sdk';
+ import type { Thread, ThreadOptions } from '@openai/codex-sdk';
+ 
+ import { codexRuntime } from '@/modules/providers/list/codex/codex-runtime.provider.js';
++import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
++import { CodexSessionsProvider } from '@/modules/providers/list/codex/codex-sessions.provider.js';
++import { sessionsDb } from '@/modules/database/index.js';
+ import type { ProviderRuntimeContext } from '@/shared/index.js';
+ 
++// Exercise the SDK fallback explicitly; the App Server is the default.
++process.env.DEVNOW_CODEX_STEERING = '0';
++
+ for (const resumed of [false, true]) {
+   for (const permissionMode of [undefined, 'default', 'unknown', 'acceptEdits', 'bypassPermissions']) {
+     test(`Codex ${resumed ? 'resumes' : 'starts'} with supported permissions (${permissionMode ?? 'omitted'})`, async (t) => {
+@@ -20,6 +28,7 @@ for (const resumed of [false, true]) {
+           capturedPrompt = prompt;
+           return { events: (async function* () {
+             yield { type: 'thread.started', thread_id: 'native-thread' };
++            yield { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } };
+           })() };
+         },
+       } as unknown as Thread;
+@@ -68,6 +77,7 @@ for (const command of ['', '  \n\t']) {
+         capturedPrompt = prompt;
+         return { events: (async function* () {
+           yield { type: 'thread.started', thread_id: 'native-thread' };
++        yield { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } };
+         })() };
+       },
+     } as unknown as Thread;
+@@ -92,3 +102,224 @@ for (const command of ['', '  \n\t']) {
+     ]);
+   });
+ }
++
++test('Codex reports an incomplete turn when the SDK stream ends cleanly', async (t) => {
++  t.mock.method(console, 'error', () => {});
++  const thread = {
++    id: 'native-thread',
++    async runStreamed() {
++      return { events: (async function* () {
++        yield { type: 'thread.started', thread_id: 'native-thread' };
++      })() };
++    },
++  } as unknown as Thread;
++  t.mock.method(Codex.prototype, 'startThread', () => thread);
++  const messages: Array<{ kind: string; content?: string; exitCode?: number }> = [];
++  const context: ProviderRuntimeContext = {
++    resolveProviderSessionId: () => null,
++    resolveResumeModel: async () => 'test-model',
++    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++    normalizeMessage: () => [],
++    isProviderInstalled: async () => true,
++  };
++  await codexRuntime.run('Hello', { cwd: process.cwd() }, {
++    isWebSocketWriter: true,
++    send: (message) => messages.push(message as typeof messages[number]),
++  }, context);
++  assert.match(messages.find(({ kind }) => kind === 'error')?.content ?? '', /before it confirmed/);
++  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [1]);
++});
++
++for (const failure of ['transport aborted unexpectedly', 'unexpected status 404 Not Found']) {
++  test(`Codex displays provider failure: ${failure}`, async (t) => {
++    t.mock.method(console, 'error', () => {});
++    const thrown = new Error(failure);
++    thrown.name = 'AbortError';
++    const thread = {
++      id: 'native-thread',
++      async runStreamed() { throw thrown; },
++    } as unknown as Thread;
++    t.mock.method(Codex.prototype, 'startThread', () => thread);
++    const messages: Array<{ kind: string; content?: string; exitCode?: number }> = [];
++    const context: ProviderRuntimeContext = {
++      resolveProviderSessionId: () => null,
++      resolveResumeModel: async () => 'test-model',
++      getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++      normalizeMessage: () => [],
++      isProviderInstalled: async () => true,
++    };
++    await codexRuntime.run('Hello', { cwd: process.cwd() }, {
++      isWebSocketWriter: true,
++      send: (message) => messages.push(message as typeof messages[number]),
++    }, context);
++    assert.equal(messages.find(({ kind }) => kind === 'error')?.content, failure);
++    assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [1]);
++  });
++}
++
++test('Codex history pages exclude cache reads from session token usage', async (t) => {
++  const directory = await mkdtemp(path.join(os.tmpdir(), 'devnow-codex-usage-'));
++  t.after(() => rm(directory, { recursive: true, force: true }));
++  const rollout = path.join(directory, 'rollout.jsonl');
++  await writeFile(rollout, JSON.stringify({
++    type: 'event_msg',
++    payload: {
++      type: 'token_count',
++      info: {
++        total_token_usage: { input_tokens: 899_990, cached_input_tokens: 800_000, output_tokens: 10, total_tokens: 900_000 },
++        model_context_window: 475_000,
++      },
++    },
++  }) + '\n');
++  t.mock.method(sessionsDb, 'getSessionById', () => ({ jsonl_path: rollout }));
++
++  const provider = new CodexSessionsProvider();
++  for (const offset of [0, 1]) {
++    const { tokenUsage } = await provider.fetchHistory('app-id', { limit: 1, offset });
++    assert.deepEqual(tokenUsage, {
++      used: 100_000,
++      total: 475_000,
++      inputTokens: 99_990,
++      outputTokens: 10,
++      cacheReadTokens: 800_000,
++      breakdown: { input: 99_990, output: 10 },
++    });
++  }
++});
++
++test('Codex answers an inline question and steers the existing app-server turn by default', async (t) => {
++  const prior = process.env.DEVNOW_CODEX_STEERING;
++  delete process.env.DEVNOW_CODEX_STEERING;
++  t.after(() => {
++    if (prior === undefined) delete process.env.DEVNOW_CODEX_STEERING;
++    else process.env.DEVNOW_CODEX_STEERING = prior;
++  });
++  const fakeServer = `
++    const assert = require('node:assert/strict');
++    const readline = require('node:readline');
++    const write = (value) => console.log(JSON.stringify(value));
++    const notify = (method, value) => write({ method, params: { threadId: 'thread', ...value } });
++    readline.createInterface({ input: process.stdin }).on('line', (line) => {
++      const { id, method, params, result } = JSON.parse(line);
++      if (method === 'initialize') {
++        assert.equal(params.capabilities.experimentalApi, true);
++        write({ id, result: {} });
++      }
++      if (method === 'thread/start') {
++        assert.equal(params.sandbox, 'workspace-write');
++        assert.equal(params.config['features.default_mode_request_user_input'], true);
++        write({ id, result: { thread: { id: 'thread' } } });
++      }
++      if (method === 'turn/start') {
++        write({ id, result: { turn: { id: 'original' } } });
++        notify('turn/started', { turn: { id: 'original' } });
++        notify('item/completed', { item: {
++          type: 'agentMessage', id: 'async-call', delivery: 'async',
++          text: 'Which region? Europe or Asia?',
++          questions: [{ title: 'Which region?', options: ['Europe', 'Asia'] }],
++        } });
++        write({ id: 'question-1', method: 'item/tool/requestUserInput', params: {
++          threadId: 'thread', turnId: 'original', questions: [
++            { id: 'q-1', question: 'Continue?', header: 'Choice', options: [{ label: 'Yes', description: '' }] },
++            { id: 'q-2', question: 'Continue?', header: 'Text', options: null, isSecret: true },
++          ],
++        } });
++      }
++      if (!method && id === 'question-1') {
++        assert.deepEqual(result, { answers: { 'q-1': { answers: ['Yes'] }, 'q-2': { answers: ['Custom'] } } });
++      }
++      if (method === 'turn/steer') {
++        assert.equal(params.expectedTurnId, 'original');
++        assert.equal(params.clientUserMessageId, 'steer-1');
++        assert.equal(params.input[0].text, 'Keep working');
++        write({ id, result: { turnId: 'original' } });
++        notify('item/completed', { item: { type: 'userMessage', clientId: 'steer-1', content: params.input } });
++        const usage = (totalTokens, cachedInputTokens) => ({ totalTokens, inputTokens: totalTokens - 10, cachedInputTokens, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 });
++        notify('thread/tokenUsage/updated', { tokenUsage: { total: usage(900_000, 800_000), last: usage(120_000, 100_000), modelContextWindow: 475_000 } });
++        notify('turn/completed', { turn: { id: 'original', status: 'completed' } });
++      }
++    });`;
++  t.mock.method(codexAppServer, 'resolveCommand', () => ({ command: process.execPath, args: ['-e', fakeServer, '--'], env: process.env }));
++  const messages: any[] = [];
++  let steer: Promise<boolean> | undefined;
++  let pendingQuestions: unknown[] = [];
++  const context: ProviderRuntimeContext = {
++    resolveProviderSessionId: () => null,
++    resolveResumeModel: async () => 'test-model',
++    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++    normalizeMessage: () => [],
++    isProviderInstalled: async () => true,
++  };
++  await codexRuntime.run('Start', { sessionId: 'app-id', cwd: process.cwd() }, {
++    isWebSocketWriter: true,
++    send: (message: any) => {
++      messages.push(message);
++      if (message.kind !== 'permission_request') return;
++      pendingQuestions = codexRuntime.permissions.listPending('app-id');
++      codexRuntime.permissions.resolve(message.requestId, { allow: true, updatedInput: { answers: [['Yes'], ['Custom']] } });
++      steer = codexRuntime.steer('app-id', 'Keep working', { messageId: 'steer-1' });
++    },
++  }, context);
++  assert.equal(await steer, true);
++  const question = messages.find(({ kind }) => kind === 'permission_request');
++  assert.equal(question?.toolName, 'AskUserQuestion');
++  assert.deepEqual(question?.context, { answerFormat: 'label-lists' });
++  assert.equal(question?.input.questions[1].secret, true);
++  assert.equal(pendingQuestions.length, 1);
++  const asyncQuestion = messages.find(({ id }) => id === 'async-call');
++  assert.equal(asyncQuestion?.toolName, 'AskUserQuestion');
++  assert.deepEqual(asyncQuestion.toolInput, {
++    itemId: 'async-call',
++    questions: [{ question: 'Which region?', options: [
++      { label: 'Europe', description: '' }, { label: 'Asia', description: '' },
++    ], index: 0 }],
++  });
++  assert.ok(messages.some(({ kind }) => kind === 'permission_resolved'));
++  assert.deepEqual(codexRuntime.permissions.listPending('app-id'), []);
++  assert.ok(messages.some(({ id, kind, role, content }) => id === 'steer-1' && kind === 'text' && role === 'user' && content === 'Keep working'));
++  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0]);
++  // Usage leaves out cache reads: 899,990 input - 800,000 cached + 10 output.
++  const budget = messages.find(({ text }) => text === 'token_budget')?.tokenBudget;
++  assert.deepEqual([budget?.used, budget?.inputTokens, budget?.cacheReadTokens], [100_000, 99_990, 800_000]);
++  assert.equal(await codexRuntime.steer('app-id', 'Too late', { messageId: 'steer-2' }), false);
++});
++
++test('Codex history restores unanswered async questions outside the current page', async (t) => {
++  const directory = await mkdtemp(path.join(os.tmpdir(), 'devnow-codex-question-'));
++  t.after(() => rm(directory, { recursive: true }));
++  const rollout = path.join(directory, 'rollout.jsonl');
++  const rows: Array<{ type: string; payload: Record<string, unknown> }> = [
++    { type: 'response_item', payload: { type: 'function_call', name: 'request_user_input_async', call_id: 'question-call' } },
++    { type: 'event_msg', payload: {
++      type: 'item_completed',
++      item: { type: 'AgentMessage', id: 'question-call', delivery: 'async', questions: [{ title: 'Type a reply', options: null }] },
++    } },
++    { type: 'response_item', payload: { type: 'function_call_output', call_id: 'question-call', output: 'accepted' } },
++    { type: 'response_item', payload: {
++      type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Other work after the question' }],
++    } },
++  ];
++  const writeRollout = () => writeFile(rollout, rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
++  await writeRollout();
++  t.mock.method(sessionsDb, 'getSessionById', () => ({ jsonl_path: rollout }));
++  const provider = new CodexSessionsProvider();
++  const { messages, pendingCodexQuestions } = await provider.fetchHistory('app-id', { limit: 1 });
++  assert.equal(messages[0].content, 'Other work after the question');
++  assert.equal(pendingCodexQuestions?.length, 1);
++  assert.equal(pendingCodexQuestions[0].toolId, 'question-call');
++  assert.equal(pendingCodexQuestions[0].toolName, 'AskUserQuestion');
++  assert.deepEqual(pendingCodexQuestions[0].toolInput, {
++    itemId: 'question-call', questions: [{ question: 'Type a reply', options: [], index: 0 }],
++  });
++
++  const answer = JSON.stringify([{
++    questionItemId: JSON.stringify(['request_user_input_async', 'question-call', 0]),
++    question: 'Type a reply',
++    answer: 'Done',
++  }]);
++  rows.push({ type: 'event_msg', payload: {
++    type: 'user_message', message: `<send_user_message_question_reply>\n${answer}\n</send_user_message_question_reply>`,
++  } });
++  await writeRollout();
++  assert.deepEqual((await provider.fetchHistory('app-id')).pendingCodexQuestions, []);
++});
+diff --git a/server/modules/providers/tests/provider-token-usage.service.test.ts b/server/modules/providers/tests/provider-token-usage.service.test.ts
+index d9ce95b7d31cface29a8d33f26530bf248a807c2..309b6b52808e789dbcc71aed29dc359a601c289e 100644
+--- a/server/modules/providers/tests/provider-token-usage.service.test.ts
++++ b/server/modules/providers/tests/provider-token-usage.service.test.ts
+@@ -93,6 +93,7 @@ test('Codex token usage uses the latest token_count snapshot', async () => {
+           type: 'token_count',
+           info: {
+             total_token_usage: { input_tokens: 40, output_tokens: 9, total_tokens: 49 },
++            last_token_usage: { input_tokens: 25, cached_input_tokens: 20, output_tokens: 5 },
+             model_context_window: 250_000,
+           },
+         },
+@@ -108,6 +109,7 @@ test('Codex token usage uses the latest token_count snapshot', async () => {
+ 
+     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
+       used: 49,
++      context: 30,
+       total: 250_000,
+       inputTokens: 40,
+       outputTokens: 9,
