@@ -1096,7 +1096,7 @@ index c994fe65585fa8855eb3e157b3ecae10cd8bbc19..fcf94cce0328b33da980d73613881970
    }
  }
 diff --git a/server/modules/providers/list/codex/codex-runtime.provider.ts b/server/modules/providers/list/codex/codex-runtime.provider.ts
-index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7aecc9b39 100644
+index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..7765bb95c67ac9f6b32f31bf1c89e421bf1b925e 100644
 --- a/server/modules/providers/list/codex/codex-runtime.provider.ts
 +++ b/server/modules/providers/list/codex/codex-runtime.provider.ts
 @@ -11,6 +11,8 @@
@@ -1187,7 +1187,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
  
  // Codex CLI requires non-whitespace stdin even when --image arguments are
  // present, so attachment-only turns need a small text instruction.
-@@ -62,15 +114,18 @@ function extractCodexTokenBudget(event: AnyRecord) {
+@@ -62,15 +114,21 @@ function extractCodexTokenBudget(event: AnyRecord) {
      return null;
    }
  
@@ -1198,10 +1198,13 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
 +  const inputTokens = Math.max(0, readUsageNumber(usage.input_tokens) - cacheReadTokens);
    const outputTokens = readUsageNumber(usage.output_tokens);
 -  const used = readUsageNumber(usage.total_tokens) || inputTokens + outputTokens;
++  // The latest request carried the whole context; the totals above add up every request.
++  const last = info?.last_token_usage || event?.usage?.last_token_usage;
  
    return {
 -    used,
 +    used: inputTokens + outputTokens,
++    ...(last ? { context: readUsageNumber(last.input_tokens) + readUsageNumber(last.output_tokens) } : {}),
      total: readUsageNumber(info?.model_context_window || event?.usage?.model_context_window) || 200000,
      inputTokens,
      outputTokens,
@@ -1209,7 +1212,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
      breakdown: {
        input: inputTokens,
        output: outputTokens,
-@@ -295,8 +350,8 @@ async function queryCodex(
+@@ -295,8 +353,8 @@ async function queryCodex(
      ? effort as ModelReasoningEffort
      : undefined;
  
@@ -1220,7 +1223,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
    // Provider-native thread id (starts as the resume id, or is captured from
    // the stream for brand-new sessions).
    let capturedSessionId = providerSessionId;
-@@ -313,6 +368,7 @@ async function queryCodex(
+@@ -313,6 +371,7 @@ async function queryCodex(
      });
    };
    let terminalFailure: { message: string } | null = null;
@@ -1228,7 +1231,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
    // Codex surfaces API failures as streamed error items/turn.failed events, and
    // then the SDK also throws "Codex Exec exited with code N: <stderr>" once the
    // process dies. Showing both means the rendered error is followed by a raw
-@@ -323,28 +379,77 @@ async function queryCodex(
+@@ -323,28 +382,77 @@ async function queryCodex(
    // Session-map key: the app session id when the caller supplied one, else
    // the provider-native thread id once captured (legacy/direct API callers).
    const sessionKey = () => sessionId || capturedSessionId || null;
@@ -1324,7 +1327,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
      }
  
      const registerSession = (id: string | null) => {
-@@ -352,18 +457,14 @@ async function queryCodex(
+@@ -352,18 +460,14 @@ async function queryCodex(
          return;
        }
        activeCodexSessions.set(id, {
@@ -1345,7 +1348,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
      // Execute with streaming. Turns with image attachments send structured
      // input items so Codex reads the images from their local asset paths.
      const promptWithFiles = appendFilesInputTag(command, files);
-@@ -374,9 +475,9 @@ async function queryCodex(
+@@ -374,9 +478,9 @@ async function queryCodex(
      const turnInput = normalizedImages.length > 0
        ? buildCodexInputItems(promptWithImageFallback, normalizedImages, workingDirectory)
        : promptWithFiles;
@@ -1358,7 +1361,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
  
      for await (const event of streamedTurn.events) {
        // Capture thread/session id lazily from the stream (Codex emits this asynchronously).
-@@ -421,20 +522,45 @@ async function queryCodex(
+@@ -421,20 +525,45 @@ async function queryCodex(
          continue;
        }
  
@@ -1410,7 +1413,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
          // Notifications are app-facing, so they carry the app session id.
          notifyRunFailed({
            userId: ws?.userId || null,
-@@ -447,6 +573,7 @@ async function queryCodex(
+@@ -447,6 +576,7 @@ async function queryCodex(
  
        // Extract and send token usage if available (normalized to match Claude format)
        if (event.type === 'turn.completed') {
@@ -1418,7 +1421,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
          const tokenBudget = extractCodexTokenBudget(event);
          if (tokenBudget) {
            sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
-@@ -459,10 +586,13 @@ async function queryCodex(
+@@ -459,10 +589,13 @@ async function queryCodex(
      const runSession = activeCodexSessions.get(sessionKey() || '');
      const runAborted = runSession?.status === 'aborted' || abortController.signal.aborted;
      if (!runAborted) {
@@ -1433,7 +1436,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
          exitCode: terminalFailure ? 1 : 0,
        }));
        if (!terminalFailure) {
-@@ -481,10 +611,7 @@ async function queryCodex(
+@@ -481,10 +614,7 @@ async function queryCodex(
    } catch (error) {
      const session = activeCodexSessions.get(sessionKey() || '');
      const runError = error instanceof Error ? error : new Error(String(error));
@@ -1445,7 +1448,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
  
      if (!wasAborted) {
        console.error('[Codex] Error:', error);
-@@ -512,14 +639,12 @@ async function queryCodex(
+@@ -512,14 +642,12 @@ async function queryCodex(
            error
          });
        }
@@ -1462,7 +1465,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
      // Update session status
      if (sessionKey()) {
        const session = activeCodexSessions.get(sessionKey() || '');
-@@ -588,10 +713,36 @@ async function askCodexSideQuestion(
+@@ -588,10 +716,36 @@ async function askCodexSideQuestion(
    }
  }
  
@@ -1500,7 +1503,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7
  };
  
 diff --git a/server/modules/providers/list/codex/codex-sessions.provider.ts b/server/modules/providers/list/codex/codex-sessions.provider.ts
-index d35941677f06581e0541ab6540ce7aa5bcdf1115..022cb495e17ab4c187f025495fcdb6f4f8c65dcc 100644
+index d35941677f06581e0541ab6540ce7aa5bcdf1115..dc057a8f2376c835700d1501fa11649015ab24e9 100644
 --- a/server/modules/providers/list/codex/codex-sessions.provider.ts
 +++ b/server/modules/providers/list/codex/codex-sessions.provider.ts
 @@ -4,7 +4,10 @@ import path from 'node:path';
@@ -1539,7 +1542,7 @@ index d35941677f06581e0541ab6540ce7aa5bcdf1115..022cb495e17ab4c187f025495fcdb6f4
          if (info.total_token_usage) {
 -          const usage = info.total_token_usage as AnyRecord;
 -          tokenUsage = { used: usage.total_tokens || 0, total: info.model_context_window || 200000 };
-+          tokenUsage = summarizeCodexTokenUsage(info.total_token_usage, info.model_context_window);
++          tokenUsage = summarizeCodexTokenUsage(info.total_token_usage, info.model_context_window, info.last_token_usage);
          }
          continue;
        }
@@ -1573,10 +1576,10 @@ index d35941677f06581e0541ab6540ce7aa5bcdf1115..022cb495e17ab4c187f025495fcdb6f4
  }
 diff --git a/server/modules/providers/list/codex/codex-steering.ts b/server/modules/providers/list/codex/codex-steering.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f005b3a89812974280c3f24e431b8bc1bd2ef2a
+index 0000000000000000000000000000000000000000..fab2dfa897fd4a2f1423a785ea9ee33fe8a7fd33
 --- /dev/null
 +++ b/server/modules/providers/list/codex/codex-steering.ts
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,121 @@
 +import { Readable } from 'node:stream';
 +
 +import type { AnyRecord } from '@/shared/index.js';
@@ -1645,8 +1648,9 @@ index 0000000000000000000000000000000000000000..3f005b3a89812974280c3f24e431b8bc
 +      } else if (method === 'serverRequest/resolved') {
 +        emit({ type: 'interactive.resolved', requestId: params.requestId });
 +      } else if (method === 'thread/tokenUsage/updated' && params.tokenUsage?.total) {
-+        const total = params.tokenUsage.total;
-+        usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens, total_tokens: total.totalTokens, cached_input_tokens: total.cachedInputTokens, model_context_window: params.tokenUsage.modelContextWindow };
++        const { total, last } = params.tokenUsage;
++        usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens, total_tokens: total.totalTokens, cached_input_tokens: total.cachedInputTokens, model_context_window: params.tokenUsage.modelContextWindow,
++          ...(last ? { last_token_usage: { input_tokens: last.inputTokens, output_tokens: last.outputTokens } } : {}) };
 +      } else if (method === 'turn/plan/updated') {
 +        emit({ type: 'item.updated', item: { id: `plan-${params.turnId}`, type: 'todo_list', items: params.plan?.map((step: AnyRecord) => ({ text: step.step, completed: step.status === 'completed' })) ?? [] } });
 +      } else if (method === 'item/commandExecution/outputDelta') {
@@ -1782,10 +1786,19 @@ index 1f2d5219f9ee5b64c5aca9b9e36bddfbf12eaed2..af46b0ae74f6fdcf8eca45a735683aee
    },
    opencode: {
 diff --git a/server/modules/providers/services/provider-token-usage.service.ts b/server/modules/providers/services/provider-token-usage.service.ts
-index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..c5438f1671e41f7a43f9c02eed80d94f7f01055c 100644
+index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..15fd8c6250e0fd4b9dd7e2823d956ba44193bc82 100644
 --- a/server/modules/providers/services/provider-token-usage.service.ts
 +++ b/server/modules/providers/services/provider-token-usage.service.ts
-@@ -184,6 +184,26 @@ async function findCodexSessionFile(
+@@ -34,6 +34,8 @@ type ProviderTokenUsageServiceDependencies = {
+ 
+ type TokenUsageResult = {
+   used: number;
++  /** Tokens the context holds now, where `used` counts the whole session instead (Codex). */
++  context?: number;
+   total?: number;
+   inputTokens: number;
+   outputTokens: number;
+@@ -184,6 +186,29 @@ async function findCodexSessionFile(
    return null;
  }
  
@@ -1793,6 +1806,7 @@ index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..c5438f1671e41f7a43f9c02eed80d94f
 +export function summarizeCodexTokenUsage(
 +  usage: AnyRecord | null | undefined,
 +  modelContextWindow: unknown,
++  lastRequest?: AnyRecord | null,
 +): TokenUsageResult {
 +  // Codex includes cached input in every request's input total.
 +  const cacheReadTokens = readUsageNumber(usage?.cached_input_tokens);
@@ -1801,6 +1815,8 @@ index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..c5438f1671e41f7a43f9c02eed80d94f
 +
 +  return {
 +    used: inputTokens + outputTokens,
++    // The latest request carried the whole context, cached part included.
++    ...(lastRequest ? { context: readUsageNumber(lastRequest.input_tokens) + readUsageNumber(lastRequest.output_tokens) } : {}),
 +    ...(cacheReadTokens ? { cacheReadTokens } : {}),
 +    total: readUsageNumber(modelContextWindow) || 200_000,
 +    inputTokens,
@@ -1812,7 +1828,7 @@ index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..c5438f1671e41f7a43f9c02eed80d94f
  /** Newest `token_count` snapshot in the given JSONL text, or null when it has none. */
  function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
    const lines = fileContent.trim().split('\n');
-@@ -198,22 +218,7 @@ function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
+@@ -198,22 +223,7 @@ function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
          continue;
        }
  
@@ -1832,7 +1848,7 @@ index 5d7e103513a2ffd7ae8be848577e75d84ecd3540..c5438f1671e41f7a43f9c02eed80d94f
 -        outputTokens,
 -        breakdown: { input: inputTokens, output: outputTokens },
 -      };
-+      return summarizeCodexTokenUsage(tokenInfo.total_token_usage, tokenInfo.model_context_window);
++      return summarizeCodexTokenUsage(tokenInfo.total_token_usage, tokenInfo.model_context_window, tokenInfo.last_token_usage);
      } catch {
        // A provider may be writing the last JSONL line while this read happens.
      }
@@ -2492,3 +2508,23 @@ index 8d986f83ba6691824efd73056c144350867bc581..9db82a829692e7b2f3e5233653cbdff6
 +  await writeRollout();
 +  assert.deepEqual((await provider.fetchHistory('app-id')).pendingCodexQuestions, []);
 +});
+diff --git a/server/modules/providers/tests/provider-token-usage.service.test.ts b/server/modules/providers/tests/provider-token-usage.service.test.ts
+index d9ce95b7d31cface29a8d33f26530bf248a807c2..309b6b52808e789dbcc71aed29dc359a601c289e 100644
+--- a/server/modules/providers/tests/provider-token-usage.service.test.ts
++++ b/server/modules/providers/tests/provider-token-usage.service.test.ts
+@@ -93,6 +93,7 @@ test('Codex token usage uses the latest token_count snapshot', async () => {
+           type: 'token_count',
+           info: {
+             total_token_usage: { input_tokens: 40, output_tokens: 9, total_tokens: 49 },
++            last_token_usage: { input_tokens: 25, cached_input_tokens: 20, output_tokens: 5 },
+             model_context_window: 250_000,
+           },
+         },
+@@ -108,6 +109,7 @@ test('Codex token usage uses the latest token_count snapshot', async () => {
+ 
+     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
+       used: 49,
++      context: 30,
+       total: 250_000,
+       inputTokens: 40,
+       outputTokens: 9,
