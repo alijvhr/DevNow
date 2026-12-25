@@ -692,6 +692,18 @@ index 358046fdef4eccf1c7f2902c5f520707fcd2dde3..cf5d1a45fa1e05bbda827ddfb3c06cbf
 -  assert.equal(getPageTitle(null, null), 'CloudCLI UI');
 +  assert.equal(getPageTitle(null, null), 'DevNow');
  });
+diff --git a/src/shared/tests/uiPreferences.test.ts b/src/shared/tests/uiPreferences.test.ts
+index 855ccbf4eda16ef244d33a79969112f75f7c617b..78993f148b66346fcdfbf06fdbde28bcf55505e5 100644
+--- a/src/shared/tests/uiPreferences.test.ts
++++ b/src/shared/tests/uiPreferences.test.ts
+@@ -37,6 +37,7 @@ test('a fresh install gets the documented defaults', () => {
+     sendByCtrlEnter: false,
+     sidebarVisible: true,
+     keepProjectsExpanded: false,
++    recentChatsCollapsed: false,
+     voiceEnabled: false,
+   });
+ });
 diff --git a/src/shared/tests/waitingSessions.test.tsx b/src/shared/tests/waitingSessions.test.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..bbf6295d17894460f65a5f2e0dd78b6f2151720e
@@ -769,7 +781,7 @@ index 0000000000000000000000000000000000000000..b8dcaf3bb7637a6fd22c3ea45464b0ab
 +  return `#${channel(0)}${channel(8)}${channel(4)}`;
 +}
 diff --git a/src/shared/types.ts b/src/shared/types.ts
-index 91c62485b98b365349055e1091ba649e79174936..2e4d19fb0a17b9f801d79caeada151066a087e3a 100644
+index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40511c5f34 100644
 --- a/src/shared/types.ts
 +++ b/src/shared/types.ts
 @@ -1,5 +1,4 @@
@@ -941,6 +953,15 @@ index 91c62485b98b365349055e1091ba649e79174936..2e4d19fb0a17b9f801d79caeada15106
  };
  
  /** Cursor's persisted permission settings: the allowed and disallowed command patterns and whether permission prompts are skipped; read and written as one unit by the settings controller. */
+@@ -1657,7 +1664,7 @@ export type MobileTerminalSelectionManager = {
+ /** The complete project-list state and callback bundle the sidebar assembles once and threads down through its project list, project rows and session rows. */
+ /**
+  * What a session row needs to draw its state and act on the session, named once
+- * so the two lists that render a row — Projects and Conversations — cannot fall
++ * so the two lists that render a row — Projects and Recent chats — cannot fall
+  * out of step, and so a call site passes one prop instead of nine.
+  *
+  * SidebarProjectListProps composes it rather than restating it; it was already
 @@ -1670,7 +1677,9 @@ export type SessionRowActions = {
    activeSessions: ReadonlySet<string>;
    /** The subset of `activeSessions` that only has background tasks running, which show the purple dot instead of the spinner. */
@@ -985,12 +1006,21 @@ index 91c62485b98b365349055e1091ba649e79174936..2e4d19fb0a17b9f801d79caeada15106
  
 -/** Which list the sidebar is currently showing: projects, conversation search results, running sessions or archived items. */
 -export type SidebarSearchMode = 'projects' | 'conversations' | 'running' | 'archived';
-+/** Which list the sidebar shows: chats grouped by project, all chats by recency, or the archive. */
-+export type SidebarSearchMode = 'projects' | 'conversations' | 'archived';
++/** What the sidebar shows: the recent chats and the projects, or the archive. */
++export type SidebarSearchMode = 'projects' | 'archived';
  
  /** A Project narrowed to the archived state so archived entries can be listed and restored without being mistaken for active projects. */
  export type ArchivedProjectListItem = Project & { isArchived: true };
-@@ -1809,12 +1813,6 @@ export type SidebarSessionSelection = {
+@@ -1782,6 +1786,8 @@ export type PinnedConversationListItem = RecentConversationListItem & Pick<Proje
+  * A session rename carries the project that owns it so SidebarProjectList can
+  * decide in O(1) which project row the draft belongs to. Without it every row
+  * has to be handed the whole value and a keystroke invalidates all of them.
++ * A rename started in Recent chats carries that list's own marker instead, so
++ * the chat's row under its project does not open a second field.
+  */
+ export type ActiveSidebarRename =
+   | { target: 'project'; id: string; draft: string }
+@@ -1809,12 +1815,6 @@ export type SidebarSessionSelection = {
    sessionIds: ReadonlySet<string>;
  };
  
@@ -1003,7 +1033,7 @@ index 91c62485b98b365349055e1091ba649e79174936..2e4d19fb0a17b9f801d79caeada15106
  // Retained as `name` for backwards compatibility with existing settings
  // consumers; the value is populated from `projectId` by normalizeProjectForSettings.
  export type SettingsProject = {
-@@ -1994,8 +1992,6 @@ export type TaskMasterProject = Project & {
+@@ -1994,8 +1994,6 @@ export type TaskMasterProject = Project & {
  };
  
  
@@ -1182,17 +1212,19 @@ index aad7ce692e4de905636073b056ad8505ed939147..00000000000000000000000000000000
 -}
 diff --git a/src/shared/ui/LetterTile.tsx b/src/shared/ui/LetterTile.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..62bf16e3e931500a6e0eb4a7daab8efc3050e2c4
+index 0000000000000000000000000000000000000000..60024b63632babe4993ec9dfdbe27b2fc36b9f2c
 --- /dev/null
 +++ b/src/shared/ui/LetterTile.tsx
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,21 @@
++import type { ReactNode } from 'react';
++
 +import { cn } from '@/shared/utils';
 +
 +/** White text passes 4.5:1 on each of these. */
 +const TILE_COLORS = ['#0f766e', '#a23b72', '#6d4bc3', '#8a5a00', '#35608a', '#9a3412', '#3f6212', '#0e7490'];
 +
 +/** A project's coloured initial, used by the sidebar and the workspace header; the color follows the project id. */
-+export function LetterTile({ id, name, className }: { id: string; name: string; className?: string }) {
++export function LetterTile({ id, name, className, children }: { id: string; name: string; className?: string; children?: ReactNode }) {
 +  let hash = 0;
 +  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
 +  return (
@@ -1201,7 +1233,7 @@ index 0000000000000000000000000000000000000000..62bf16e3e931500a6e0eb4a7daab8efc
 +      style={{ backgroundColor: TILE_COLORS[hash % TILE_COLORS.length] }}
 +      className={cn('flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-sm font-bold text-white md:h-5 md:w-5 md:text-xs', className)}
 +    >
-+      {[...name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '#'}
++      {children ?? ([...name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '#')}
 +    </span>
 +  );
 +}
@@ -1274,6 +1306,26 @@ index 9d1472294fdddb5f81de64e57c6aba7ffa94744c..b1dcffeb24d3e3f08b81d2e9fbf269c5
  export { LLMProviderLogo } from '@/shared/ui/LLMProviderLogo';
  export { PillBar, Pill } from '@/shared/ui/PillBar';
  export { ScrollArea } from '@/shared/ui/ScrollArea';
+diff --git a/src/shared/uiPreferences.ts b/src/shared/uiPreferences.ts
+index 4191da3beb9aecdc71ba89a27b4ad3a7fcdc84f0..fc5f483c4990060774565e27dda301bcf3dc3277 100644
+--- a/src/shared/uiPreferences.ts
++++ b/src/shared/uiPreferences.ts
+@@ -15,6 +15,7 @@ export type UiPreferences = {
+   sendByCtrlEnter: boolean;
+   sidebarVisible: boolean;
+   keepProjectsExpanded: boolean;
++  recentChatsCollapsed: boolean;
+   voiceEnabled: boolean;
+ };
+ 
+@@ -30,6 +31,7 @@ const DEFAULTS: UiPreferences = {
+   sendByCtrlEnter: false,
+   sidebarVisible: true,
+   keepProjectsExpanded: false,
++  recentChatsCollapsed: false,
+   voiceEnabled: false,
+ };
+ 
 diff --git a/src/shared/userSettings.ts b/src/shared/userSettings.ts
 index cb8b9dadcbbc2452377fc6acbda60b5bdc981d86..7acf8ccc93111bde350df1d963ee887d738762ce 100644
 --- a/src/shared/userSettings.ts

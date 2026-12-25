@@ -1292,10 +1292,10 @@ index 4323c227dd59b8b1810a69ee83d03ff848d08087..52de7b52d1bbf8f719f9cdfe024a5dd7
      },
      "sessionManagerPlugin": {
 diff --git a/src/modules/i18n/locales/en/sidebar.json b/src/modules/i18n/locales/en/sidebar.json
-index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293e31d3754 100644
+index cc8c88091b833f3f020b7d79585152748997b72e..1b95a3e1d1a13451ae7857309c975c4111df5170 100644
 --- a/src/modules/i18n/locales/en/sidebar.json
 +++ b/src/modules/i18n/locales/en/sidebar.json
-@@ -1,9 +1,10 @@
+@@ -1,9 +1,11 @@
  {
    "pinned": {
 -    "title": "Pinned sessions",
@@ -1305,12 +1305,13 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
 +    "title": "Pinned",
 +    "pin": "Pin",
 +    "unpin": "Unpin",
++    "pinProject": "Pin {{project}}",
 +    "error": "Could not load or save pinned chats. Please try again.",
 +    "isPinned": "Pinned"
    },
    "projects": {
      "title": "Projects",
-@@ -16,64 +17,65 @@
+@@ -16,64 +18,65 @@
      "projectNamePlaceholder": "Project name",
      "starred": "Starred",
      "all": "All",
@@ -1401,7 +1402,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
    },
    "actions": {
      "refresh": "Refresh",
-@@ -85,7 +87,7 @@
+@@ -85,7 +88,7 @@
      "delete": "Delete",
      "rename": "Rename",
      "joinCommunity": "Join Community",
@@ -1410,7 +1411,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
      "starOnGithub": "Star on GitHub"
    },
    "branding": {
-@@ -113,15 +115,15 @@
+@@ -113,15 +116,15 @@
      "renameSuccess": "Renamed successfully",
      "deleteSuccess": "Deleted successfully",
      "errorOccurred": "An error occurred",
@@ -1434,7 +1435,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
      "deleteProjectFailed": "Failed to remove project. Please try again.",
      "deleteProjectError": "Error removing project. Please try again.",
      "createProjectFailed": "Failed to create project. Please try again.",
-@@ -130,11 +132,11 @@
+@@ -130,11 +133,11 @@
      "refreshError": "Failed to refresh. Please try again.",
      "restoreProjectFailed": "Failed to restore project. Please try again.",
      "restoreProjectError": "Error restoring project. Please try again.",
@@ -1451,7 +1452,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
    },
    "version": {
      "updateAvailable": "Update available",
-@@ -142,73 +144,118 @@
+@@ -142,73 +145,111 @@
    },
    "search": {
      "modeProjects": "Projects",
@@ -1486,12 +1487,9 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
 -    "emptyDescription": "Your most recently updated conversations will appear here.",
 -    "loadFailed": "Could not load recent conversations",
 -    "loadMore": "Load older conversations",
+-    "loadingMore": "Loading more..."
 +    "title": "Recent chats",
-+    "emptyTitle": "No chats yet",
-+    "emptyDescription": "Your most recent chats will appear here.",
-+    "loadFailed": "Could not load recent chats",
-+    "loadMore": "Load older chats",
-     "loadingMore": "Loading more..."
++    "loadFailed": "Could not load recent chats"
    },
    "deleteConfirmation": {
      "deleteProject": "Remove Project",
@@ -1557,15 +1555,14 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
      "deletePermanently": "Delete permanently"
 +  },
 +  "active": {
-+    "title": "Active now",
 +    "needsYou": "Needs you",
 +    "needsYouCount_one": "{{count}} chat needs you",
 +    "needsYouCount_other": "{{count}} chats need you",
 +    "openWaiting": "Open the chat that waits for you",
 +    "working": "Working",
-+    "background": "In background",
 +    "newReply": "New reply",
-+    "untitled": "Chat"
++    "runningCount_one": "{{count}} running",
++    "runningCount_other": "{{count}} running"
 +  },
 +  "chatMenu": {
 +    "title": "Chat options",
@@ -1588,8 +1585,6 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
 +  },
 +  "listOptions": {
 +    "title": "List options",
-+    "byProject": "Group by project",
-+    "byRecent": "Most recent first",
 +    "archived": "Archived chats",
 +    "select": "Select several chats",
 +    "refresh": "Refresh list",
