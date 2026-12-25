@@ -1,0 +1,66 @@
+[
+  {
+    "dir": "cloudcli-cron",
+    "name": "workspace-scheduled-prompts",
+    "url": "https://github.com/grostim/cloudcli-cron",
+    "commit": "60c0c29c78836244e2b5f9fd03350f57d25005c3",
+    "build": true,
+    "files": ["manifest.json", "package.json", "icon.svg", "dist"],
+    "modules": ["luxon"]
+  },
+  {
+    "dir": "cloudcli-plugin-agent-monitor",
+    "name": "agent-monitor",
+    "url": "https://github.com/notetook/cloudcli-plugin-agent-monitor",
+    "commit": "0383c34cdfd76b13548695d538027660c708c9d5",
+    "files": ["manifest.json", "package.json", "icon.svg", "LICENSE", "server", "ui"]
+  },
+  {
+    "dir": "cloudcli-plugin-claude-usage",
+    "name": "claude-usage",
+    "url": "https://github.com/HandyS11/cloudcli-plugin-claude-usage",
+    "commit": "e831537b94140c220d03c0ca607cf4c6c5cc0c93",
+    "build": true,
+    "files": ["manifest.json", "package.json", "icon.svg", "LICENSE", "dist"]
+  },
+  {
+    "dir": "cloudcli-plugin-codex-usage",
+    "name": "codex-usage",
+    "url": "https://github.com/dongwook-chan/cloudcli-plugin-codex-usage",
+    "commit": "cba6a38ec62b1163559f43ff835f5f4d2bd53a9d",
+    "build": true,
+    "files": ["manifest.json", "package.json", "icon.svg", "LICENSE", "dist"]
+  },
+  {
+    "dir": "cloudcli-plugin-session-manager",
+    "name": "session-manager",
+    "url": "https://github.com/strykereye2/cloudcli-plugin-session-manager",
+    "commit": "1e39e886afb1e5bf8da3183b573d2f72fd261bf9",
+    "files": ["manifest.json", "package.json", "icon.svg", "LICENSE", "dist"]
+  },
+  {
+    "dir": "cloudcli-plugin-starter",
+    "name": "project-stats",
+    "url": "https://github.com/cloudcli-ai/cloudcli-plugin-starter",
+    "commit": "4895cd3fd33362471e739b786493aba048487bcc",
+    "build": true,
+    "files": ["manifest.json", "package.json", "icon.svg", "LICENSE", "dist"]
+  },
+  {
+    "dir": "cloudcli-plugin-task-queue",
+    "name": "task-queue",
+    "url": "https://github.com/TadMSTR/cloudcli-plugin-task-queue",
+    "commit": "d42217ed5d9fa6edfb7f2be0837d76b5b8453b32",
+    "build": true,
+    "files": ["manifest.json", "package.json", "icon.svg", "LICENSE", "dist"],
+    "modules": ["ws"]
+  },
+  {
+    "dir": "cloudcli-plugin-token-cost-calculator",
+    "name": "token-cost-calculator",
+    "url": "https://github.com/NightmareAway/cloudcli-plugin-token-cost-calculator",
+    "commit": "ccba2de5a909b47bdfe0c91a8ddac3d42afea105",
+    "build": true,
+    "files": ["manifest.json", "package.json", "icon.svg", "dist"]
+  }
+]

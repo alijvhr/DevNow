@@ -1,7 +1,16 @@
 diff --git a/server/index.ts b/server/index.ts
-index 63e767e3c7a3cec9ecb58cd8e57db7042b1966c6..20cc3b96612c2910c542d492a92ddc89644f994b 100644
+index 63e767e3c7a3cec9ecb58cd8e57db7042b1966c6..f6b788a8b51f37f35d771cf3742fd494ef2978b5 100644
 --- a/server/index.ts
 +++ b/server/index.ts
+@@ -36,7 +36,7 @@ import projectModuleRoutes from './modules/projects/projects.routes.js';
+ import notificationRoutes from './modules/notifications/notifications.routes.js';
+ import { userRoutes } from './modules/user/index.js';
+ import {
+-    getPluginPort,
++    openPluginServer,
+     pluginsRoutes,
+     startEnabledPluginServers,
+     stopAllPlugins,
 @@ -75,14 +75,13 @@ const RUNNING_VERSION = (() => {
          return null;
      }
@@ -21,6 +30,15 @@ index 63e767e3c7a3cec9ecb58cd8e57db7042b1966c6..20cc3b96612c2910c542d492a92ddc89
  const server = http.createServer(app);
  const queryClaude = providerRuntimeService.getRunner('claude');
  const queryCursor = providerRuntimeService.getRunner('cursor');
+@@ -122,7 +121,7 @@ createWebSocketServer(server, {
+             return null;
+         },
+     },
+-    getPluginPort,
++    openPluginServer,
+ });
+ 
+ app.use(cors({ exposedHeaders: ['X-Refreshed-Token', 'X-Auth-Error'] }));
 @@ -387,12 +386,12 @@ async function startServer() {
  
              console.log('');

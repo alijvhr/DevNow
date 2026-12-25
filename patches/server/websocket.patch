@@ -1,3 +1,34 @@
+diff --git a/server/modules/websocket/README.md b/server/modules/websocket/README.md
+index bbaa256d114e97e353879a76913659e2e2c41d21..70cd0892b013c0d196ab6f3aaf969019974dcbd2 100644
+--- a/server/modules/websocket/README.md
++++ b/server/modules/websocket/README.md
+@@ -95,7 +95,7 @@ sequenceDiagram
+     else pathname == /shell
+       Router->>Shell: handleShellConnection(ws, deps.shell)
+     else pathname startsWith /plugin-ws/
+-      Router->>Proxy: handlePluginWsProxy(ws, pathname, getPluginPort)
++      Router->>Proxy: handlePluginWsProxy(ws, pathname, openPluginServer)
+     else unknown
+       Router->>Router: ws.close()
+     end
+@@ -203,7 +203,7 @@ Socket disconnect does not instantly kill PTY; session is kept alive and termina
+ sequenceDiagram
+   participant Client
+   participant Proxy as handlePluginWsProxy
+-  participant PM as getPluginPort
++  participant PM as openPluginServer
+   participant Upstream as Plugin WS
+ 
+   Client->>Proxy: Connect /plugin-ws/:name
+@@ -211,7 +211,7 @@ sequenceDiagram
+   alt Invalid name
+     Proxy-->>Client: close(4400, "Invalid plugin name")
+   else Valid
+-    Proxy->>PM: getPluginPort(name)
++    Proxy->>PM: openPluginServer(name)
+     alt Plugin not running
+       Proxy-->>Client: close(4404, "Plugin not running")
+     else Port found
 diff --git a/server/modules/websocket/services/chat-websocket.service.ts b/server/modules/websocket/services/chat-websocket.service.ts
 index efaa649831ac76ce6e2d8d8826fbffb7528714af..9f2378495d7fc9a6d1bf23cd05e3913dd92d1992 100644
 --- a/server/modules/websocket/services/chat-websocket.service.ts
@@ -26,6 +57,108 @@ index efaa649831ac76ce6e2d8d8826fbffb7528714af..9f2378495d7fc9a6d1bf23cd05e3913d
      return;
    }
  
+diff --git a/server/modules/websocket/services/plugin-websocket-proxy.service.ts b/server/modules/websocket/services/plugin-websocket-proxy.service.ts
+index 34e86ac655dd172537f4966260bf025da765304a..b817129e7569d7a2e4da352930f8bf3638690ac5 100644
+--- a/server/modules/websocket/services/plugin-websocket-proxy.service.ts
++++ b/server/modules/websocket/services/plugin-websocket-proxy.service.ts
+@@ -1,28 +1,54 @@
+-import { WebSocket } from 'ws';
++import { WebSocket, type RawData } from 'ws';
+ 
+ /**
+- * Proxies an authenticated client websocket to a plugin websocket endpoint.
++ * Proxies an authenticated client websocket to a plugin websocket endpoint,
++ * starting the plugin's server first if needed.
+  */
+-export function handlePluginWsProxy(
++export async function handlePluginWsProxy(
+   clientWs: WebSocket,
+   pathname: string,
+-  getPluginPort: (pluginName: string) => number | null
+-): void {
++  openPluginServer: (pluginName: string) => Promise<{ port: number; release: () => void }>
++): Promise<void> {
+   const pluginName = pathname.replace('/plugin-ws/', '');
+   if (!pluginName || /[^a-zA-Z0-9_-]/.test(pluginName)) {
+     clientWs.close(4400, 'Invalid plugin name');
+     return;
+   }
+ 
+-  const port = getPluginPort(pluginName);
+-  if (!port) {
++  let upstream: WebSocket | undefined;
++  // What the client sends while the plugin starts.
++  const early: [RawData, boolean][] = [];
++
++  clientWs.on('message', (data, isBinary) => {
++    if (upstream?.readyState === WebSocket.OPEN) {
++      upstream.send(data, { binary: isBinary });
++    } else if (early.length < 100) {
++      early.push([data, isBinary]);
++    }
++  });
++
++  clientWs.on('close', () => upstream?.close());
++  clientWs.on('error', () => upstream?.close());
++
++  let server: { port: number; release: () => void };
++  try {
++    server = await openPluginServer(pluginName);
++  } catch (error) {
++    console.warn(`[Plugins] WS proxy cannot open "${pluginName}":`, (error as Error).message);
+     clientWs.close(4404, 'Plugin not running');
+     return;
+   }
++  if (clientWs.readyState !== WebSocket.OPEN) {
++    server.release();
++    return;
++  }
++  clientWs.once('close', server.release);
+ 
+-  const upstream = new WebSocket(`ws://127.0.0.1:${port}/ws`);
++  const { port } = server;
++  upstream = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+ 
+   upstream.on('open', () => {
++    for (const [data, isBinary] of early.splice(0)) upstream?.send(data, { binary: isBinary });
+     console.log(`[Plugins] WS proxy connected to "${pluginName}" on port ${port}`);
+   });
+ 
+@@ -32,34 +58,16 @@ export function handlePluginWsProxy(
+     }
+   });
+ 
+-  clientWs.on('message', (data, isBinary) => {
+-    if (upstream.readyState === WebSocket.OPEN) {
+-      upstream.send(data, { binary: isBinary });
+-    }
+-  });
+-
+   upstream.on('close', () => {
+     if (clientWs.readyState === WebSocket.OPEN) {
+       clientWs.close();
+     }
+   });
+ 
+-  clientWs.on('close', () => {
+-    if (upstream.readyState === WebSocket.OPEN) {
+-      upstream.close();
+-    }
+-  });
+-
+   upstream.on('error', (error) => {
+     console.error(`[Plugins] WS proxy error for "${pluginName}":`, error.message);
+     if (clientWs.readyState === WebSocket.OPEN) {
+       clientWs.close(4502, 'Upstream error');
+     }
+   });
+-
+-  clientWs.on('error', () => {
+-    if (upstream.readyState === WebSocket.OPEN) {
+-      upstream.close();
+-    }
+-  });
+ }
 diff --git a/server/modules/websocket/services/shell-websocket.service.ts b/server/modules/websocket/services/shell-websocket.service.ts
 index f06516dabe1bc3ad26eb449bef0baa4c6ea32f98..f00046b905160ab2213ccf7206efb5f8f84a2a42 100644
 --- a/server/modules/websocket/services/shell-websocket.service.ts
@@ -178,9 +311,18 @@ index f06516dabe1bc3ad26eb449bef0baa4c6ea32f98..f00046b905160ab2213ccf7206efb5f8
  
    ws.on('error', (error) => {
 diff --git a/server/modules/websocket/services/websocket-server.service.ts b/server/modules/websocket/services/websocket-server.service.ts
-index dc44df148e8d70148bef9d6bcea9f9dc3ae23429..cf95134f582338307f6ca98269101635a10968d2 100644
+index dc44df148e8d70148bef9d6bcea9f9dc3ae23429..f365f81dc385060e58b82946c2342b04135dee2c 100644
 --- a/server/modules/websocket/services/websocket-server.service.ts
 +++ b/server/modules/websocket/services/websocket-server.service.ts
+@@ -13,7 +13,7 @@ type WebSocketServerDependencies = {
+   verifyClient: Parameters<typeof verifyWebSocketClient>[1];
+   chat: Parameters<typeof handleChatConnection>[2];
+   shell: Parameters<typeof handleShellConnection>[1];
+-  getPluginPort: Parameters<typeof handlePluginWsProxy>[2];
++  openPluginServer: Parameters<typeof handlePluginWsProxy>[2];
+ };
+ 
+ /**
 @@ -99,7 +99,13 @@ export function createWebSocketServer(
      const pathname = new URL(url, 'http://localhost').pathname;
  
@@ -193,6 +335,15 @@ index dc44df148e8d70148bef9d6bcea9f9dc3ae23429..cf95134f582338307f6ca98269101635
 +        return;
 +      }
 +      handleShellConnection(ws, dependencies.shell, String(userId));
+       return;
+     }
+ 
+@@ -114,7 +120,7 @@ export function createWebSocketServer(
+     }
+ 
+     if (pathname.startsWith('/plugin-ws/')) {
+-      handlePluginWsProxy(ws, pathname, dependencies.getPluginPort);
++      void handlePluginWsProxy(ws, pathname, dependencies.openPluginServer);
        return;
      }
  
@@ -381,4 +532,42 @@ index 0000000000000000000000000000000000000000..f8282a577579532d62f6c1ec0888c6e2
 +  assert.equal(shell.pty.killed, false);
 +  shell.tick(1);
 +  assert.equal(shell.pty.killed, true);
++});
+diff --git a/server/modules/websocket/tests/plugin-websocket-proxy.test.ts b/server/modules/websocket/tests/plugin-websocket-proxy.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd3ddeab90c08da3e1a535d9770f7530f8bbe23a
+--- /dev/null
++++ b/server/modules/websocket/tests/plugin-websocket-proxy.test.ts
+@@ -0,0 +1,32 @@
++import assert from 'node:assert/strict';
++import { once } from 'node:events';
++import type { AddressInfo } from 'node:net';
++import test from 'node:test';
++
++import { WebSocket, WebSocketServer } from 'ws';
++
++import { handlePluginWsProxy } from '../services/plugin-websocket-proxy.service.js';
++
++test('the plugin proxy waits for the plugin to start, then holds it until the client leaves', async () => {
++  const upstream = new WebSocketServer({ port: 0 });
++  upstream.on('connection', (socket) => socket.on('message', (data) => socket.send(`echo ${data}`)));
++  let released: () => void = () => undefined;
++  const release = new Promise<void>((resolve) => { released = resolve; });
++  const host = new WebSocketServer({ port: 0 });
++  host.on('connection', (socket) => void handlePluginWsProxy(socket, '/plugin-ws/demo', async () => {
++    await new Promise((resolve) => setTimeout(resolve, 50));
++    return { port: (upstream.address() as AddressInfo).port, release: released };
++  }));
++  try {
++    const client = new WebSocket(`ws://127.0.0.1:${(host.address() as AddressInfo).port}`);
++    await once(client, 'open');
++    client.send('early');
++    const [reply] = await once(client, 'message');
++    assert.equal(String(reply), 'echo early');
++    client.close();
++    await release;
++  } finally {
++    host.close();
++    upstream.close();
++  }
 +});
