@@ -1,0 +1,468 @@
+diff --git a/server/modules/notifications/index.ts b/server/modules/notifications/index.ts
+index cfa5a0327e9e102fc96db50e3e584fae024fac3f..24ef1d2886bb044c3af0db2415d66fee818b4896 100644
+--- a/server/modules/notifications/index.ts
++++ b/server/modules/notifications/index.ts
+@@ -11,6 +11,8 @@ export {
+   notifyRunStopped,
+   // Used by provider runtimes to report background work that finished after its turn ended.
+   notifyBackgroundWorkCompleted,
++  // Used by the scheduled-messages dispatcher to report a send or a failure.
++  notifyScheduledMessage,
+ } from '@/modules/notifications/services/notification-orchestrator.service.js';
+ export {
+   registerDesktopNotificationClient,
+@@ -22,3 +24,7 @@ export { handleDesktopNotificationsConnection } from '@/modules/notifications/we
+ export { getPublicKey } from './vapid-keys.service.js';
+ // configureWebPush: used by the server entrypoint during notification startup.
+ export { configureWebPush } from './vapid-keys.service.js';
++// Used by provider runtimes to track requests a person has to answer, and by the running-sessions route to list them.
++export { addWaiting, removeWaiting, listWaitingSessions } from '@/modules/notifications/services/waiting-sessions.service.js';
++// registerChatSocket / unregisterChatSocket: used by the chat websocket so per-user frames reach only their owner.
++export { registerChatSocket, unregisterChatSocket } from '@/modules/notifications/services/waiting-sessions.service.js';
+diff --git a/server/modules/notifications/notifications.routes.ts b/server/modules/notifications/notifications.routes.ts
+index 76d8fa9320840a9190f9e66a2155f700bd9b9328..47711b6fd8b80b697c46d5c67e671aad93cb6ccd 100644
+--- a/server/modules/notifications/notifications.routes.ts
++++ b/server/modules/notifications/notifications.routes.ts
+@@ -6,6 +6,10 @@ import {
+   WEBHOOK_CHANNEL,
+   webhookNotificationsService,
+ } from '@/modules/notifications/services/webhook-notifications.service.js';
++import {
++  createNotificationEvent,
++  notifyUserIfEnabled,
++} from '@/modules/notifications/services/notification-orchestrator.service.js';
+ import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
+ 
+ const router = express.Router();
+@@ -218,4 +222,18 @@ router.post(
+   }),
+ );
+ 
++// Settings > Notifications > "Send test notification": every channel switched on for this user.
++router.post(
++  '/test',
++  asyncHandler(async (req: Request, res: Response) => {
++    notifyUserIfEnabled({
++      userId: readUserId(req),
++      event: (createNotificationEvent as unknown as (event: Record<string, unknown>) => unknown)(
++        { provider: 'system', code: 'test', dedupeKey: `test:${Date.now()}` },
++      ),
++    });
++    res.json(createApiSuccessResponse({ sent: true }));
++  }),
++);
++
+ export default router;
+diff --git a/server/modules/notifications/services/notification-orchestrator.service.js b/server/modules/notifications/services/notification-orchestrator.service.js
+index 70e0f173f5af04acddf2bca3d55fb78c8a95d3ce..0d9e4e7c17e4d7ddaa4da560128cdf9aa2fcf618 100644
+--- a/server/modules/notifications/services/notification-orchestrator.service.js
++++ b/server/modules/notifications/services/notification-orchestrator.service.js
+@@ -1,13 +1,19 @@
++import { randomUUID } from 'node:crypto';
++
+ import webPush from 'web-push';
+ 
+ import { notificationPreferencesDb, pushSubscriptionsDb, sessionsDb } from '@/modules/database/index.js';
+ import { sendDesktopNotification as sendDesktopNotificationToClients } from '@/modules/notifications/services/desktop-notification-clients.service.js';
++import { QUESTION_TOOLS, sendToUserSockets } from '@/modules/notifications/services/waiting-sessions.service.js';
+ import { webhookNotificationsService } from '@/modules/notifications/services/webhook-notifications.service.js';
+ 
+-const KIND_TO_PREF_KEY = {
+-  action_required: 'actionRequired',
+-  stop: 'stop',
+-  error: 'error'
++const CODE_TO_EVENT = {
++  'run.stopped': 'responseReady',
++  'run.background_completed': 'backgroundDone',
++  'run.failed': 'error',
++  'question.asked': 'question',
++  'message.scheduled_sent': 'scheduledSent',
++  'message.scheduled_failed': 'scheduledFailed'
+ };
+ 
+ const PROVIDER_LABELS = {
+@@ -29,11 +35,15 @@ const cleanupOldEventKeys = () => {
+   }
+ };
+ 
+-function isNotificationEventEnabled(preferences, event) {
+-  const prefEventKey = KIND_TO_PREF_KEY[event.kind];
+-  const eventEnabled = prefEventKey ? Boolean(preferences?.events?.[prefEventKey]) : true;
+-
+-  return eventEnabled;
++/** The preferences row an event answers to; null for ones no row switches off (push enabled, test). */
++function notificationEventKey(event) {
++  if (event.code === 'permission.required') {
++    return QUESTION_TOOLS.has(event.meta?.toolName) ? 'question' : 'approval';
++  }
++  if (event.code === 'agent.notification') {
++    return event.meta?.event || 'approval';
++  }
++  return CODE_TO_EVENT[event.code] || null;
+ }
+ 
+ function isDuplicate(event) {
+@@ -156,6 +166,12 @@ function buildNotificationPayload(event) {
+       ? `Action Required: Tool "${normalizedEvent.meta.toolName}" needs approval`
+       : 'Action Required: A tool needs your approval',
+     'run.stopped': normalizedEvent.meta?.stopReason || 'Run Stopped: The run has stopped',
++    'question.asked': normalizedEvent.meta?.message || 'You have a question to answer',
++    'message.scheduled_sent': 'Scheduled message sent',
++    'message.scheduled_failed': normalizedEvent.meta?.error
++      ? `Scheduled message failed: ${normalizedEvent.meta.error}`
++      : 'Scheduled message failed',
++    'test': 'Test notification',
+     'run.background_completed': 'Background work finished',
+     'run.failed': normalizedEvent.meta?.error ? `Run Failed: ${normalizedEvent.meta.error}` : 'Run Failed: The run encountered an error',
+     'agent.notification': normalizedEvent.meta?.message ? String(normalizedEvent.meta.message) : 'You have a new notification',
+@@ -166,8 +182,9 @@ function buildNotificationPayload(event) {
+   const message = CODE_MAP[normalizedEvent.code] || 'You have a new notification';
+ 
+   return {
+-    title: sessionName || 'CloudCLI',
++    title: sessionName || 'DevNow',
+     body: `${providerLabel}: ${message}`,
++    message,
+     data: {
+       sessionId: normalizedEvent.sessionId || null,
+       code: normalizedEvent.code,
+@@ -208,25 +225,45 @@ function sendWebPushPayload(userId, payload) {
+   });
+ }
+ 
++// `choice` is the event's row of the preferences table, null when no row applies.
+ const notificationChannels = [
++  {
++    id: 'inApp',
++    // One frame carries both the toast and the sound switch; the client honours each.
++    isEnabled: (preferences, choice, event) => (choice
++      ? (choice.inApp || choice.sound) && event.meta?.stopReason !== 'aborted'
++      : event.code === 'test'),
++    send: ({ userId, event, payload, choice }) => sendToUserSockets(userId, {
++      kind: 'notification',
++      id: randomUUID(),
++      event: notificationEventKey(event) || 'test',
++      title: payload.title,
++      body: event.meta?.stopReason === 'completed' ? 'Response ready' : payload.message,
++      sessionId: payload.data.sessionId,
++      provider: payload.data.provider,
++      createdAt: event.createdAt,
++      toast: choice?.inApp ?? true,
++      sound: choice?.sound ?? true
++    })
++  },
+   {
+     id: 'webPush',
+     // TODO: Web push still uses push_subscriptions. Do not remove that table until
+     // browser push subscriptions are migrated into notification_channel_endpoints.
+-    isEnabled: (preferences) => Boolean(preferences?.channels?.webPush),
++    isEnabled: (preferences, choice) => Boolean(preferences?.channels?.webPush) && (choice?.webPush ?? true),
+     send: ({ userId, payload }) => sendWebPushPayload(userId, payload)
+   },
+   {
+     id: 'desktop',
+-    isEnabled: (preferences) => Boolean(preferences?.channels?.desktop),
++    // Desktop follows the Web push column.
++    isEnabled: (preferences, choice) => Boolean(preferences?.channels?.desktop) && (choice?.webPush ?? true),
+     send: ({ userId, payload }) => sendDesktopNotificationToClients(userId, payload)
+   },
+   {
+     id: 'webhook',
+-    // Gated by the webhook endpoint row's own `enabled` flag instead of
+-    // preferences.channels, which the Settings client rewrites with only its
+-    // known keys. The channel sends run lifecycle events only.
+-    isEnabled: () => true,
++    // Gated by the webhook endpoint row's own `enabled` flag, and skips an event
++    // whose every box is unchecked. The channel sends run lifecycle events only.
++    isEnabled: (_preferences, choice) => !choice || choice.inApp || choice.webPush || choice.sound,
+     // The dedupe window keeps a person from being pinged twice, but it also
+     // swallows a second run of the same session that ends the same way within
+     // 20 s. Each run reports its end once at the source, and receivers dedupe
+@@ -243,17 +280,16 @@ function notifyUserIfEnabled({ userId, event }) {
+ 
+   const normalizedEvent = normalizeNotificationSession(event);
+   const preferences = notificationPreferencesDb.getPreferences(userId);
+-  if (!isNotificationEventEnabled(preferences, normalizedEvent)) {
+-    return;
+-  }
++  const eventKey = notificationEventKey(normalizedEvent);
++  const choice = eventKey ? preferences.events[eventKey] : null;
+   const duplicate = isDuplicate(normalizedEvent);
+ 
+   const payload = buildNotificationPayload(normalizedEvent);
+   for (const channel of notificationChannels) {
+-    if ((duplicate && !channel.bypassesDedupe) || !channel.isEnabled(preferences)) {
++    if ((duplicate && !channel.bypassesDedupe) || !channel.isEnabled(preferences, choice, normalizedEvent)) {
+       continue;
+     }
+-    Promise.resolve(channel.send({ userId, event: normalizedEvent, payload })).catch((err) => {
++    Promise.resolve(channel.send({ userId, event: normalizedEvent, payload, choice })).catch((err) => {
+       console.error(`Notification channel "${channel.id}" send error:`, err);
+     });
+   }
+@@ -274,11 +310,31 @@ function notifyRunStopped({ userId, provider, sessionId = null, stopReason = 'co
+   });
+ }
+ 
++/**
++ * Reports a scheduled message as sent, or as failed when `error` is given. `id` is the message's.
++ *
++ * @param {{ userId: number, sessionId: string, id: string, error?: string | null }} message
++ */
++function notifyScheduledMessage({ userId, sessionId, id, error = null }) {
++  const session = sessionsDb.getSessionById(sessionId);
++  notifyUserIfEnabled({
++    userId,
++    event: createNotificationEvent({
++      provider: session?.provider || 'system',
++      sessionId,
++      kind: error ? 'error' : 'info',
++      code: error ? 'message.scheduled_failed' : 'message.scheduled_sent',
++      meta: { error },
++      severity: error ? 'error' : 'info',
++      dedupeKey: `scheduled:${error ? 'failed' : 'sent'}:${id}`
++    })
++  });
++}
++
+ /**
+  * Reports background work that finished after its turn had already completed.
+  *
+- * Uses the `stop` kind so it rides the existing "run stopped" preference rather
+- * than needing a new opt-in that would default to off. No explicit dedupeKey, so
++ * No explicit dedupeKey, so
+  * the default composite key collapses repeats inside the dedupe window (on the
+  * channels that dedupe; the webhook sends each).
+  */
+@@ -319,5 +375,6 @@ export {
+   notifyUserIfEnabled,
+   notifyRunStopped,
+   notifyRunFailed,
+-  notifyBackgroundWorkCompleted
++  notifyBackgroundWorkCompleted,
++  notifyScheduledMessage
+ };
+diff --git a/server/modules/notifications/services/waiting-sessions.service.ts b/server/modules/notifications/services/waiting-sessions.service.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f18434474ea082b9a5b0da2dae53f0c6720d71b6
+--- /dev/null
++++ b/server/modules/notifications/services/waiting-sessions.service.ts
+@@ -0,0 +1,91 @@
++import { sessionsDb } from '@/modules/database/index.js';
++
++type WaitingEntry = { sessionId: string; kind: 'question' | 'approval'; since: number; label?: string };
++
++/** Tools whose pending request is a question to the person rather than a permission. */
++export const QUESTION_TOOLS = new Set(['AskUserQuestion', 'McpElicitation']);
++
++/** Unanswered requests by request key.
++ * shortcut: in memory, so a restart forgets Codex async questions; persist them if that matters. */
++const waiting = new Map<string, WaitingEntry & { userId: number }>();
++
++/** A chat socket as far as this module needs it; `readyState` 1 is open. */
++type ChatSocket = { readyState: number; send(data: string): void };
++
++/** Who each open chat socket belongs to. The websocket module registers them, since it imports this one. */
++const chatSockets = new Map<ChatSocket, number>();
++
++export function registerChatSocket(socket: ChatSocket, userId: unknown): void {
++  if (Number(userId)) {
++    chatSockets.set(socket, Number(userId));
++  }
++}
++
++export function unregisterChatSocket(socket: ChatSocket): void {
++  chatSockets.delete(socket);
++}
++
++/** Sends one frame to the chat sockets of one user only. */
++export function sendToUserSockets(userId: unknown, frame: Record<string, unknown>): void {
++  const payload = JSON.stringify(frame);
++  chatSockets.forEach((owner, socket) => {
++    if (owner !== Number(userId) || socket.readyState !== 1) {
++      return;
++    }
++    try {
++      socket.send(payload);
++    } catch (error) {
++      console.error('[Notifications] Failed to send to a chat socket:', error);
++    }
++  });
++}
++
++/** One entry per chat (its oldest request) that still exists. */
++export function listWaitingSessions(userId: unknown): WaitingEntry[] {
++  const bySession = new Map<string, WaitingEntry>();
++  for (const { userId: owner, ...entry } of waiting.values()) {
++    if (owner === Number(userId) && !bySession.has(entry.sessionId) && sessionsDb.getSessionById(entry.sessionId)) {
++      bySession.set(entry.sessionId, entry);
++    }
++  }
++  return [...bySession.values()];
++}
++
++function announce(userId: number): void {
++  sendToUserSockets(userId, { kind: 'waiting_sessions_changed', waiting: listWaitingSessions(userId) });
++}
++
++/** Records a request a person has to answer. Accepts an app or provider session id. */
++export function addWaiting(request: {
++  key: string;
++  userId: unknown;
++  sessionId: string | null | undefined;
++  toolName: string;
++  input?: unknown;
++}): void {
++  const userId = Number(request.userId);
++  if (!userId || !request.sessionId) {
++    return;
++  }
++  const row = sessionsDb.getSessionById(request.sessionId)
++    ?? sessionsDb.getSessionByProviderSessionId(request.sessionId);
++  const input = request.input as { questions?: Array<{ question?: unknown }>; message?: unknown } | undefined;
++  const text = input?.questions?.[0]?.question ?? input?.message;
++  const label = typeof text === 'string' && text.trim() ? text.trim() : request.toolName;
++  waiting.set(request.key, {
++    userId,
++    sessionId: row?.session_id ?? request.sessionId,
++    kind: QUESTION_TOOLS.has(request.toolName) ? 'question' : 'approval',
++    since: Date.now(),
++    label: label.slice(0, 120),
++  });
++  announce(userId);
++}
++
++export function removeWaiting(key: string): void {
++  const entry = waiting.get(key);
++  if (entry) {
++    waiting.delete(key);
++    announce(entry.userId);
++  }
++}
+diff --git a/server/modules/notifications/tests/notification-events.test.ts b/server/modules/notifications/tests/notification-events.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7c95a434d415934d2a2dd87d5fc2afedbaba456
+--- /dev/null
++++ b/server/modules/notifications/tests/notification-events.test.ts
+@@ -0,0 +1,121 @@
++import assert from 'node:assert/strict';
++import { mkdtemp, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
++import test from 'node:test';
++
++import {
++  closeConnection,
++  getConnection,
++  initializeDatabase,
++  notificationPreferencesDb,
++  sessionsDb,
++  userDb,
++} from '@/modules/database/index.js';
++import {
++  addWaiting,
++  listWaitingSessions,
++  notifyRunStopped,
++  registerChatSocket,
++  removeWaiting,
++  unregisterChatSocket,
++} from '@/modules/notifications/index.js';
++
++type Frame = Record<string, any>;
++
++/** An isolated DB with one user and session, and that user's chat socket beside a stranger's. */
++async function withUser(runTest: (context: { userId: number; frames: Frame[]; strangerFrames: Frame[] }) => void | Promise<void>): Promise<void> {
++  const previousDatabasePath = process.env.DATABASE_PATH;
++  const directory = await mkdtemp(path.join(tmpdir(), 'notification-events-'));
++  closeConnection();
++  process.env.DATABASE_PATH = path.join(directory, 'auth.db');
++  await initializeDatabase();
++
++  const frames: Frame[] = [];
++  const strangerFrames: Frame[] = [];
++  const socket = (into: Frame[]) => ({ readyState: 1, send: (data: string) => { into.push(JSON.parse(data)); } });
++  const own = socket(frames);
++  const stranger = socket(strangerFrames);
++  try {
++    const userId = Number(userDb.createUser('waiter', 'x').id);
++    sessionsDb.createAppSession('app-id', 'codex', directory, 'My chat');
++    registerChatSocket(own, userId);
++    registerChatSocket(stranger, userId + 1);
++    await runTest({ userId, frames, strangerFrames });
++  } finally {
++    unregisterChatSocket(own);
++    unregisterChatSocket(stranger);
++    closeConnection();
++    if (previousDatabasePath === undefined) delete process.env.DATABASE_PATH;
++    else process.env.DATABASE_PATH = previousDatabasePath;
++    await rm(directory, { recursive: true, force: true });
++  }
++}
++
++const savePreferences = (userId: number, preferences: unknown) => getConnection()
++  .prepare('INSERT INTO user_notification_preferences (user_id, preferences_json) VALUES (?, ?)')
++  .run(userId, JSON.stringify(preferences));
++
++test('saved preferences of the old shape migrate to the events table on read', async () => {
++  await withUser(({ userId }) => {
++    savePreferences(userId, {
++      channels: { inApp: false, webPush: true, desktop: false, sound: false },
++      events: { actionRequired: false, stop: true, error: true },
++    });
++
++    const { channels, events } = notificationPreferencesDb.getPreferences(userId);
++
++    assert.deepEqual(channels, { webPush: true, desktop: false });
++    const off = { inApp: false, webPush: false, sound: false };
++    const silent = { inApp: true, webPush: true, sound: false };
++    assert.deepEqual(events.question, off);
++    assert.deepEqual(events.approval, off);
++    assert.deepEqual(events.responseReady, silent);
++    assert.deepEqual(events.backgroundDone, silent);
++    assert.deepEqual(events.scheduledSent, silent);
++    assert.deepEqual(events.error, silent);
++  });
++});
++
++test('submitted preferences keep only boolean choices for known events', async () => {
++  await withUser(({ userId }) => {
++    const saved = notificationPreferencesDb.updatePreferences(userId, {
++      channels: { webPush: 'yes' },
++      events: { question: { inApp: false, webPush: 'no', extra: true }, bogus: { inApp: false } },
++    });
++
++    assert.equal(saved.channels.webPush, false);
++    assert.deepEqual(saved.events.question, { inApp: false, webPush: true, sound: true });
++    assert.equal('bogus' in saved.events, false);
++  });
++});
++
++test('the in-app frame follows the event row and reaches only its user', async () => {
++  await withUser(({ userId, frames, strangerFrames }) => {
++    notificationPreferencesDb.updatePreferences(userId, { events: { responseReady: { inApp: false, webPush: false, sound: true } } });
++
++    (notifyRunStopped as unknown as (run: Record<string, unknown>) => void)({ userId, provider: 'codex', sessionId: 'app-id', stopReason: 'completed' });
++
++    assert.equal(frames.length, 1);
++    assert.deepEqual(
++      [frames[0].kind, frames[0].event, frames[0].title, frames[0].body, frames[0].toast, frames[0].sound],
++      ['notification', 'responseReady', 'My chat', 'Response ready', false, true],
++    );
++    assert.equal(strangerFrames.length, 0);
++  });
++});
++
++test('a waiting request is listed for its user until removed', async () => {
++  await withUser(({ userId, frames, strangerFrames }) => {
++    addWaiting({ key: 'r1', userId, sessionId: 'app-id', toolName: 'Bash' });
++
++    assert.deepEqual(listWaitingSessions(userId).map(({ sessionId, kind, label }) => [sessionId, kind, label]), [['app-id', 'approval', 'Bash']]);
++    assert.deepEqual(listWaitingSessions(userId + 1), []);
++    assert.equal(frames.at(-1)?.kind, 'waiting_sessions_changed');
++    assert.equal(strangerFrames.length, 0);
++
++    removeWaiting('r1');
++    assert.deepEqual(listWaitingSessions(userId), []);
++    assert.deepEqual(frames.at(-1)?.waiting, []);
++  });
++});

@@ -117,10 +117,21 @@ index 09669ee882352da9f2c4089f4a16051ff6dd1de7..73611777b09c57103921d9bf760f9e0a
  
    async getCurrentActiveModel(sessionId?: string): Promise<ProviderCurrentActiveModel> {
 diff --git a/server/modules/providers/list/claude/claude-runtime.provider.ts b/server/modules/providers/list/claude/claude-runtime.provider.ts
-index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c7cda63f6 100644
+index af0f63f011d56481999c1cf8e77b200859fd5c52..8b9e5a9c1ea0e902f90efa28fb5aa8447492dda3 100644
 --- a/server/modules/providers/list/claude/claude-runtime.provider.ts
 +++ b/server/modules/providers/list/claude/claude-runtime.provider.ts
-@@ -70,6 +70,10 @@ type ActiveSession = {
+@@ -36,7 +36,9 @@ import {
+   notifyBackgroundWorkCompleted,
+   notifyRunFailed,
+   notifyRunStopped,
+-  notifyUserIfEnabled
++  notifyUserIfEnabled,
++  addWaiting,
++  removeWaiting,
+ } from '@/modules/notifications/index.js';
+ import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
+ import {
+@@ -70,6 +72,10 @@ type ActiveSession = {
    status: 'active' | 'aborted';
    writer: ClaudeRuntimeWriter | null;
    releaseInput: (() => void) | null;
@@ -131,7 +142,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
    // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
    // ending with no background work left). A native side question writes
    // into that same stdin, and the SDK drops a write after it has been
-@@ -122,6 +126,93 @@ type TokenBudget = {
+@@ -122,6 +128,93 @@ type TokenBudget = {
  };
  
  const activeSessions = new Map<string, ActiveSession>();
@@ -225,7 +236,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  // Outstanding background tasks per live session, keyed like activeSessions. An
  // entry lives exactly as long as the map entry it shadows: cleared when the
  // session is removed, and reset when a newer run takes the key over.
-@@ -136,7 +227,11 @@ const abortedSessionIds = new Set<string>();
+@@ -136,7 +229,11 @@ const abortedSessionIds = new Set<string>();
  // entry, the abort flag, and all client-facing events belong to the new run.
  const supersededInstances = new WeakSet<ClaudeQuery>();
  
@@ -238,7 +249,14 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  
  // How long background work is allowed to keep running after a turn ends. This drives
  // two halves of the same behaviour:
-@@ -283,7 +378,7 @@ function waitForToolApproval(requestId: string, options: ToolApprovalWaitOptions
+@@ -277,13 +374,14 @@ function waitForToolApproval(requestId: string, options: ToolApprovalWaitOptions
+ 
+     const cleanup = () => {
+       pendingToolApprovals.delete(requestId);
++      removeWaiting(requestId);
+       if (timeout) clearTimeout(timeout);
+       if (signal && abortHandler) {
+         signal.removeEventListener('abort', abortHandler);
        }
      };
  
@@ -247,7 +265,17 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      if (timeoutMs > 0) {
        timeout = setTimeout(() => {
          onCancel?.('timeout');
-@@ -514,6 +609,7 @@ function addSession(
+@@ -313,6 +411,9 @@ function waitForToolApproval(requestId: string, options: ToolApprovalWaitOptions
+       Object.assign(resolver, metadata);
+     }
+     pendingToolApprovals.set(requestId, resolver);
++    if (metadata?._userId) {
++      addWaiting({ key: requestId, userId: metadata._userId, sessionId: metadata._sessionId, toolName: metadata._toolName, input: metadata._input });
++    }
+   });
+ }
+ 
+@@ -514,6 +615,7 @@ function addSession(
      startTime: carried?.startTime || Date.now(),
      status: 'active',
      writer,
@@ -255,7 +283,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      // Set the moment `releaseInput` actually runs (idle ceiling, or the turn
      // ending with no background work left). A native side question writes
      // into that same stdin, and the SDK drops a write after it has been
-@@ -569,6 +665,7 @@ function releaseHeldSession(sessionId: string) {
+@@ -569,6 +671,7 @@ function releaseHeldSession(sessionId: string) {
    if (!held) {
      return;
    }
@@ -263,7 +291,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
    for (const task of backgroundWork.outstanding(sessionId)) {
      // A stop that cannot be delivered changes nothing about what happens
      // next: the process is on its way out either way. Guard the synchronous
-@@ -824,7 +921,20 @@ function extractCumulativeTokenBudget(rawMessage: unknown, reportedContextWindow
+@@ -824,7 +927,20 @@ function extractCumulativeTokenBudget(rawMessage: unknown, reportedContextWindow
  // Workflow belongs here rather than in a branch of its own: its input schema has
  // no foreground option at all, so every call returns a task id immediately and
  // reports back in a later turn.
@@ -285,7 +313,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  
  /**
   * Detects tool calls that keep working after the turn's `result` arrives.
-@@ -840,29 +950,7 @@ const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate',
+@@ -840,29 +956,7 @@ const DEFERRED_WORK_TOOLS = new Set(['Monitor', 'ScheduleWakeup', 'CronCreate',
   * @returns {boolean} True when the message launches work that outlives the turn
   */
  export function startsBackgroundWork(sdkMessage: AnyRecord | null | undefined) {
@@ -316,7 +344,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  }
  
  // `task_updated` patch statuses after which a task is gone for good. `pending`,
-@@ -1195,21 +1283,18 @@ async function queryClaudeSDK(
+@@ -1195,21 +1289,18 @@ async function queryClaudeSDK(
    const pendingSteerIds = new Set<string>();
    let steerFollowUpTimer: ReturnType<typeof setTimeout> | null = null;
    let idleReleaseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -347,7 +375,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
    // Set once a turn publishes a budget read from an assistant message, so the
    // turn-ending `result` is only mined for usage when nothing better arrived.
    let assistantBudgetSent = false;
-@@ -1227,6 +1312,29 @@ async function queryClaudeSDK(
+@@ -1227,6 +1318,29 @@ async function queryClaudeSDK(
      releaseHeldSession(sessionKey()!);
    }
  
@@ -377,7 +405,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
    // Closes the held stdin, going through the activeSessions entry so
    // `inputReleased` is set accurately for `askSideQuestion`'s own check —
    // unless a native side question (`askSideQuestion` below) is still
-@@ -1252,8 +1360,7 @@ async function queryClaudeSDK(
+@@ -1252,8 +1366,7 @@ async function queryClaudeSDK(
    // question the CLI never answers would otherwise hold the process (and its
    // MCP servers) forever, so the ceiling forces the release through instead.
    const maybeReleasePromptStream = (isIdleCeiling = false) => {
@@ -387,7 +415,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      if (entry && entry.pendingNativeSideQuestions > 0 && !isIdleCeiling) {
        entry.releaseDeferred = true;
        // Re-arm (rather than drop) the same idle ceiling that governs every
-@@ -1262,6 +1369,10 @@ async function queryClaudeSDK(
+@@ -1262,6 +1375,10 @@ async function queryClaudeSDK(
        scheduleRelease();
        return;
      }
@@ -398,7 +426,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      if (entry) {
        entry.releaseDeferred = false;
        if (entry.releaseInput) {
-@@ -1282,36 +1393,57 @@ async function queryClaudeSDK(
+@@ -1282,36 +1399,57 @@ async function queryClaudeSDK(
      }
      idleReleaseTimer = setTimeout(() => {
        idleReleaseTimer = null;
@@ -462,7 +490,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      }
      return pushed;
    };
-@@ -1331,6 +1463,7 @@ async function queryClaudeSDK(
+@@ -1331,6 +1469,7 @@ async function queryClaudeSDK(
        model: resolvedModel || options.model,
        effortModels,
      });
@@ -470,7 +498,44 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  
      const mcpServers = await loadMcpConfig(options.cwd);
      if (mcpServers) {
-@@ -1550,9 +1683,20 @@ async function queryClaudeSDK(
+@@ -1352,6 +1491,10 @@ async function queryClaudeSDK(
+       Notification: [{
+         matcher: '',
+         hooks: [async (input: AnyRecord) => {
++          // These are already reported by canUseTool, onElicitation and the turn's end.
++          if (['permission_prompt', 'elicitation_dialog', 'idle_prompt'].includes(input?.notification_type)) {
++            return {};
++          }
+           const message = typeof input?.message === 'string' ? input.message : 'Claude requires your attention.';
+           // Notifications are app-facing, so they carry the app session id.
+           emitNotification(notificationEvent({
+@@ -1401,7 +1544,7 @@ async function queryClaudeSDK(
+           sessionId: sessionId || capturedSessionId || null,
+           kind: 'action_required',
+           code: 'agent.notification',
+-          meta: { message: `${serverLabel} asks: ${request.message}`, sessionName: sessionSummary },
++          meta: { message: `${serverLabel} asks: ${request.message}`, sessionName: sessionSummary, event: 'question' },
+           severity: 'warning',
+           requiresUserAction: true,
+           dedupeKey: `claude:elicitation:${sessionId || capturedSessionId || 'none'}:${requestId}`
+@@ -1413,6 +1556,7 @@ async function queryClaudeSDK(
+           metadata: {
+             _sessionId: sessionId || capturedSessionId || null,
+             _toolName: MCP_ELICITATION_TOOL_NAME,
++            _userId: ws?.userId || null,
+             _input: input,
+             _receivedAt: new Date(),
+           },
+@@ -1478,6 +1622,8 @@ async function queryClaudeSDK(
+           // approvals up directly; provider id only for legacy callers.
+           _sessionId: sessionId || capturedSessionId || null,
+           _toolName: toolName,
++          // An unattended run has nobody to answer, so it never counts as waiting.
++          _userId: options.unattended ? null : ws?.userId || null,
+           _input: input,
+           _receivedAt: new Date(),
+         },
+@@ -1550,9 +1696,20 @@ async function queryClaudeSDK(
      // Settles a turn whose `result` has arrived: tells the client the turn is
      // over, then holds the process for background work or lets it go.
      const settleTurnResult = () => {
@@ -491,7 +556,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
        if (!turnCompleteSent && !abortPending) {
          turnCompleteSent = true;
          ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
-@@ -1563,7 +1707,7 @@ async function queryClaudeSDK(
+@@ -1563,7 +1720,7 @@ async function queryClaudeSDK(
            sessionName: sessionSummary,
            stopReason: 'completed'
          });
@@ -500,7 +565,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
          // A result after the turn already reported complete means the work we
          // held the process open for has finished and pushed a follow-up turn
          // — the last of it, when nothing else is still running.
-@@ -1584,24 +1728,13 @@ async function queryClaudeSDK(
+@@ -1584,24 +1741,13 @@ async function queryClaudeSDK(
        // follow-up turn the CLI pushes for it, not the settling event
        // itself: closing stdin at that moment would cut the turn that
        // relays the task's result.
@@ -525,7 +590,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
          maybeReleasePromptStream();
        }
      };
-@@ -1627,7 +1760,18 @@ async function queryClaudeSDK(
+@@ -1627,7 +1773,18 @@ async function queryClaudeSDK(
      // Process streaming messages
      console.log('Starting async generator loop for session:', capturedSessionId || 'NEW');
      for await (const rawMessage of queryInstance) {
@@ -544,7 +609,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
        // Capture session ID from first message
        if (message.session_id && !capturedSessionId) {
  
-@@ -1675,6 +1819,14 @@ async function queryClaudeSDK(
+@@ -1675,6 +1832,14 @@ async function queryClaudeSDK(
          continue;
        }
  
@@ -559,7 +624,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
        // Transform and normalize message via adapter
        const transformedMessage = transformMessage(message);
        const sid = capturedSessionId || sessionId || null;
-@@ -1735,11 +1887,23 @@ async function queryClaudeSDK(
+@@ -1735,11 +1900,23 @@ async function queryClaudeSDK(
          ws.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget: tokenBudgetData, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
        }
  
@@ -587,7 +652,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
        }
        backgroundWork.apply(sessionKey()!, message);
  
-@@ -1749,18 +1913,27 @@ async function queryClaudeSDK(
+@@ -1749,18 +1926,27 @@ async function queryClaudeSDK(
        // the process would sit until the idle ceiling. Release it here. A
        // completed task is different: the CLI relays its result in a turn of
        // its own, which closing stdin now would cut short.
@@ -624,7 +689,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
          const abortPending = sessionKey() ? abortedSessionIds.has(sessionKey()) : false;
          if (pendingSteerIds.size > 0 && !abortPending) {
            // The turn ended before Claude reached a tool-call boundary, so the
-@@ -1777,6 +1950,12 @@ async function queryClaudeSDK(
+@@ -1777,6 +1963,12 @@ async function queryClaudeSDK(
        }
      }
  
@@ -637,7 +702,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      // Clean up session on completion — only while this run still owns the map
      // entry. A superseding run may have replaced it, and deleting here would
      // strand that run.
-@@ -1784,25 +1963,19 @@ async function queryClaudeSDK(
+@@ -1784,25 +1976,19 @@ async function queryClaudeSDK(
        removeSession(sessionKey()!);
      }
  
@@ -665,7 +730,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
        });
      }
      // Complete
-@@ -1810,19 +1983,22 @@ async function queryClaudeSDK(
+@@ -1810,19 +1996,22 @@ async function queryClaudeSDK(
    } catch (error) {
      console.error('SDK query error:', error);
  
@@ -692,7 +757,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
      if (wasAborted) {
        // The abort already produced the terminal complete; a generator throw
        // caused by interrupt() is expected noise, not a user-facing error. It
-@@ -1880,6 +2056,8 @@ async function queryClaudeSDK(
+@@ -1880,6 +2069,8 @@ async function queryClaudeSDK(
   * @param {string} sessionId - Session identifier
   * @returns {boolean} True if session was aborted, false if not found
   */
@@ -701,7 +766,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  async function abortClaudeSDKSession(sessionId: string) {
    const session = getSession(sessionId);
  
-@@ -1895,8 +2073,16 @@ async function abortClaudeSDKSession(sessionId: string) {
+@@ -1895,8 +2086,16 @@ async function abortClaudeSDKSession(sessionId: string) {
      // terminal complete (the abort handler sends the aborted one).
      abortedSessionIds.add(sessionId);
  
@@ -720,7 +785,7 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..7c399d9161f0db393c5e8c1a8c43030c
  
      // Release the held stdin stream; without this the CLI stays up for the rest
      // of the post-turn hold even though the user cancelled.
-@@ -1944,15 +2130,24 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
+@@ -1944,15 +2143,24 @@ async function steerClaudeSDKSession(sessionId: string, command: string, options
  }
  
  /**
@@ -1031,7 +1096,7 @@ index c994fe65585fa8855eb3e157b3ecae10cd8bbc19..fcf94cce0328b33da980d73613881970
    }
  }
 diff --git a/server/modules/providers/list/codex/codex-runtime.provider.ts b/server/modules/providers/list/codex/codex-runtime.provider.ts
-index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40ee180225 100644
+index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..aaae59506042fcbe6f740503d05b0fe7aecc9b39 100644
 --- a/server/modules/providers/list/codex/codex-runtime.provider.ts
 +++ b/server/modules/providers/list/codex/codex-runtime.provider.ts
 @@ -11,6 +11,8 @@
@@ -1043,7 +1108,19 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
  import { Codex } from '@openai/codex-sdk';
  import type { ModelReasoningEffort, Thread, ThreadOptions } from '@openai/codex-sdk';
  
-@@ -25,20 +27,63 @@ import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index
+@@ -21,24 +23,74 @@ import {
+   createCompleteMessage,
+   createNormalizedMessage,
+ } from '@/shared/index.js';
+-import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
++import {
++  addWaiting,
++  createNotificationEvent,
++  notifyRunFailed,
++  notifyRunStopped,
++  notifyUserIfEnabled,
++  removeWaiting,
++} from '@/modules/notifications/index.js';
  import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/index.js';
  // Not re-exported through the `@/shared/index.js` barrel yet (same seam the
  // Claude side-question provider already uses), so imported directly.
@@ -1110,7 +1187,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
  
  // Codex CLI requires non-whitespace stdin even when --image arguments are
  // present, so attachment-only turns need a small text instruction.
-@@ -62,15 +107,18 @@ function extractCodexTokenBudget(event: AnyRecord) {
+@@ -62,15 +114,18 @@ function extractCodexTokenBudget(event: AnyRecord) {
      return null;
    }
  
@@ -1132,7 +1209,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
      breakdown: {
        input: inputTokens,
        output: outputTokens,
-@@ -295,8 +343,8 @@ async function queryCodex(
+@@ -295,8 +350,8 @@ async function queryCodex(
      ? effort as ModelReasoningEffort
      : undefined;
  
@@ -1143,7 +1220,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
    // Provider-native thread id (starts as the resume id, or is captured from
    // the stream for brand-new sessions).
    let capturedSessionId = providerSessionId;
-@@ -313,6 +361,7 @@ async function queryCodex(
+@@ -313,6 +368,7 @@ async function queryCodex(
      });
    };
    let terminalFailure: { message: string } | null = null;
@@ -1151,7 +1228,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
    // Codex surfaces API failures as streamed error items/turn.failed events, and
    // then the SDK also throws "Codex Exec exited with code N: <stderr>" once the
    // process dies. Showing both means the rendered error is followed by a raw
-@@ -323,28 +372,55 @@ async function queryCodex(
+@@ -323,28 +379,77 @@ async function queryCodex(
    // Session-map key: the app session id when the caller supplied one, else
    // the provider-native thread id once captured (legacy/direct API callers).
    const sessionKey = () => sessionId || capturedSessionId || null;
@@ -1169,6 +1246,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
 +      clearTimeout(timer);
 +      interactiveRequests.delete(rpcId);
 +      pendingCodexPrompts.delete(requestId);
++      removeWaiting(requestId);
 +      sendMessage(ws, createNormalizedMessage({
 +        kind: reason ? 'permission_cancelled' : 'permission_resolved',
 +        requestId, sessionId: sessionKey(), provider: 'codex', ...(reason ? { reason } : {}),
@@ -1189,16 +1267,37 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
 +      },
 +    });
 +    sendMessage(ws, createNormalizedMessage({ kind: 'permission_request', requestId, toolName, input, context, sessionId: sessionKey(), provider: 'codex' }));
++    addWaiting({ key: requestId, userId: ws?.userId, sessionId: sessionKey(), toolName, input });
++    notifyCodexRequest('permission.required', requestId, { toolName });
 +  };
  
-   try {
+-  try {
 -    // The SDK finds the bundled CLI by itself; the user's own Codex is handed
 -    // over with the PATH helpers the SDK would otherwise add for the bundle.
 -    const cli = resolveCodexCli();
 -    codex = cli?.source === 'user'
 -      ? new Codex({ codexPathOverride: cli.executablePath, env: createCodexProcessEnv(cli) })
 -      : new Codex();
--
++  const notifyCodexRequest = (code: string, requestId: string, meta: AnyRecord) => {
++    notifyUserIfEnabled({
++      userId: ws?.userId || null,
++      event: (createNotificationEvent as (event: AnyRecord) => unknown)({
++        provider: 'codex',
++        sessionId: sessionKey(),
++        kind: 'action_required',
++        code,
++        meta: { ...meta, sessionName: sessionSummary },
++        severity: 'warning',
++        requiresUserAction: true,
++        dedupeKey: `codex:${code}:${sessionKey() || 'none'}:${requestId}`,
++      }),
++    });
++  };
++
++  // A new user turn supersedes (or answers) the session's async questions.
++  removeWaiting(`codex-async:${sessionKey()}`);
+ 
++  try {
      const threadOptions: ThreadOptions = {
 -      workingDirectory,
 -      skipGitRepoCheck: true,
@@ -1225,7 +1324,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
      }
  
      const registerSession = (id: string | null) => {
-@@ -352,18 +428,14 @@ async function queryCodex(
+@@ -352,18 +457,14 @@ async function queryCodex(
          return;
        }
        activeCodexSessions.set(id, {
@@ -1246,7 +1345,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
      // Execute with streaming. Turns with image attachments send structured
      // input items so Codex reads the images from their local asset paths.
      const promptWithFiles = appendFilesInputTag(command, files);
-@@ -374,9 +446,9 @@ async function queryCodex(
+@@ -374,9 +475,9 @@ async function queryCodex(
      const turnInput = normalizedImages.length > 0
        ? buildCodexInputItems(promptWithImageFallback, normalizedImages, workingDirectory)
        : promptWithFiles;
@@ -1259,7 +1358,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
  
      for await (const event of streamedTurn.events) {
        // Capture thread/session id lazily from the stream (Codex emits this asynchronously).
-@@ -421,20 +493,42 @@ async function queryCodex(
+@@ -421,20 +522,45 @@ async function queryCodex(
          continue;
        }
  
@@ -1286,6 +1385,9 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
 +            id: input.itemId, sessionId: sessionKey(), provider: 'codex', kind: 'tool_use',
 +            toolId: input.itemId, toolName: 'AskUserQuestion', toolInput: input, status: 'completed',
 +          }));
++          // Outlives the run: cleared by the session's next user turn, which is also how it is answered.
++          addWaiting({ key: `codex-async:${sessionKey()}`, userId: ws?.userId, sessionId: sessionKey(), toolName: 'AskUserQuestion', input });
++          notifyCodexRequest('question.asked', input.itemId, { message: input.questions[0].question });
 +          continue;
 +        }
 +      }
@@ -1308,7 +1410,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
          // Notifications are app-facing, so they carry the app session id.
          notifyRunFailed({
            userId: ws?.userId || null,
-@@ -447,6 +541,7 @@ async function queryCodex(
+@@ -447,6 +573,7 @@ async function queryCodex(
  
        // Extract and send token usage if available (normalized to match Claude format)
        if (event.type === 'turn.completed') {
@@ -1316,7 +1418,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
          const tokenBudget = extractCodexTokenBudget(event);
          if (tokenBudget) {
            sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
-@@ -459,10 +554,13 @@ async function queryCodex(
+@@ -459,10 +586,13 @@ async function queryCodex(
      const runSession = activeCodexSessions.get(sessionKey() || '');
      const runAborted = runSession?.status === 'aborted' || abortController.signal.aborted;
      if (!runAborted) {
@@ -1331,7 +1433,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
          exitCode: terminalFailure ? 1 : 0,
        }));
        if (!terminalFailure) {
-@@ -481,10 +579,7 @@ async function queryCodex(
+@@ -481,10 +611,7 @@ async function queryCodex(
    } catch (error) {
      const session = activeCodexSessions.get(sessionKey() || '');
      const runError = error instanceof Error ? error : new Error(String(error));
@@ -1343,7 +1445,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
  
      if (!wasAborted) {
        console.error('[Codex] Error:', error);
-@@ -512,14 +607,12 @@ async function queryCodex(
+@@ -512,14 +639,12 @@ async function queryCodex(
            error
          });
        }
@@ -1360,7 +1462,7 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
      // Update session status
      if (sessionKey()) {
        const session = activeCodexSessions.get(sessionKey() || '');
-@@ -588,10 +681,32 @@ async function askCodexSideQuestion(
+@@ -588,10 +713,36 @@ async function askCodexSideQuestion(
    }
  }
  
@@ -1372,7 +1474,11 @@ index 2fcf0d4bc3e89cbb196ef5da8d6227aa93c7dc77..afb1e5cde644ce71a2a2489e2d035a40
 +  const input = images.length
 +    ? buildCodexInputItems(filesPrompt.trim() ? filesPrompt : CODEX_IMAGE_ONLY_PROMPT, images, session.workingDirectory)
 +    : filesPrompt;
-+  return session.steer(input, options.messageId);
++  const steered = await session.steer(input, options.messageId);
++  if (steered) {
++    removeWaiting(`codex-async:${sessionId}`);
++  }
++  return steered;
 +}
 +
  /** Used by the providers module's CodexProvider to run and abort SDK turns. */
@@ -1591,6 +1697,68 @@ index 0000000000000000000000000000000000000000..3f005b3a89812974280c3f24e431b8bc
 +  void result.then(() => events.push(null), (error) => events.destroy(error));
 +  return { events, steer: (message: Parameters<typeof appServerInput>[0], messageId: string) => steer?.(message, messageId) ?? Promise.resolve(false) };
 +}
+diff --git a/server/modules/providers/list/opencode/opencode-runtime.provider.ts b/server/modules/providers/list/opencode/opencode-runtime.provider.ts
+index 6c723a70011ba11232fb6b24323e8480a3b0e09b..7380640c96eab04855023b5bd0f2a127fc76fbed 100644
+--- a/server/modules/providers/list/opencode/opencode-runtime.provider.ts
++++ b/server/modules/providers/list/opencode/opencode-runtime.provider.ts
+@@ -60,6 +60,8 @@ import {
+   notifyRunFailed,
+   notifyRunStopped,
+   notifyUserIfEnabled,
++  addWaiting,
++  removeWaiting,
+ } from '@/modules/notifications/index.js';
+ import {
+   createCompleteMessage,
+@@ -972,6 +974,7 @@ async function runOpenCodeTurn(
+         }
+         clearTimeout(pending.timer);
+         pendingPrompts.delete(prompt.requestId);
++        removeWaiting(prompt.requestId);
+         turnPromptIds.delete(prompt.requestId);
+         send(createNormalizedMessage({
+           kind: reason ? 'permission_cancelled' : 'permission_resolved',
+@@ -984,6 +987,7 @@ async function runOpenCodeTurn(
+     };
+ 
+     pendingPrompts.set(prompt.requestId, pending);
++    addWaiting({ key: prompt.requestId, userId, sessionId: pending.sessionId, toolName: prompt.toolName, input: prompt.input });
+     turnPromptIds.add(prompt.requestId);
+     if (prompt.timeoutMs > 0) {
+       pending.timer = setTimeout(() => {
+@@ -1078,7 +1082,7 @@ async function runOpenCodeTurn(
+       sessionId: turnSessionId(),
+       kind: 'action_required',
+       code: 'agent.notification',
+-      meta: { message: request.questions[0]?.question || 'OpenCode has a question for you', sessionName: sessionSummary },
++      meta: { message: request.questions[0]?.question || 'OpenCode has a question for you', sessionName: sessionSummary, event: 'question' },
+       severity: 'warning',
+       requiresUserAction: true,
+       dedupeKey: `opencode:question:${turnSessionId()}:${request.id}`,
+diff --git a/server/modules/providers/provider.routes.ts b/server/modules/providers/provider.routes.ts
+index 663ef436f2f6d037cc9a92777ba8c0c88c24b71d..3e27ada38c10e6cf90324e8da507af58cadcfd33 100644
+--- a/server/modules/providers/provider.routes.ts
++++ b/server/modules/providers/provider.routes.ts
+@@ -1,5 +1,6 @@
+ import express, { type Request, type Response } from 'express';
+ 
++import { listWaitingSessions } from '@/modules/notifications/index.js';
+ import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
+ import { claudeSettingsPermissionsService } from '@/modules/providers/services/claude-settings-permissions.service.js';
+ import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
+@@ -974,9 +975,10 @@ router.post(
+ 
+ router.get(
+   '/sessions/running',
+-  asyncHandler(async (_req: Request, res: Response) => {
++  asyncHandler(async (req: Request, res: Response) => {
+     const sessions = await sessionsService.listRunningSessions();
+-    res.json(createApiSuccessResponse({ sessions }));
++    const waiting = listWaitingSessions((req as Request & { user?: { id?: unknown } }).user?.id);
++    res.json(createApiSuccessResponse({ sessions, waiting }));
+   }),
+ );
+ 
 diff --git a/server/modules/providers/services/provider-capabilities.service.ts b/server/modules/providers/services/provider-capabilities.service.ts
 index 1f2d5219f9ee5b64c5aca9b9e36bddfbf12eaed2..af46b0ae74f6fdcf8eca45a735683aee4e526175 100644
 --- a/server/modules/providers/services/provider-capabilities.service.ts
@@ -1973,6 +2141,89 @@ index 0000000000000000000000000000000000000000..2679f4a408a71eaee91340c77d149800
 +  assert.equal(messages.find(({ content }) => content === 'Steered reply')?.kind, 'text');
 +  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
 +  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0, 0]);
++});
+diff --git a/server/modules/providers/tests/codex-async-waiting.test.ts b/server/modules/providers/tests/codex-async-waiting.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b697488da01885bed2a5233d1afc255225e0afb8
+--- /dev/null
++++ b/server/modules/providers/tests/codex-async-waiting.test.ts
+@@ -0,0 +1,77 @@
++import assert from 'node:assert/strict';
++import { mkdtemp, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
++import test from 'node:test';
++
++import { closeConnection, initializeDatabase, sessionsDb, userDb } from '@/modules/database/index.js';
++import { listWaitingSessions, registerChatSocket, unregisterChatSocket } from '@/modules/notifications/index.js';
++import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
++import { codexRuntime } from '@/modules/providers/list/codex/codex-runtime.provider.js';
++import type { ProviderRuntimeContext } from '@/shared/index.js';
++
++type Frame = Record<string, unknown>;
++
++/** An isolated DB with one user, their session and their chat socket. */
++async function withUser(runTest: (context: { userId: number; frames: Frame[] }) => Promise<void>): Promise<void> {
++  const previousDatabasePath = process.env.DATABASE_PATH;
++  const directory = await mkdtemp(path.join(tmpdir(), 'codex-waiting-'));
++  closeConnection();
++  process.env.DATABASE_PATH = path.join(directory, 'auth.db');
++  await initializeDatabase();
++
++  const frames: Frame[] = [];
++  const socket = { readyState: 1, send: (data: string) => { frames.push(JSON.parse(data)); } };
++  try {
++    const userId = Number(userDb.createUser('waiter', 'x').id);
++    sessionsDb.createAppSession('app-id', 'codex', directory, 'My chat');
++    registerChatSocket(socket, userId);
++    await runTest({ userId, frames });
++  } finally {
++    unregisterChatSocket(socket);
++    closeConnection();
++    if (previousDatabasePath === undefined) delete process.env.DATABASE_PATH;
++    else process.env.DATABASE_PATH = previousDatabasePath;
++    await rm(directory, { recursive: true, force: true });
++  }
++}
++
++test('a Codex async question stays waiting after its run until the next user turn', async (t) => {
++  const fakeServer = `
++    const readline = require('node:readline');
++    const write = (value) => console.log(JSON.stringify(value));
++    const notify = (method, value) => write({ method, params: { threadId: 'thread', ...value } });
++    readline.createInterface({ input: process.stdin }).on('line', (line) => {
++      const { id, method, params } = JSON.parse(line);
++      if (method === 'initialize') write({ id, result: {} });
++      if (method === 'thread/start' || method === 'thread/resume') write({ id, result: { thread: { id: 'thread' } } });
++      if (method === 'turn/start') {
++        write({ id, result: { turn: { id: 'turn' } } });
++        notify('turn/started', { turn: { id: 'turn' } });
++        if (params.input[0].text === 'Start') notify('item/completed', { item: {
++          type: 'agentMessage', id: 'ask', delivery: 'async', text: 'Which region?',
++          questions: [{ title: 'Which region?', options: null }],
++        } });
++        notify('turn/completed', { turn: { id: 'turn', status: 'completed' } });
++      }
++    });`;
++  t.mock.method(codexAppServer, 'resolveCommand', () => ({ command: process.execPath, args: ['-e', fakeServer, '--'], env: process.env }));
++  const context: ProviderRuntimeContext = {
++    resolveProviderSessionId: () => null,
++    resolveResumeModel: async () => 'test-model',
++    getProviderModels: async () => ({ OPTIONS: [], DEFAULT: 'test-model' }),
++    normalizeMessage: () => [],
++    isProviderInstalled: async () => true,
++  };
++
++  await withUser(async ({ userId, frames }) => {
++    const writer = { isWebSocketWriter: true, userId, send: () => {} };
++
++    await codexRuntime.run('Start', { sessionId: 'app-id', cwd: process.cwd() }, writer, context);
++    assert.deepEqual(listWaitingSessions(userId).map(({ kind, label }) => [kind, label]), [['question', 'Which region?']]);
++    assert.equal(frames.filter((frame) => frame.event === 'question').length, 1);
++
++    await codexRuntime.run('Europe', { sessionId: 'app-id', cwd: process.cwd() }, writer, context);
++    assert.deepEqual(listWaitingSessions(userId), []);
++  });
 +});
 diff --git a/server/modules/providers/tests/codex-runtime.test.ts b/server/modules/providers/tests/codex-runtime.test.ts
 index 8d986f83ba6691824efd73056c144350867bc581..9db82a829692e7b2f3e5233653cbdff61c254c57 100644

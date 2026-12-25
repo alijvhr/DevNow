@@ -30,10 +30,18 @@ index bbaa256d114e97e353879a76913659e2e2c41d21..70cd0892b013c0d196ab6f3aaf969019
        Proxy-->>Client: close(4404, "Plugin not running")
      else Port found
 diff --git a/server/modules/websocket/services/chat-websocket.service.ts b/server/modules/websocket/services/chat-websocket.service.ts
-index efaa649831ac76ce6e2d8d8826fbffb7528714af..9f2378495d7fc9a6d1bf23cd05e3913dd92d1992 100644
+index efaa649831ac76ce6e2d8d8826fbffb7528714af..2bba8c82646e2fbe5bf93b14859c0020f9900884 100644
 --- a/server/modules/websocket/services/chat-websocket.service.ts
 +++ b/server/modules/websocket/services/chat-websocket.service.ts
-@@ -624,7 +624,9 @@ async function handleChatSteer(
+@@ -12,6 +12,7 @@ import {
+   sideQuestionsService,
+ } from '@/modules/providers/index.js';
+ import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
++import { registerChatSocket, unregisterChatSocket } from '@/modules/notifications/index.js';
+ import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
+ import {
+   getGlobalImageAssetsDir,
+@@ -624,7 +625,9 @@ async function handleChatSteer(
    }
  
    const run = chatRunRegistry.getRun(sessionId);
@@ -44,7 +52,7 @@ index efaa649831ac76ce6e2d8d8826fbffb7528714af..9f2378495d7fc9a6d1bf23cd05e3913d
      ? await dependencies.runtime.steer(provider, sessionId, content, {
        images: attachments.filter(isImageAttachmentDescriptor),
        files: attachments.filter((descriptor) => !isImageAttachmentDescriptor(descriptor)),
-@@ -671,7 +673,11 @@ async function handleChatAbort(
+@@ -671,7 +674,11 @@ async function handleChatAbort(
  
    const run = chatRunRegistry.getRun(sessionId);
    if (!run || run.status !== 'running') {
@@ -57,6 +65,22 @@ index efaa649831ac76ce6e2d8d8826fbffb7528714af..9f2378495d7fc9a6d1bf23cd05e3913d
      return;
    }
  
+@@ -920,6 +927,8 @@ export function handleChatConnection(
+   connectedClients.add(ws);
+ 
+   const userId = readRequestUserId(request);
++  // Per-user frames (notifications, waiting chats) are filtered by this.
++  registerChatSocket(ws, userId);
+ 
+   ws.on('message', async (rawMessage) => {
+     try {
+@@ -970,5 +979,6 @@ export function handleChatConnection(
+   ws.on('close', () => {
+     console.log('[INFO] Chat client disconnected');
+     connectedClients.delete(ws);
++    unregisterChatSocket(ws);
+   });
+ }
 diff --git a/server/modules/websocket/services/plugin-websocket-proxy.service.ts b/server/modules/websocket/services/plugin-websocket-proxy.service.ts
 index 34e86ac655dd172537f4966260bf025da765304a..b817129e7569d7a2e4da352930f8bf3638690ac5 100644
 --- a/server/modules/websocket/services/plugin-websocket-proxy.service.ts

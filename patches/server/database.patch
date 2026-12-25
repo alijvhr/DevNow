@@ -1,3 +1,124 @@
+diff --git a/server/modules/database/repositories/notification-preferences.ts b/server/modules/database/repositories/notification-preferences.ts
+index 1406b8e95712b01daaddd091b4a864ce2aba0b46..d1c3efb391ba9b62fef9fccc1ee1289ca90b0749 100644
+--- a/server/modules/database/repositories/notification-preferences.ts
++++ b/server/modules/database/repositories/notification-preferences.ts
+@@ -6,58 +6,65 @@
+ 
+ import { getConnection } from '@/modules/database/connection.js';
+ 
++const NOTIFICATION_EVENTS = [
++  'responseReady', 'question', 'approval', 'scheduledSent', 'scheduledFailed', 'backgroundDone', 'error',
++] as const;
++
++/** The pre-table `events` switch each row is seeded from; scheduled events had none, so they start on. */
++const LEGACY_EVENT_KEYS: Partial<Record<typeof NOTIFICATION_EVENTS[number], string>> = {
++  responseReady: 'stop',
++  backgroundDone: 'stop',
++  question: 'actionRequired',
++  approval: 'actionRequired',
++  error: 'error',
++};
++
++type EventChannels = { inApp: boolean; webPush: boolean; sound: boolean };
++
+ type NotificationPreferences = {
+   channels: {
+-    inApp: boolean;
+     webPush: boolean;
+     desktop: boolean;
+-    sound: boolean;
+     [key: string]: boolean;
+   };
+-  events: {
+-    actionRequired: boolean;
+-    stop: boolean;
+-    error: boolean;
+-  };
++  events: Record<typeof NOTIFICATION_EVENTS[number], EventChannels>;
+ };
+ 
+-const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+-  channels: {
+-    inApp: false,
+-    webPush: false,
+-    desktop: false,
+-    sound: true,
+-  },
+-  events: {
+-    actionRequired: true,
+-    stop: true,
+-    error: true,
+-  },
+-};
++function readRecord(value: unknown): Record<string, unknown> {
++  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
++}
+ 
++/**
++ * Validates saved or submitted preferences, migrating the old shape (one switch
++ * per event plus a `channels.sound` master) into the events x channels table.
++ */
+ function normalizeNotificationPreferences(value: unknown): NotificationPreferences {
+-  const source = value && typeof value === 'object' ? (value as Record<string, any>) : {};
+-  const sourceChannels = source.channels && typeof source.channels === 'object'
+-    ? source.channels as Record<string, unknown>
+-    : {};
++  const source = readRecord(value);
++  const sourceChannels = readRecord(source.channels);
++  const sourceEvents = readRecord(source.events);
+   const extraChannels = Object.fromEntries(
+     Object.entries(sourceChannels)
+       .filter(([key, channelValue]) => !['inApp', 'webPush', 'desktop', 'sound'].includes(key) && typeof channelValue === 'boolean')
+   ) as Record<string, boolean>;
+ 
++  const events = Object.fromEntries(NOTIFICATION_EVENTS.map((key) => {
++    const saved = sourceEvents[key];
++    if (saved && typeof saved === 'object') {
++      const row = readRecord(saved);
++      return [key, { inApp: row.inApp !== false, webPush: row.webPush !== false, sound: row.sound !== false }];
++    }
++    const legacyKey = LEGACY_EVENT_KEYS[key];
++    const on = !legacyKey || sourceEvents[legacyKey] !== false;
++    return [key, { inApp: on, webPush: on, sound: on && sourceChannels.sound !== false }];
++  })) as NotificationPreferences['events'];
++
+   return {
+     channels: {
+       ...extraChannels,
+-      inApp: source.channels?.inApp === true,
+-      webPush: source.channels?.webPush === true,
+-      desktop: source.channels?.desktop === true,
+-      sound: source.channels?.sound !== false,
+-    },
+-    events: {
+-      actionRequired: source.events?.actionRequired !== false,
+-      stop: source.events?.stop !== false,
+-      error: source.events?.error !== false,
++      webPush: sourceChannels.webPush === true,
++      desktop: sourceChannels.desktop === true,
+     },
++    events,
+   };
+ }
+ 
+@@ -72,7 +79,7 @@ export const notificationPreferencesDb = {
+       .get(userId) as { preferences_json: string } | undefined;
+ 
+     if (!row) {
+-      const defaults = normalizeNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
++      const defaults = normalizeNotificationPreferences({});
+       db.prepare(
+         'INSERT INTO user_notification_preferences (user_id, preferences_json, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)'
+       ).run(userId, JSON.stringify(defaults));
+@@ -83,7 +90,7 @@ export const notificationPreferencesDb = {
+     try {
+       parsed = JSON.parse(row.preferences_json);
+     } catch {
+-      parsed = DEFAULT_NOTIFICATION_PREFERENCES;
++      parsed = {};
+     }
+     return normalizeNotificationPreferences(parsed);
+   },
 diff --git a/server/modules/database/repositories/scheduled-messages.db.ts b/server/modules/database/repositories/scheduled-messages.db.ts
 index 20fba2cfdecd7f7a7f04e3f7a397728ee1fc2b5c..cb94c538090e5efd22eccfba0a4541bd49f66fa8 100644
 --- a/server/modules/database/repositories/scheduled-messages.db.ts
