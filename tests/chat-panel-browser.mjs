@@ -752,7 +752,7 @@ try {
     const waitingHeader = page.getByTestId('needs-you-header');
     sendWaiting([{ sessionId: sessions.codex, kind: 'approval', since: Date.now(), label: 'Bash' }]);
     await waitingHeader.waitFor();
-    await page.getByTestId('active-now').getByText('Needs you', { exact: true }).waitFor();
+    await page.getByTestId('recent-chats').getByText('Needs you', { exact: true }).waitFor();
     await byButton('Hide sidebar').click();
     await page.getByTestId('needs-you-rail').filter({ hasText: '1' }).waitFor();
     await byButton('Show sidebar').click();
@@ -888,10 +888,6 @@ try {
     await page.clock.setFixedTime(schedulingTime);
     const outboundBeforeScheduling = outbound.length;
     const newChat = byButton('New chat').first();
-    const listOption = async (name) => {
-        await byButton('List options').click();
-        await page.getByRole('menuitemradio', { name, exact: true }).click();
-    };
     const nextSchedule = () => page.waitForResponse((response) =>
         new URL(response.url()).pathname === '/api/scheduled-messages' && response.request().method() === 'POST');
     const scheduleInFifteen = () => addMenu.getByRole('menuitem', { name: /In 15 minutes/ }).click();
@@ -899,14 +895,9 @@ try {
     const scheduledCard = (text) => cancelScheduled.locator('..').filter({ hasText: text });
     // An empty editor shows its placeholder, so read the source.
     const draftText = () => page.locator('form textarea[aria-hidden="true"]').inputValue();
-    const startScheduling = async (text, showConversations = false) => {
-        await listOption('Group by project');
+    const startScheduling = async (text) => {
         await newChat.click();
         await page.waitForURL(origin + '/');
-        if (showConversations) {
-            await listOption('Most recent first');
-            await page.getByTestId('recent-conversations-list').getByRole('link').first().waitFor();
-        }
         await markdownDraft.fill(text);
         await chooseAdd(/^Send later/);
     };
@@ -924,12 +915,12 @@ try {
     };
     const dueInFifteen = new Date(schedulingTime.getTime() + 15 * 60_000).toISOString();
     const firstScheduledDraft = 'Schedule the first message';
-    await startScheduling(firstScheduledDraft, true);
+    await startScheduling(firstScheduledDraft);
     const firstSchedule = nextSchedule();
     await scheduleInFifteen();
     const firstScheduled = await confirmScheduled(await firstSchedule, firstScheduledDraft, dueInFifteen);
     await page.waitForFunction((id) =>
-        document.querySelector('[data-testid="recent-conversations-list"] a')?.getAttribute('href') === '/session/' + id,
+        document.querySelector('[data-testid="recent-chats-list"] a')?.getAttribute('href') === '/session/' + id,
     firstScheduled.sessionId);
     await page.reload();
     await scheduledCard(firstScheduledDraft).waitFor();
@@ -1006,7 +997,6 @@ try {
     assert.equal(outbound.length, outboundBeforeScheduling);
     console.log('Chromium verified scheduling a first message, editing its text and time, retrying failed saves, and reloading and cancelling it.');
 
-    await listOption('Group by project');
     await newChat.click();
     await page.waitForURL(origin + '/');
     const freshDraft = 'Keep this draft when Ponytail starts a new chat';
@@ -1024,7 +1014,6 @@ try {
     await mkdir(otherProject);
     await post('/api/projects/create-project', { path: otherProject, customName: 'Second Project' }, token);
     await page.reload();
-    await listOption('Group by project');
     const rows = page.getByTestId('project-row');
     const firstRow = rows.filter({ hasText: 'Chat Panel Test' });
     const secondRow = rows.filter({ hasText: 'Second Project' });

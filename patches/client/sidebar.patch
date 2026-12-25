@@ -418,7 +418,7 @@ index 0ba77fb4c691c928a2bd74526b6c72fb2cebfddf..df56e6c1c03f8005755d46a210f012d8
      document.addEventListener('visibilitychange', refreshVisible);
      return () => {
 diff --git a/src/modules/sidebar/Sidebar.tsx b/src/modules/sidebar/Sidebar.tsx
-index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea19897551b94f0fb 100644
+index b17c09bce7ed94feaa78a67bf417dd87ff012670..bd719dbf990303ccf16852e8a1a9a473dc2dd698 100644
 --- a/src/modules/sidebar/Sidebar.tsx
 +++ b/src/modules/sidebar/Sidebar.tsx
 @@ -5,10 +5,11 @@ import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
@@ -493,15 +493,21 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
      deletingProjects,
      pendingDeletion,
      showVersionModal,
-@@ -105,7 +109,6 @@ function Sidebar({
+@@ -105,13 +109,8 @@ function Sidebar({
      archivedSessionsCount,
      isArchivedSessionsLoading,
      recentConversations,
 -    recentConversationsTotal,
-     recentConversationsHasMore,
-     isRecentConversationsLoading,
-     isLoadingMoreRecentConversations,
-@@ -169,6 +172,8 @@ function Sidebar({
+-    recentConversationsHasMore,
+-    isRecentConversationsLoading,
+-    isLoadingMoreRecentConversations,
+     recentConversationsError,
+     reloadRecentConversations,
+-    loadMoreRecentConversations,
+     toggleProject,
+     handleSessionClick,
+     toggleStarProject,
+@@ -169,6 +168,8 @@ function Sidebar({
      keepProjectsExpanded: preferences.keepProjectsExpanded,
    });
  
@@ -510,7 +516,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
    useEffect(() => {
      if (typeof document === 'undefined') {
        return;
-@@ -178,7 +183,15 @@ function Sidebar({
+@@ -178,7 +179,15 @@ function Sidebar({
      document.body.classList.toggle('pwa-mode', isPWA);
    }, [isPWA]);
  
@@ -527,7 +533,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
      void paletteOps.refreshProjects();
    };
  
-@@ -207,17 +220,15 @@ function Sidebar({
+@@ -207,17 +216,15 @@ function Sidebar({
      initialSessionsLoaded,
      currentTime,
      deletingProjects,
@@ -546,7 +552,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
      onToggleStarProject: toggleStarProject,
      onStartEditingProject: startEditingProject,
      onCancelEditingProject: cancelRename,
-@@ -240,6 +251,26 @@ function Sidebar({
+@@ -240,6 +247,26 @@ function Sidebar({
      t,
    };
  
@@ -573,7 +579,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
    return (
      <SessionPinsProvider projects={projects}>
          <SidebarModals
-@@ -266,39 +297,31 @@ function Sidebar({
+@@ -266,85 +293,47 @@ function Sidebar({
  
        {isSidebarCollapsed ? (
          <SidebarCollapsed
@@ -601,9 +607,9 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
              isArchivedSessionsLoading={isArchivedSessionsLoading}
              recentConversations={recentConversations}
 -            recentConversationsTotal={recentConversationsTotal}
-             recentConversationsHasMore={recentConversationsHasMore}
-             isRecentConversationsLoading={isRecentConversationsLoading}
-             isLoadingMoreRecentConversations={isLoadingMoreRecentConversations}
+-            recentConversationsHasMore={recentConversationsHasMore}
+-            isRecentConversationsLoading={isRecentConversationsLoading}
+-            isLoadingMoreRecentConversations={isLoadingMoreRecentConversations}
              recentConversationsError={recentConversationsError}
              searchFilter={searchFilter}
              onSearchFilterChange={setSearchFilter}
@@ -617,7 +623,12 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
              conversationResults={conversationResults}
              isSearching={isSearching}
              searchProgress={searchProgress}
-@@ -310,41 +333,15 @@ function Sidebar({
+             onRestoreArchivedProject={restoreArchivedProject}
+-            onLoadMoreRecentConversations={loadMoreRecentConversations}
+-            onRetryRecentConversations={reloadRecentConversations}
++            onRetryRecentConversations={() => void reloadRecentConversations()}
+             onArchivedSessionClick={openArchivedSession}
+             onRestoreArchivedSession={restoreArchivedSession}
              onDeleteArchivedSession={(session) => {
                showDeleteSessionConfirmation(session.sessionId, session.sessionTitle);
              }}
@@ -662,7 +673,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
              releaseInfo={releaseInfo}
              latestVersion={latestVersion}
              currentVersion={currentVersion}
-@@ -353,7 +350,6 @@ function Sidebar({
+@@ -353,7 +342,6 @@ function Sidebar({
              projectListProps={projectListProps}
              t={t}
            />
@@ -670,110 +681,6 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..3c4da71eef0fc1f4f0a5f40ea1989755
        )}
  
      </SessionPinsProvider>
-diff --git a/src/modules/sidebar/SidebarActiveNow.tsx b/src/modules/sidebar/SidebarActiveNow.tsx
-new file mode 100644
-index 0000000000000000000000000000000000000000..131b2e281abcbbc69120832ca74d11063aec8be4
---- /dev/null
-+++ b/src/modules/sidebar/SidebarActiveNow.tsx
-@@ -0,0 +1,98 @@
-+import { useMemo } from 'react';
-+import { Loader2 } from 'lucide-react';
-+import type { TFunction } from 'i18next';
-+
-+import { LetterTile } from '@/shared/ui';
-+import { cn } from '@/shared/utils';
-+import type { Project, ProjectSession, SessionWithProvider, WaitingSession } from '@/shared/types';
-+import NeedsYouBadge from '@/modules/sidebar/NeedsYouBadge';
-+import { createSessionViewModel, getAllSessions } from '@/modules/sidebar/utils/sidebarProjectFormatting';
-+import { SIDEBAR_HEADING, SIDEBAR_ROW } from '@/modules/sidebar/utils/sidebarRowStyles';
-+
-+type SidebarActiveNowProps = {
-+  projects: Project[];
-+  waitingSessions: ReadonlyMap<string, WaitingSession>;
-+  activeSessions: ReadonlySet<string>;
-+  backgroundSessionIds: ReadonlySet<string>;
-+  selectedSession: ProjectSession | null;
-+  currentTime: Date;
-+  onSelect: (projectId: string | null, sessionId: string, provider: string) => void;
-+  t: TFunction;
-+};
-+
-+type ActiveChat = { id: string; project: Project | null; session: SessionWithProvider | null; waiting: WaitingSession | null; background: boolean };
-+
-+/** Every chat that waits on the user (longest wait first), then every chat replying, then every chat whose agents or commands still run. */
-+export function listActiveChats(
-+  projects: Project[],
-+  waitingSessions: ReadonlyMap<string, WaitingSession>,
-+  activeSessions: ReadonlySet<string>,
-+  backgroundSessionIds: ReadonlySet<string>,
-+): ActiveChat[] {
-+  const ids = [
-+    ...[...waitingSessions.values()].sort((a, b) => a.since - b.since).map(({ sessionId }) => sessionId),
-+    ...[...activeSessions]
-+      .filter((id) => !waitingSessions.has(id))
-+      .sort((a, b) => Number(backgroundSessionIds.has(a)) - Number(backgroundSessionIds.has(b))),
-+  ];
-+  if (ids.length === 0) return [];
-+  const owners = new Map(projects.flatMap((project) =>
-+    getAllSessions(project).map((session) => [session.id, { project, session }] as const)));
-+  return ids.map((id) => ({
-+    id,
-+    project: owners.get(id)?.project ?? null,
-+    session: owners.get(id)?.session ?? null,
-+    waiting: waitingSessions.get(id) ?? null,
-+    background: backgroundSessionIds.has(id),
-+  }));
-+}
-+
-+/** First section of the sidebar: what needs the user now, and what is still running. */
-+export default function SidebarActiveNow({
-+  projects,
-+  waitingSessions,
-+  activeSessions,
-+  backgroundSessionIds,
-+  selectedSession,
-+  currentTime,
-+  onSelect,
-+  t,
-+}: SidebarActiveNowProps) {
-+  const chats = useMemo(
-+    () => listActiveChats(projects, waitingSessions, activeSessions, backgroundSessionIds),
-+    [projects, waitingSessions, activeSessions, backgroundSessionIds],
-+  );
-+  if (chats.length === 0) return null;
-+
-+  return (
-+    <section aria-labelledby="sidebar-active-heading" className="mb-2" data-testid="active-now">
-+      <h2 id="sidebar-active-heading" className={cn(SIDEBAR_HEADING, 'px-2.5 py-1.5')}>{t('active.title', 'Active now')}</h2>
-+      {chats.map(({ id, project, session, waiting, background }) => {
-+        // A chat outside the loaded pages has no title here; its question says what it is about.
-+        const title = session ? createSessionViewModel(session, currentTime, t).sessionName : waiting?.label ?? t('active.untitled', 'Chat');
-+        return (
-+          <button
-+            key={id}
-+            type="button"
-+            className={cn(
-+              SIDEBAR_ROW,
-+              waiting && 'bg-attention/40 font-semibold hover:bg-attention/70',
-+              selectedSession?.id === id && 'bg-selected font-semibold hover:bg-selected',
-+            )}
-+            title={waiting?.label ?? title}
-+            onClick={() => onSelect(project?.projectId ?? null, id, session?.__provider ?? 'claude')}
-+          >
-+            {project && <LetterTile id={project.projectId} name={project.displayName} />}
-+            <span className="min-w-0 flex-1 truncate">{title}</span>
-+            {waiting ? <NeedsYouBadge t={t} /> : (
-+              <span className="flex flex-shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-+                <Loader2 className={cn('h-3.5 w-3.5 animate-spin', background ? 'text-purple-500 dark:text-purple-400' : 'text-primary')} aria-hidden="true" />
-+                {background ? t('active.background', 'In background') : t('active.working', 'Working')}
-+              </span>
-+            )}
-+          </button>
-+        );
-+      })}
-+    </section>
-+  );
-+}
 diff --git a/src/modules/sidebar/SidebarArchive.tsx b/src/modules/sidebar/SidebarArchive.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..9fe111ca84ffb9edd26dcd5caaca0222033ab4dd
@@ -1108,13 +1015,13 @@ index e806e7f4cd51d890e5cd35efc1e6cb4416dce488..a5a7e9160bc626c28e733c3b8e977c6f
    );
  }
 diff --git a/src/modules/sidebar/SidebarContent.tsx b/src/modules/sidebar/SidebarContent.tsx
-index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4ef375e0b 100644
+index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d60606d9bf281 100644
 --- a/src/modules/sidebar/SidebarContent.tsx
 +++ b/src/modules/sidebar/SidebarContent.tsx
-@@ -1,107 +1,32 @@
+@@ -1,114 +1,33 @@
 -import { type ReactNode } from 'react';
 -import { Activity, Archive, Folder, MessageSquare, RotateCcw, Search, Trash2 } from 'lucide-react';
-+import { ArrowLeft, Archive, Clock, FolderTree, ListChecks, ListFilter, Plus, RefreshCw } from 'lucide-react';
++import { ArrowLeft, Archive, ListChecks, ListFilter, Plus, RefreshCw } from 'lucide-react';
  import type { TFunction } from 'i18next';
  
 -import { LLMProviderLogo, ScrollArea } from '@/shared/ui';
@@ -1123,13 +1030,11 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 +import { ActionMenu, Button, ScrollArea } from '@/shared/ui';
 +import { cn } from '@/shared/utils';
 +import type { ArchivedProjectListItem, ArchivedSessionListItem, ConversationSearchResults, RecentConversationListItem, ReleaseInfo, SearchProgress, SidebarProjectListProps, SidebarSearchMode } from '@/shared/types';
-+import SidebarActiveNow from '@/modules/sidebar/SidebarActiveNow';
 +import SidebarArchive from '@/modules/sidebar/SidebarArchive';
  import SidebarFooter from '@/modules/sidebar/SidebarFooter';
  import SidebarHeader from '@/modules/sidebar/SidebarHeader';
-+import SidebarPinnedSessions from '@/modules/sidebar/SidebarPinnedSessions';
  import SidebarProjectList from '@/modules/sidebar/SidebarProjectList';
- import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
+-import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
 -import SidebarPinnedSessions from '@/modules/sidebar/SidebarPinnedSessions';
 -import SessionPinButton from '@/modules/sidebar/SessionPinButton';
 -
@@ -1203,6 +1108,7 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 -    return b.localeCompare(a);
 -  });
 -}
++import SidebarRecentChats from '@/modules/sidebar/SidebarRecentChats';
 +import SidebarSearchResults from '@/modules/sidebar/SidebarSearchResults';
 +import { SIDEBAR_HEADING, SIDEBAR_ICON_BUTTON } from '@/modules/sidebar/utils/sidebarRowStyles';
  
@@ -1218,9 +1124,9 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
    isArchivedSessionsLoading: boolean;
    recentConversations: RecentConversationListItem[];
 -  recentConversationsTotal: number;
-   recentConversationsHasMore: boolean;
-   isRecentConversationsLoading: boolean;
-   isLoadingMoreRecentConversations: boolean;
+-  recentConversationsHasMore: boolean;
+-  isRecentConversationsLoading: boolean;
+-  isLoadingMoreRecentConversations: boolean;
    recentConversationsError: boolean;
    searchFilter: string;
    onSearchFilterChange: (value: string) => void;
@@ -1228,7 +1134,14 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
    searchMode: SidebarSearchMode;
    onSearchModeChange: (mode: SidebarSearchMode) => void;
    conversationResults: ConversationSearchResults | null;
-@@ -116,12 +41,12 @@ type SidebarContentProps = {
+   isSearching: boolean;
+   searchProgress: SearchProgress | null;
+   onRestoreArchivedProject: (projectId: string) => void;
+-  onLoadMoreRecentConversations: () => void;
+   onRetryRecentConversations: () => void;
+   onArchivedSessionClick: (session: ArchivedSessionListItem) => void;
+   onRestoreArchivedSession: (sessionId: string) => void;
+@@ -116,12 +35,12 @@ type SidebarContentProps = {
    // Conversation result clicks pass back the DB projectId (or null when the
    // server couldn't resolve it). Consumers must handle the null case.
    onConversationResultClick: (projectId: string | null, sessionId: string, provider: string, messageTimestamp?: string | null, messageSnippet?: string | null) => void;
@@ -1242,12 +1155,12 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
    releaseInfo: ReleaseInfo | null;
    latestVersion: string | null;
    currentVersion: string;
-@@ -131,26 +56,20 @@ type SidebarContentProps = {
+@@ -131,44 +50,34 @@ type SidebarContentProps = {
    t: TFunction;
  };
  
 -/** Rendered by Sidebar as the expanded panel body: header, project list, conversation/archive search results, recent conversations and footer. */
-+/** Rendered by Sidebar as the expanded panel: header, what is active now, one list, and the settings menu. */
++/** Rendered by Sidebar as the expanded panel: header, recent chats, projects (or search results, or the archive), and the settings menu. */
  export default function SidebarContent({
 -  isPWA,
    isMobile,
@@ -1260,9 +1173,9 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
    isArchivedSessionsLoading,
    recentConversations,
 -  recentConversationsTotal,
-   recentConversationsHasMore,
-   isRecentConversationsLoading,
-   isLoadingMoreRecentConversations,
+-  recentConversationsHasMore,
+-  isRecentConversationsLoading,
+-  isLoadingMoreRecentConversations,
    recentConversationsError,
    searchFilter,
    onSearchFilterChange,
@@ -1270,7 +1183,12 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
    searchMode,
    onSearchModeChange,
    conversationResults,
-@@ -163,12 +82,12 @@ export default function SidebarContent({
+   isSearching,
+   searchProgress,
+   onRestoreArchivedProject,
+-  onLoadMoreRecentConversations,
+   onRetryRecentConversations,
+   onArchivedSessionClick,
    onRestoreArchivedSession,
    onDeleteArchivedSession,
    onConversationResultClick,
@@ -1284,7 +1202,7 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
    releaseInfo,
    latestVersion,
    currentVersion,
-@@ -177,553 +96,167 @@ export default function SidebarContent({
+@@ -177,553 +86,136 @@ export default function SidebarContent({
    projectListProps,
    t,
  }: SidebarContentProps) {
@@ -1303,43 +1221,9 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 +  // The on-screen keyboard leaves no room for the bottom bar while renaming.
    const isRenamingOnMobile = isMobile && projectListProps.activeRename !== null;
 +  const selectableProject = selectedProject ?? projectListProps.projects.find(({ projectId }) => projectListProps.isProjectExpanded(projectId));
- 
--  return (
--    <div
--      className="flex h-full flex-col bg-background/80 backdrop-blur-sm md:w-full md:select-none"
--      style={{}}
--    >
--      <SidebarHeader
--        isPWA={isPWA}
--        isMobile={isMobile}
--        isLoading={isLoading}
--        projectsCount={projects.length}
--        runningSessionsCount={runningSessionsCount}
--        archivedSessionsCount={archivedSessionsCount}
--        isArchivedSessionsLoading={isArchivedSessionsLoading}
--        searchFilter={searchFilter}
--        onSearchFilterChange={onSearchFilterChange}
--        onClearSearchFilter={onClearSearchFilter}
--        searchMode={searchMode}
--        onSearchModeChange={onSearchModeChange}
--        onRefresh={onRefresh}
--        isRefreshing={isRefreshing}
--        onCreateProject={onCreateProject}
--        onCollapseSidebar={onCollapseSidebar}
--        t={t}
--      />
-+  const heading = isArchive
-+    ? t('archived.title', 'Archive')
-+    : isSearchView || searchMode === 'projects' ? t('projects.title') : t('recent.title', 'Recent chats');
- 
--      <ScrollArea className="flex-1 overflow-y-auto overscroll-contain md:px-1.5 md:py-2">
--        {(showPinsAboveLists || showConversationSearch) && (
--          <SidebarPinnedSessions
--            showSessions={showPinsAboveLists && searchMode === 'conversations'}
--            selectedSession={projectListProps.selectedSession}
--            currentTime={projectListProps.currentTime}
--            sessionActions={projectListProps}
--            onConversationSelect={onConversationResultClick}
++
++  const heading = isArchive ? t('archived.title', 'Archive') : t('projects.title');
++
 +  const renderList = () => {
 +    if (isArchive) {
 +      return (
@@ -1368,8 +1252,54 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 +            currentTime={currentTime}
 +            hasProjectMatches={filteredProjects.length > 0}
 +            onSelect={onConversationResultClick}
-             t={t}
-           />
++            t={t}
++          />
++        </>
++      );
++    }
++    return <SidebarProjectList {...projectListProps} />;
++  };
+ 
+   return (
+-    <div
+-      className="flex h-full flex-col bg-background/80 backdrop-blur-sm md:w-full md:select-none"
+-      style={{}}
+-    >
++    <nav aria-label={t('navigation.chatsAndProjects', 'Chats and projects')} className="flex h-full flex-col bg-sidebar md:select-none">
+       <SidebarHeader
+-        isPWA={isPWA}
+-        isMobile={isMobile}
+-        isLoading={isLoading}
+-        projectsCount={projects.length}
+-        runningSessionsCount={runningSessionsCount}
+-        archivedSessionsCount={archivedSessionsCount}
+-        isArchivedSessionsLoading={isArchivedSessionsLoading}
+         searchFilter={searchFilter}
++        searchPlaceholder={isArchive
++          ? t('search.archivedPlaceholder', 'Search archived chats')
++          : t('search.placeholder', 'Search chats and projects')}
+         onSearchFilterChange={onSearchFilterChange}
+-        onClearSearchFilter={onClearSearchFilter}
+-        searchMode={searchMode}
+-        onSearchModeChange={onSearchModeChange}
+-        onRefresh={onRefresh}
+-        isRefreshing={isRefreshing}
+-        onCreateProject={onCreateProject}
++        onNewChat={onNewChat}
+         onCollapseSidebar={onCollapseSidebar}
+         t={t}
+       />
+ 
+-      <ScrollArea className="flex-1 overflow-y-auto overscroll-contain md:px-1.5 md:py-2">
+-        {(showPinsAboveLists || showConversationSearch) && (
+-          <SidebarPinnedSessions
+-            showSessions={showPinsAboveLists && searchMode === 'conversations'}
+-            selectedSession={projectListProps.selectedSession}
+-            currentTime={projectListProps.currentTime}
+-            sessionActions={projectListProps}
+-            onConversationSelect={onConversationResultClick}
+-            t={t}
+-          />
 -        )}
 -        {showConversationSearch ? (
 -          isSearching && !conversationResults ? (
@@ -1550,36 +1480,26 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 -            </div>
 -          ) : null
 -        ) : searchMode === 'conversations' ? (
-+        </>
-+      );
-+    }
-+    return (
-+      <>
-+        <SidebarPinnedSessions
-+          showSessions={searchMode === 'conversations'}
-+          selectedSession={selectedSession}
-+          currentTime={currentTime}
-+          sessionActions={projectListProps}
-+          onConversationSelect={onConversationResultClick}
-+          t={t}
-+        />
-+        {searchMode === 'projects' ? <SidebarProjectList {...projectListProps} /> : (
-           <SidebarRecentConversations
+-          <SidebarRecentConversations
 -            excludePinned={!searchFilter.trim()}
-+            excludePinned
++      <ScrollArea className="flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">
++        {!isArchive && !isSearchView && (
++          <SidebarRecentChats
              conversations={recentConversations}
 -            total={recentConversationsTotal}
-             hasMore={recentConversationsHasMore}
-             isLoading={isRecentConversationsLoading}
-             isLoadingMore={isLoadingMoreRecentConversations}
+-            hasMore={recentConversationsHasMore}
+-            isLoading={isRecentConversationsLoading}
+-            isLoadingMore={isLoadingMoreRecentConversations}
++            projects={projectListProps.projects}
              hasError={recentConversationsError}
 -            selectedSession={projectListProps.selectedSession}
 -            currentTime={projectListProps.currentTime}
 +            selectedSession={selectedSession}
 +            currentTime={currentTime}
              sessionActions={projectListProps}
-             onConversationSelect={onConversationResultClick}
-             onLoadMore={onLoadMoreRecentConversations}
+-            onConversationSelect={onConversationResultClick}
+-            onLoadMore={onLoadMoreRecentConversations}
++            onSelect={onConversationResultClick}
              onRetry={onRetryRecentConversations}
              t={t}
            />
@@ -1691,24 +1611,7 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 -              </div>
 -              {archivedProjects.map((project) => {
 -                const projectSessions = getAllSessions(project);
-+        )}
-+      </>
-+    );
-+  };
-+
-+  return (
-+    <nav aria-label={t('navigation.chatsAndProjects', 'Chats and projects')} className="flex h-full flex-col bg-sidebar md:select-none">
-+      <SidebarHeader
-+        searchFilter={searchFilter}
-+        searchPlaceholder={isArchive
-+          ? t('search.archivedPlaceholder', 'Search archived chats')
-+          : t('search.placeholder', 'Search chats and projects')}
-+        onSearchFilterChange={onSearchFilterChange}
-+        onNewChat={onNewChat}
-+        onCollapseSidebar={onCollapseSidebar}
-+        t={t}
-+      />
- 
+-
 -                return (
 -                  <section
 -                    key={project.projectId}
@@ -1891,18 +1794,6 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 -          )
 -        ) : (
 -          <SidebarProjectList {...projectListProps} includeOffPagePins />
-+      <ScrollArea className="flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">
-+        {!isArchive && !query && (
-+          <SidebarActiveNow
-+            projects={projectListProps.projects}
-+            waitingSessions={projectListProps.waitingSessions}
-+            activeSessions={projectListProps.activeSessions}
-+            backgroundSessionIds={projectListProps.backgroundSessionIds}
-+            selectedSession={selectedSession}
-+            currentTime={currentTime}
-+            onSelect={onConversationResultClick}
-+            t={t}
-+          />
          )}
 +
 +        <div className={cn('flex min-h-9 items-center gap-1', isArchive ? 'pl-0' : 'pl-2.5')}>
@@ -1923,10 +1814,8 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..2cc22025bd5b9ee2141f361a3e3230b4
 +                size="icon"
 +                triggerClassName={cn(SIDEBAR_ICON_BUTTON, isRefreshing && 'animate-pulse')}
 +                items={[
-+                  { key: 'projects', label: t('listOptions.byProject', 'Group by project'), icon: FolderTree, checked: searchMode === 'projects', onSelect: () => onSearchModeChange('projects') },
-+                  { key: 'recent', label: t('listOptions.byRecent', 'Most recent first'), icon: Clock, checked: searchMode === 'conversations', onSelect: () => onSearchModeChange('conversations') },
-+                  { key: 'archived', label: t('listOptions.archived', 'Archived chats'), icon: Archive, showDividerBefore: true, onSelect: () => onSearchModeChange('archived') },
-+                  ...(searchMode === 'projects' && selectableProject ? [{
++                  { key: 'archived', label: t('listOptions.archived', 'Archived chats'), icon: Archive, onSelect: () => onSearchModeChange('archived') },
++                  ...(selectableProject ? [{
 +                    key: 'select',
 +                    label: t('listOptions.select', 'Select several chats'),
 +                    icon: ListChecks,
@@ -2728,32 +2617,51 @@ index 52b863f3b43b19516694f1b42035194dabc94798..00000000000000000000000000000000
 -  );
 -}
 diff --git a/src/modules/sidebar/SidebarPinnedSessions.tsx b/src/modules/sidebar/SidebarPinnedSessions.tsx
-index b76764f78154e1e636b1525f52a072d3530fff10..cf3ad3f89cb5bab1017fecbdbbe8c79edee25f47 100644
+deleted file mode 100644
+index b76764f78154e1e636b1525f52a072d3530fff10..0000000000000000000000000000000000000000
 --- a/src/modules/sidebar/SidebarPinnedSessions.tsx
-+++ b/src/modules/sidebar/SidebarPinnedSessions.tsx
-@@ -12,11 +12,11 @@ export default function SidebarPinnedSessions(props: Pick<ComponentProps<typeof
-   const pins = useSessionPins();
-   if (!pins || (!pins.hasError && (!showSessions || pins.sessions.length === 0))) return null;
-   return (
++++ /dev/null
+@@ -1,40 +0,0 @@
+-import type { ComponentProps } from 'react';
+-
+-import { Button } from '@/shared/ui';
+-import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
+-import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
+-
+-/** Conversations shows all pins; Projects uses this only for retryable pin errors. */
+-export default function SidebarPinnedSessions(props: Pick<ComponentProps<typeof SidebarRecentConversations>,
+-  'selectedSession' | 'currentTime' | 'sessionActions' | 'onConversationSelect' | 't'
+-> & { showSessions?: boolean }) {
+-  const { showSessions = true } = props;
+-  const pins = useSessionPins();
+-  if (!pins || (!pins.hasError && (!showSessions || pins.sessions.length === 0))) return null;
+-  return (
 -    <div className="mx-1 mb-2 border-b border-border/60 pb-2" data-testid="pinned-sessions-section">
-+    <div className="mb-2 border-b border-border pb-2" data-testid="pinned-sessions-section">
-       {pins.hasError && (
+-      {pins.hasError && (
 -        <div role="alert" className="px-2 py-2 text-xs text-muted-foreground">
-+        <div role="alert" className="px-2 py-2 text-sm text-muted-foreground">
-           <p>{props.t('pinned.error', 'Could not load or save session pins. Please try again.')}</p>
+-          <p>{props.t('pinned.error', 'Could not load or save session pins. Please try again.')}</p>
 -          <Button variant="ghost" size="sm" className="mt-1 h-7 text-xs" onClick={() => void pins.refresh()}>
-+          <Button variant="ghost" size="sm" className="mt-1" onClick={() => void pins.refresh()}>
-             {props.t('buttons.retry', { ns: 'common', defaultValue: 'Try again' })}
-           </Button>
-         </div>
-@@ -26,7 +26,6 @@ export default function SidebarPinnedSessions(props: Pick<ComponentProps<typeof
-           {...props}
-           listKind="pinned"
-           conversations={pins.sessions}
+-            {props.t('buttons.retry', { ns: 'common', defaultValue: 'Try again' })}
+-          </Button>
+-        </div>
+-      )}
+-      {showSessions && pins.sessions.length > 0 && (
+-        <SidebarRecentConversations
+-          {...props}
+-          listKind="pinned"
+-          conversations={pins.sessions}
 -          total={pins.sessions.length}
-           hasMore={false}
-           isLoading={false}
-           isLoadingMore={false}
+-          hasMore={false}
+-          isLoading={false}
+-          isLoadingMore={false}
+-          hasError={false}
+-          onLoadMore={() => {}}
+-          onRetry={() => void pins.refresh()}
+-        />
+-      )}
+-    </div>
+-  );
+-}
 diff --git a/src/modules/sidebar/SidebarProjectItem.tsx b/src/modules/sidebar/SidebarProjectItem.tsx
 index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea64537fd5f 100644
 --- a/src/modules/sidebar/SidebarProjectItem.tsx
@@ -3885,74 +3793,387 @@ index c3b2610cba70d23c2b3a6bf433b8277d04055d2c..9fbb6a58f8a930014d7c32acb2ae059d
              </Button>
            )}
          </>
+diff --git a/src/modules/sidebar/SidebarRecentChats.tsx b/src/modules/sidebar/SidebarRecentChats.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..02d9a60e27694643d6e51c6e62f0a1473d8cd4f0
+--- /dev/null
++++ b/src/modules/sidebar/SidebarRecentChats.tsx
+@@ -0,0 +1,204 @@
++import { useCallback, useEffect, useMemo, useRef } from 'react';
++import { Loader2 } from 'lucide-react';
++import type { TFunction } from 'i18next';
++
++import { Button } from '@/shared/ui';
++import { cn } from '@/shared/utils';
++import type { Project, ProjectSession, RecentConversationListItem, SessionRowActions, SessionWithProvider } from '@/shared/types';
++import SidebarSessionItem from '@/modules/sidebar/SidebarSessionItem';
++import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
++import { getAllSessions } from '@/modules/sidebar/utils/sidebarProjectFormatting';
++import { SIDEBAR_HEADING } from '@/modules/sidebar/utils/sidebarRowStyles';
++
++export const RECENT_CHATS_LIMIT = 200;
++
++/** Stands in for the project id of a rename started here, so the same chat's row under its project does not open a second field. */
++const RECENT_LIST = 'recent-chats';
++
++const NO_PINS: RecentConversationListItem[] = [];
++
++type SidebarRecentChatsProps = {
++  /** The newest chats the server listed; `projects` carries what changed since. */
++  conversations: RecentConversationListItem[];
++  projects: Project[];
++  hasError: boolean;
++  selectedSession: ProjectSession | null;
++  currentTime: Date;
++  sessionActions: SessionRowActions;
++  onSelect: (projectId: string | null, sessionId: string, provider: string) => void;
++  onRetry: () => void;
++  t: TFunction;
++};
++
++const toTime = (value: string | null | undefined) => (value && Date.parse(value)) || 0;
++
++/** Chats waiting on the user (longest wait first), then replying, then with background work, then pinned, then the rest by last activity. */
++export function listRecentChats(
++  conversations: RecentConversationListItem[],
++  projects: Project[],
++  pinned: RecentConversationListItem[],
++  { waitingSessions, activeSessions, backgroundSessionIds }: Pick<SessionRowActions, 'waitingSessions' | 'activeSessions' | 'backgroundSessionIds'>,
++): RecentConversationListItem[] {
++  const chats = new Map([...pinned, ...conversations].map((chat) => [chat.sessionId, chat]));
++  // Projects are patched live: they bring new chats, new titles and new activity without a refetch.
++  for (const project of projects) {
++    for (const session of getAllSessions(project)) {
++      const known = chats.get(session.id);
++      const lastActivity = session.lastActivity ?? session.createdAt ?? null;
++      chats.set(session.id, {
++        sessionId: session.id,
++        provider: session.__provider,
++        projectId: project.projectId,
++        projectDisplayName: project.displayName,
++        sessionTitle: session.summary?.trim() || known?.sessionTitle || '',
++        lastActivity: known && toTime(known.lastActivity) > toTime(lastActivity) ? known.lastActivity : lastActivity,
++      });
++    }
++  }
++
++  const active = [...activeSessions];
++  const ids = new Set([
++    ...[...waitingSessions.values()].sort((a, b) => a.since - b.since).map(({ sessionId }) => sessionId),
++    ...active.filter((id) => !backgroundSessionIds.has(id)),
++    ...active,
++    ...pinned.map(({ sessionId }) => sessionId),
++    ...[...chats.values()].sort((a, b) => toTime(b.lastActivity) - toTime(a.lastActivity)).map(({ sessionId }) => sessionId),
++  ]);
++  return [...ids].slice(0, RECENT_CHATS_LIMIT).map((sessionId) => chats.get(sessionId) ?? {
++    // Active, but in none of the loaded lists: its question is all that is known about it.
++    sessionId,
++    provider: 'claude',
++    projectId: null,
++    projectDisplayName: '',
++    sessionTitle: waitingSessions.get(sessionId)?.label ?? '',
++    lastActivity: null,
++  });
++}
++
++type RecentChatRowProps = {
++  chat: RecentConversationListItem;
++  selectedSession: ProjectSession | null;
++  currentTime: Date;
++  sessionActions: SessionRowActions;
++  onSessionSelect: (session: SessionWithProvider, projectId: string) => void;
++  onStartEditingSession: SessionRowActions['onStartEditingSession'];
++  t: TFunction;
++};
++
++/** Hands the memoized row the same session object until something it shows has changed. */
++function RecentChatRow({ chat, selectedSession, currentTime, sessionActions, onSessionSelect, onStartEditingSession, t }: RecentChatRowProps) {
++  const { sessionId, projectId, provider, lastActivity } = chat;
++  // The server titles an unnamed chat with its id.
++  const title = chat.sessionTitle === sessionId ? '' : chat.sessionTitle;
++  const session = useMemo<SessionWithProvider>(() => ({
++    id: sessionId,
++    summary: title,
++    lastActivity: lastActivity ?? undefined,
++    __provider: provider,
++    __projectId: projectId ?? undefined,
++  }), [sessionId, title, lastActivity, provider, projectId]);
++  const hasBackgroundWork = sessionActions.backgroundSessionIds.has(sessionId);
++  const rename = sessionActions.activeRename;
++  const draft = rename?.target === 'session' && rename.projectId === RECENT_LIST && rename.id === sessionId ? rename.draft : null;
++  return (
++    <SidebarSessionItem
++      projectId={projectId}
++      projectName={chat.projectDisplayName}
++      session={session}
++      selectedSession={selectedSession?.id === sessionId ? selectedSession : null}
++      isProcessing={sessionActions.activeSessions.has(sessionId) && !hasBackgroundWork}
++      hasBackgroundWork={hasBackgroundWork}
++      isWaiting={sessionActions.waitingSessions.has(sessionId)}
++      needsAttention={sessionActions.attentionSessionIds.has(sessionId)}
++      currentTime={currentTime}
++      isEditing={draft !== null}
++      renameDraft={draft ?? ''}
++      onRenameDraftChange={sessionActions.onRenameDraftChange}
++      onStartEditingSession={onStartEditingSession}
++      onCancelEditingSession={sessionActions.onCancelEditingSession}
++      onSaveEditingSession={sessionActions.onSaveEditingSession}
++      onSessionSelect={onSessionSelect}
++      onArchiveSession={sessionActions.onArchiveSession}
++      onDeleteSession={sessionActions.onDeleteSession}
++      onForkSession={sessionActions.onForkSession}
++      t={t}
++    />
++  );
++}
++
++/** First section of the sidebar: what needs the user or still runs, then the pinned and the latest chats of every project. */
++export default function SidebarRecentChats({
++  conversations,
++  projects,
++  hasError,
++  selectedSession,
++  currentTime,
++  sessionActions,
++  onSelect,
++  onRetry,
++  t,
++}: SidebarRecentChatsProps) {
++  const pins = useSessionPins();
++  const pinned = pins?.sessions ?? NO_PINS;
++  const { waitingSessions, activeSessions, backgroundSessionIds, onStartEditingSession } = sessionActions;
++  const chats = useMemo(
++    () => listRecentChats(conversations, projects, pinned, { waitingSessions, activeSessions, backgroundSessionIds }),
++    [conversations, projects, pinned, waitingSessions, activeSessions, backgroundSessionIds],
++  );
++  const runningCount = [...activeSessions].filter((id) => !waitingSessions.has(id)).length;
++
++  // Latest onSelect, so its new identity on every sidebar render does not redraw all rows.
++  const onSelectRef = useRef(onSelect);
++  useEffect(() => {
++    onSelectRef.current = onSelect;
++  }, [onSelect]);
++  const selectSession = useCallback((session: SessionWithProvider, projectId: string) => {
++    onSelectRef.current(projectId || null, session.id, session.__provider);
++  }, []);
++  const startRename = useCallback((_projectId: string, sessionId: string, name: string) => {
++    onStartEditingSession(RECENT_LIST, sessionId, name);
++  }, [onStartEditingSession]);
++
++  const errors = [
++    hasError && { text: t('recent.loadFailed', 'Could not load recent chats'), retry: onRetry },
++    pins?.hasError && { text: t('pinned.error', 'Could not load or save session pins. Please try again.'), retry: () => void pins.refresh() },
++  ].filter((error) => !!error);
++  if (chats.length === 0 && errors.length === 0) return null;
++
++  return (
++    <section aria-labelledby="sidebar-recent-heading" className="mb-2" data-testid="recent-chats">
++      <div className="flex min-h-9 items-center gap-2 px-2.5">
++        <h2 id="sidebar-recent-heading" className={cn(SIDEBAR_HEADING, 'min-w-0 flex-1 truncate')}>{t('recent.title', 'Recent chats')}</h2>
++        {runningCount > 0 && (
++          <span className="flex flex-shrink-0 items-center gap-1.5 text-xs font-medium text-primary" data-testid="running-count">
++            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
++            {t('active.runningCount', { defaultValue: '{{count}} running', count: runningCount })}
++          </span>
++        )}
++      </div>
++      {errors.map(({ text, retry }) => (
++        <div key={text} role="alert" className="px-2.5 py-2 text-sm text-muted-foreground">
++          <p>{text}</p>
++          <Button variant="ghost" size="sm" className="mt-1" onClick={retry}>
++            {t('buttons.retry', { ns: 'common', defaultValue: 'Try again' })}
++          </Button>
++        </div>
++      ))}
++      {/* Scrolls on its own so the projects below stay within reach; the padding keeps focus rings unclipped. */}
++      <div className="-mx-0.5 max-h-[45vh] overflow-y-auto p-0.5" data-testid="recent-chats-list">
++        {chats.map((chat) => (
++          <RecentChatRow
++            key={chat.sessionId}
++            chat={chat}
++            selectedSession={selectedSession}
++            currentTime={currentTime}
++            sessionActions={sessionActions}
++            onSessionSelect={selectSession}
++            onStartEditingSession={startRename}
++            t={t}
++          />
++        ))}
++      </div>
++    </section>
++  );
++}
 diff --git a/src/modules/sidebar/SidebarRecentConversations.tsx b/src/modules/sidebar/SidebarRecentConversations.tsx
-index baeffadc50662d2c672ec72e099ce0b6d5962f6f..aefafd26967d22f56eb24d8c0ef3370c6dcd86c4 100644
+deleted file mode 100644
+index baeffadc50662d2c672ec72e099ce0b6d5962f6f..0000000000000000000000000000000000000000
 --- a/src/modules/sidebar/SidebarRecentConversations.tsx
-+++ b/src/modules/sidebar/SidebarRecentConversations.tsx
-@@ -1,13 +1,10 @@
- import { Loader2, MessageSquare } from 'lucide-react';
- import { useEffect, useRef } from 'react';
++++ /dev/null
+@@ -1,336 +0,0 @@
+-import { Loader2, MessageSquare } from 'lucide-react';
+-import { useEffect, useRef } from 'react';
 -import type { MouseEvent } from 'react';
- import type { TFunction } from 'i18next';
- 
+-import type { TFunction } from 'i18next';
+-
 -import { Button, LLMProviderLogo, Tooltip } from '@/shared/ui';
 -import { cn } from '@/shared/utils';
-+import { Button } from '@/shared/ui';
- import type { ProjectSession, RecentConversationListItem, SessionRowActions } from '@/shared/types';
+-import type { ProjectSession, RecentConversationListItem, SessionRowActions } from '@/shared/types';
 -import { formatCompactAge } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 -import SessionOptions from '@/modules/sidebar/SessionOptions';
-+import SidebarSessionItem from '@/modules/sidebar/SidebarSessionItem';
- import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
- 
- type SidebarRecentConversationsProps = {
-@@ -15,7 +12,6 @@ type SidebarRecentConversationsProps = {
-   /** Only remove pinned duplicates while SidebarContent is actually showing the pinned section. */
-   excludePinned?: boolean;
-   conversations: RecentConversationListItem[];
+-import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
+-
+-type SidebarRecentConversationsProps = {
+-  listKind?: 'recent' | 'pinned';
+-  /** Only remove pinned duplicates while SidebarContent is actually showing the pinned section. */
+-  excludePinned?: boolean;
+-  conversations: RecentConversationListItem[];
 -  total: number;
-   hasMore: boolean;
-   isLoading: boolean;
-   isLoadingMore: boolean;
-@@ -39,14 +35,11 @@ type SidebarRecentConversationsProps = {
- 
- function RecentConversationSkeleton() {
-   return (
+-  hasMore: boolean;
+-  isLoading: boolean;
+-  isLoadingMore: boolean;
+-  hasError: boolean;
+-  selectedSession: ProjectSession | null;
+-  currentTime: Date;
+-  /**
+-   * The same row state and callbacks the Projects list hands its rows, so a
+-   * conversation can be renamed, copied, forked or archived from here too.
+-   */
+-  sessionActions: SessionRowActions;
+-  onConversationSelect: (
+-    projectId: string | null,
+-    sessionId: string,
+-    provider: string,
+-  ) => void;
+-  onLoadMore: () => void;
+-  onRetry: () => void;
+-  t: TFunction;
+-};
+-
+-function RecentConversationSkeleton() {
+-  return (
 -    <div className="space-y-1 px-1" aria-label="Loading recent conversations">
-+    <div aria-label="Loading recent chats">
-       {Array.from({ length: 8 }).map((_, index) => (
+-      {Array.from({ length: 8 }).map((_, index) => (
 -        <div key={index} className="flex items-center gap-2 rounded-lg px-2 py-2.5">
 -          <div className="h-7 w-7 animate-pulse rounded-md bg-muted" />
 -          <div className="min-w-0 flex-1 space-y-1.5">
 -            <div className="h-3 animate-pulse rounded bg-muted" style={{ width: `${72 - index * 3}%` }} />
 -            <div className="h-2.5 w-1/2 animate-pulse rounded bg-muted/70" />
 -          </div>
-+        <div key={index} className="flex min-h-12 items-center gap-2.5 px-2.5 md:min-h-9">
-+          <div className="h-5 w-5 animate-pulse rounded-md bg-muted" />
-+          <div className="h-3 animate-pulse rounded bg-muted" style={{ width: `${72 - index * 3}%` }} />
-         </div>
-       ))}
-     </div>
-@@ -58,7 +51,6 @@ export default function SidebarRecentConversations({
-   listKind = 'recent',
-   excludePinned = false,
-   conversations,
+-        </div>
+-      ))}
+-    </div>
+-  );
+-}
+-
+-/** Rendered by SidebarContent in the recents search mode to list recently active sessions across all projects. */
+-export default function SidebarRecentConversations({
+-  listKind = 'recent',
+-  excludePinned = false,
+-  conversations,
 -  total,
-   hasMore,
-   isLoading,
-   isLoadingMore,
-@@ -155,7 +147,7 @@ export default function SidebarRecentConversations({
-         <p className="text-sm font-medium text-foreground">
-           {t('recent.emptyTitle', 'No conversations yet')}
-         </p>
+-  hasMore,
+-  isLoading,
+-  isLoadingMore,
+-  hasError,
+-  selectedSession,
+-  currentTime,
+-  sessionActions,
+-  onConversationSelect,
+-  onLoadMore,
+-  onRetry,
+-  t,
+-}: SidebarRecentConversationsProps) {
+-  // The row after the last conversation: once it scrolls into view, the next
+-  // page loads, so older conversations arrive without clicking the button.
+-  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+-  // Latest onLoadMore, so a new callback identity does not rebuild the observer.
+-  const onLoadMoreRef = useRef(onLoadMore);
+-  // The list length when a page was last requested by scrolling. A page that
+-  // added nothing (e.g. all duplicates) leaves it unchanged, which stops the
+-  // automatic loading instead of requesting the same page in a loop.
+-  const autoLoadedAtLengthRef = useRef<number | null>(null);
+-  // A full reload replaces the list, so a page requested during it would be
+-  // dropped; the observer comes back once the reload finishes.
+-  const canAutoLoadMore = hasMore && !isLoading && !isLoadingMore && !hasError;
+-  const conversationCount = conversations.length;
+-
+-  useEffect(() => {
+-    onLoadMoreRef.current = onLoadMore;
+-  }, [onLoadMore]);
+-
+-  // A full reload starts a new list, which may again have the stopped length.
+-  useEffect(() => {
+-    if (isLoading) {
+-      autoLoadedAtLengthRef.current = null;
+-    }
+-  }, [isLoading]);
+-
+-  useEffect(() => {
+-    const sentinel = loadMoreSentinelRef.current;
+-    if (
+-      !canAutoLoadMore
+-      || !sentinel
+-      || autoLoadedAtLengthRef.current === conversationCount
+-      || typeof IntersectionObserver === 'undefined'
+-    ) {
+-      return undefined;
+-    }
+-
+-    // Re-created after each page (the loading flag and length change), so a
+-    // sentinel that is still visible after a short page loads the next one.
+-    const observer = new IntersectionObserver((entries) => {
+-      if (!entries.some((entry) => entry.isIntersecting)) {
+-        return;
+-      }
+-      observer.disconnect();
+-      autoLoadedAtLengthRef.current = conversationCount;
+-      onLoadMoreRef.current();
+-    });
+-    observer.observe(sentinel);
+-    return () => observer.disconnect();
+-  }, [canAutoLoadMore, conversationCount]);
+-
+-  const pins = useSessionPins();
+-  const isPinnedList = listKind === 'pinned';
+-  const visibleConversations = isPinnedList || !pins || !excludePinned
+-    ? conversations
+-    : conversations.filter((conversation) => !pins.pinnedIds.has(conversation.sessionId));
+-  if (isLoading && conversations.length === 0) {
+-    return <RecentConversationSkeleton />;
+-  }
+-
+-  if (hasError && conversations.length === 0) {
+-    return (
+-      <div className="px-4 py-10 text-center">
+-        <MessageSquare className="mx-auto mb-3 h-6 w-6 text-muted-foreground" />
+-        <p className="text-sm font-medium text-foreground">
+-          {t('recent.loadFailed', 'Could not load recent conversations')}
+-        </p>
+-        <Button variant="ghost" size="sm" className="mt-2" onClick={onRetry}>
+-          {t('buttons.retry', { ns: 'common', defaultValue: 'Try again' })}
+-        </Button>
+-      </div>
+-    );
+-  }
+-
+-  if (!isPinnedList && excludePinned && pins && pins.sessions.length > 0 && visibleConversations.length === 0 && !hasMore) {
+-    return null;
+-  }
+-
+-  if (conversations.length === 0) {
+-    return (
+-      <div className="px-4 py-10 text-center">
+-        <MessageSquare className="mx-auto mb-3 h-6 w-6 text-muted-foreground" />
+-        <p className="text-sm font-medium text-foreground">
+-          {t('recent.emptyTitle', 'No conversations yet')}
+-        </p>
 -        <p className="mt-1 text-xs text-muted-foreground">
-+        <p className="mt-1 text-sm text-muted-foreground">
-           {t('recent.emptyDescription', 'Your most recently updated conversations will appear here.')}
-         </p>
-       </div>
-@@ -163,153 +155,45 @@ export default function SidebarRecentConversations({
-   }
- 
-   return (
+-          {t('recent.emptyDescription', 'Your most recently updated conversations will appear here.')}
+-        </p>
+-      </div>
+-    );
+-  }
+-
+-  return (
 -    <div className="px-1" data-testid={isPinnedList ? 'pinned-conversations-list' : 'recent-conversations-list'}>
 -      {!isPinnedList && (
 -        <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
@@ -4100,57 +4321,30 @@ index baeffadc50662d2c672ec72e099ce0b6d5962f6f..aefafd26967d22f56eb24d8c0ef3370c
 -          );
 -        })}
 -      </div>
-+    <div data-testid={isPinnedList ? 'pinned-conversations-list' : 'recent-conversations-list'}>
-+      {visibleConversations.map((conversation) => {
-+        const { sessionId, projectId } = conversation;
-+        const hasBackgroundWork = sessionActions.backgroundSessionIds.has(sessionId);
-+        // Resolved per row so a keystroke in one rename does not redraw the rest.
-+        const rename = sessionActions.activeRename;
-+        const sessionRename = rename?.target === 'session' && rename.id === sessionId ? rename : null;
-+        return (
-+          <SidebarSessionItem
-+            key={sessionId}
-+            projectId={projectId}
-+            projectName={conversation.projectDisplayName}
-+            session={{
-+              id: sessionId,
-+              summary: conversation.sessionTitle,
-+              lastActivity: conversation.lastActivity ?? undefined,
-+              __provider: conversation.provider,
-+              __projectId: projectId ?? undefined,
-+            }}
-+            selectedSession={selectedSession}
-+            isProcessing={sessionActions.activeSessions.has(sessionId) && !hasBackgroundWork}
-+            hasBackgroundWork={hasBackgroundWork}
-+            isWaiting={sessionActions.waitingSessions.has(sessionId)}
-+            needsAttention={sessionActions.attentionSessionIds.has(sessionId)}
-+            currentTime={currentTime}
-+            isEditing={sessionRename !== null}
-+            renameDraft={sessionRename?.draft ?? ''}
-+            onRenameDraftChange={sessionActions.onRenameDraftChange}
-+            onStartEditingSession={sessionActions.onStartEditingSession}
-+            onCancelEditingSession={sessionActions.onCancelEditingSession}
-+            onSaveEditingSession={sessionActions.onSaveEditingSession}
-+            onSessionSelect={() => onConversationSelect(projectId, sessionId, conversation.provider)}
-+            onArchiveSession={sessionActions.onArchiveSession}
-+            onDeleteSession={sessionActions.onDeleteSession}
-+            onForkSession={sessionActions.onForkSession}
-+            t={t}
-+          />
-+        );
-+      })}
- 
-       {hasMore && (
-         // Kept as a button: a fallback where scrolling cannot trigger the load
-@@ -318,7 +202,7 @@ export default function SidebarRecentConversations({
-           <Button
-             variant="ghost"
-             size="sm"
+-
+-      {hasMore && (
+-        // Kept as a button: a fallback where scrolling cannot trigger the load
+-        // (no IntersectionObserver, a failed page) and for keyboard users.
+-        <div ref={loadMoreSentinelRef} data-testid="recent-conversations-load-more">
+-          <Button
+-            variant="ghost"
+-            size="sm"
 -            className="mt-1 h-8 w-full text-xs text-muted-foreground"
-+            className="w-full font-normal text-muted-foreground"
-             onClick={onLoadMore}
-             disabled={isLoadingMore}
-           >
+-            onClick={onLoadMore}
+-            disabled={isLoadingMore}
+-          >
+-            {isLoadingMore ? (
+-              <>
+-                <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
+-                {t('recent.loadingMore', 'Loading more...')}
+-              </>
+-            ) : t('recent.loadMore', 'Load older conversations')}
+-          </Button>
+-        </div>
+-      )}
+-    </div>
+-  );
+-}
 diff --git a/src/modules/sidebar/SidebarRenameField.tsx b/src/modules/sidebar/SidebarRenameField.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..9b8a711808581407aa1e049c3d6aed9fac77ce53
@@ -4357,7 +4551,7 @@ index 0000000000000000000000000000000000000000..89040fbf16329ef6af64e6f2c46c1b1e
 +  );
 +}
 diff --git a/src/modules/sidebar/SidebarSessionItem.tsx b/src/modules/sidebar/SidebarSessionItem.tsx
-index 34769f16f2412c4590fe96a6d0705541b716181b..52f5138895859b389b437f4e4bded16c47e329e9 100644
+index 34769f16f2412c4590fe96a6d0705541b716181b..bf02bc58ea9626601ee2a6447009c8435810d371 100644
 --- a/src/modules/sidebar/SidebarSessionItem.tsx
 +++ b/src/modules/sidebar/SidebarSessionItem.tsx
 @@ -1,26 +1,31 @@
@@ -4446,7 +4640,7 @@ index 34769f16f2412c4590fe96a6d0705541b716181b..52f5138895859b389b437f4e4bded16c
    needsAttention,
    currentTime,
    isEditing,
-@@ -62,492 +66,131 @@ function SidebarSessionItem({
+@@ -62,492 +66,132 @@ function SidebarSessionItem({
    onStartEditingSession,
    onCancelEditingSession,
    onSaveEditingSession,
@@ -4900,6 +5094,7 @@ index 34769f16f2412c4590fe96a6d0705541b716181b..52f5138895859b389b437f4e4bded16c
 +        className={cn(
 +          SIDEBAR_ROW,
 +          !isSelecting && (status ? 'pr-12 md:pr-9' : 'pr-12 md:pr-2.5 [@media(hover:none)]:md:pr-9'),
++          isWaiting && projectName !== undefined && 'bg-attention/40 font-semibold hover:bg-attention/70',
 +          (isSelected || isChecked) && 'bg-selected font-semibold hover:bg-selected',
 +        )}
 +        // Left-click keeps in-app navigation; Ctrl/Cmd/middle-click and the
@@ -5039,7 +5234,7 @@ index 34769f16f2412c4590fe96a6d0705541b716181b..52f5138895859b389b437f4e4bded16c
        )}
      </div>
    );
-@@ -557,8 +200,8 @@ function SidebarSessionItem({
+@@ -557,8 +201,8 @@ function SidebarSessionItem({
   * Memoized: a websocket session delta re-renders the sidebar roughly every
   * 0.5-2s during a run, and a rename keystroke re-renders it per character.
   *
@@ -5304,7 +5499,7 @@ index 2e731817b85b04620164ac657ab63314d2a4061e..00000000000000000000000000000000
 -  return { starCount, formattedCount, isDismissed, dismiss };
 -};
 diff --git a/src/modules/sidebar/hooks/useSidebarController.ts b/src/modules/sidebar/hooks/useSidebarController.ts
-index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31eb1965196 100644
+index 1448af1db75e85c081700bf5492d821fa6f31679..10e39eebecf7e1bdd442511dc8b7995b5707e1f3 100644
 --- a/src/modules/sidebar/hooks/useSidebarController.ts
 +++ b/src/modules/sidebar/hooks/useSidebarController.ts
 @@ -1,7 +1,8 @@
@@ -5317,7 +5512,16 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
  import { subscribeToUserPreferences } from '@/shared/userSettings';
  import { usePaletteOps } from '@/modules/command-palette';
  import type { ArchivedProjectListItem, ArchivedSessionListItem, ConversationProjectResult, ConversationSearchResults, LLMProvider, Project, ProjectSession, ProjectSortOrder, RecentConversationListItem, SearchProgress, ActiveSidebarRename, PendingSidebarDeletion, SessionTitleSearchResult, SessionWithProvider, SidebarSearchMode, SidebarSessionSelection } from '@/shared/types';
-@@ -134,8 +135,6 @@ export function useSidebarController({
+@@ -49,8 +50,6 @@ type RecentConversationsApiPayload = {
+   success?: boolean;
+   data?: {
+     conversations?: RecentConversationListItem[];
+-    total?: number;
+-    hasMore?: boolean;
+   };
+ };
+ 
+@@ -134,8 +133,6 @@ export function useSidebarController({
        localStorage.setItem(EXPANDED_PROJECTS_STORAGE_KEY, JSON.stringify([...expandedProjects]));
      } catch { /* Keep navigation working when browser storage is unavailable. */ }
    }, [expandedProjects, keepProjectsExpanded, selectedProject?.projectId]);
@@ -5326,15 +5530,18 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
    // The one rename the sidebar has open, as a single value so a project and a
    // session cannot both be mid-rename. See ActiveSidebarRename.
    const [activeRename, setActiveRename] = useState<ActiveSidebarRename | null>(null);
-@@ -168,7 +167,6 @@ export function useSidebarController({
+@@ -168,10 +165,6 @@ export function useSidebarController({
    const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionListItem[]>([]);
    const [isArchivedSessionsLoading, setIsArchivedSessionsLoading] = useState(false);
    const [recentConversations, setRecentConversations] = useState<RecentConversationListItem[]>([]);
 -  const [recentConversationsTotal, setRecentConversationsTotal] = useState(0);
-   const [recentConversationsHasMore, setRecentConversationsHasMore] = useState(false);
-   const [isRecentConversationsLoading, setIsRecentConversationsLoading] = useState(false);
-   const [isLoadingMoreRecentConversations, setIsLoadingMoreRecentConversations] = useState(false);
-@@ -189,8 +187,6 @@ export function useSidebarController({
+-  const [recentConversationsHasMore, setRecentConversationsHasMore] = useState(false);
+-  const [isRecentConversationsLoading, setIsRecentConversationsLoading] = useState(false);
+-  const [isLoadingMoreRecentConversations, setIsLoadingMoreRecentConversations] = useState(false);
+   const [recentConversationsError, setRecentConversationsError] = useState(false);
+   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+   const [optimisticStarByProjectId, setOptimisticStarByProjectId] = useState<Map<string, boolean>>(new Map());
+@@ -189,8 +182,6 @@ export function useSidebarController({
    const onRefreshRef = useRef(onRefresh);
  
    const isSidebarCollapsed = !isMobile && !sidebarVisible;
@@ -5343,34 +5550,148 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
  
    useEffect(() => {
      const timer = setInterval(() => {
-@@ -324,7 +320,6 @@ export function useSidebarController({
-           ...conversations.filter((conversation) => !existingIds.has(conversation.sessionId)),
-         ];
-       });
+@@ -289,73 +280,31 @@ export function useSidebarController({
+     }
+   }, []);
+ 
+-  const fetchRecentConversationsPage = useCallback(async (offset: number, append: boolean) => {
++  const reloadRecentConversations = useCallback(async () => {
+     const requestSequence = ++recentConversationsSeqRef.current;
+-    if (append) {
+-      setIsLoadingMoreRecentConversations(true);
+-    } else {
+-      setIsRecentConversationsLoading(true);
+-    }
+     setRecentConversationsError(false);
+-
+     try {
+-      const response = await api.recentConversations({ limit: 40, offset });
+-      if (!response.ok) {
+-        throw new Error(`Failed to load recent conversations: ${response.status}`);
+-      }
+-
+-      const payload = (await response.json()) as RecentConversationsApiPayload;
+-      const conversations = Array.isArray(payload.data?.conversations)
+-        ? payload.data.conversations
+-        : [];
+-
+-      if (requestSequence !== recentConversationsSeqRef.current) {
+-        return;
+-      }
+-
+-      setRecentConversations((previous) => {
+-        if (!append) {
+-          return conversations;
++      // The server returns at most 100 per request.
++      const pages = await Promise.all([0, 100].map(async (offset) => {
++        const response = await api.recentConversations({ limit: 100, offset });
++        if (!response.ok) {
++          throw new Error(`Failed to load recent conversations: ${response.status}`);
+         }
+-
+-        const existingIds = new Set(previous.map((conversation) => conversation.sessionId));
+-        return [
+-          ...previous,
+-          ...conversations.filter((conversation) => !existingIds.has(conversation.sessionId)),
+-        ];
+-      });
 -      setRecentConversationsTotal(Number(payload.data?.total ?? conversations.length));
-       setRecentConversationsHasMore(Boolean(payload.data?.hasMore));
+-      setRecentConversationsHasMore(Boolean(payload.data?.hasMore));
++        const payload = (await response.json()) as RecentConversationsApiPayload;
++        return payload.data?.conversations ?? [];
++      }));
++      if (requestSequence === recentConversationsSeqRef.current) {
++        setRecentConversations(pages.flat());
++      }
      } catch (error) {
        if (requestSequence !== recentConversationsSeqRef.current) {
-@@ -394,7 +389,17 @@ export function useSidebarController({
-     reloadRecentConversations();
-   }, [debouncedSearchQuery, reloadRecentConversations, searchMode]);
+         return;
+       }
+       console.error('[Sidebar] Failed to load recent conversations:', error);
+       setRecentConversationsError(true);
+-    } finally {
+-      if (requestSequence === recentConversationsSeqRef.current) {
+-        setIsRecentConversationsLoading(false);
+-        setIsLoadingMoreRecentConversations(false);
+-      }
+     }
+   }, []);
  
+-  const reloadRecentConversations = useCallback(() => {
+-    void fetchRecentConversationsPage(0, false);
+-  }, [fetchRecentConversationsPage]);
+-
+-  const loadMoreRecentConversations = useCallback(() => {
+-    if (isLoadingMoreRecentConversations || !recentConversationsHasMore) {
+-      return;
+-    }
+-    void fetchRecentConversationsPage(recentConversations.length, true);
+-  }, [
+-    fetchRecentConversationsPage,
+-    isLoadingMoreRecentConversations,
+-    recentConversations.length,
+-    recentConversationsHasMore,
+-  ]);
+-
+   useEffect(() => {
+     if (migrationStartedRef.current) {
+       return;
+@@ -387,47 +336,15 @@ export function useSidebarController({
+   }, [fetchArchivedSessions]);
+ 
+   useEffect(() => {
+-    if (searchMode !== 'conversations' || debouncedSearchQuery.length >= 2) {
+-      return;
+-    }
+-
+-    reloadRecentConversations();
+-  }, [debouncedSearchQuery, reloadRecentConversations, searchMode]);
+-
 -  // The Conversations list is only fetched when its tab opens, while `projects`
+-  // is patched the moment a session is renamed from the workspace header. Fold
+-  // those title changes into the rows already loaded, or a header rename would
+-  // leave the highlighted conversation on its old name. The loaded rows are
+-  // returned as-is when no session carries a different custom name, so
+-  // unrelated `projects` updates do not re-render the list, and an empty
+-  // summary never overwrites the id the server shows for an unnamed session.
+-  const recentConversationsWithCurrentTitles = useMemo(() => {
+-    if (recentConversations.length === 0) {
+-      return recentConversations;
+-    }
++    void reloadRecentConversations();
++  }, [reloadRecentConversations]);
+ 
+-    // Trimmed, because that is how the server derives a row's `sessionTitle`.
+-    const summaryBySessionId = new Map<string, string>();
+-    for (const project of projects) {
+-      for (const session of project.sessions ?? []) {
+-        const summary = typeof session.summary === 'string' ? session.summary.trim() : '';
+-        if (summary) {
+-          summaryBySessionId.set(session.id, summary);
+-        }
+-      }
 +  const subscribe = useContext(WebSocketContext)?.subscribe;
-+  useEffect(() => {
-+    if (searchMode !== 'conversations' || debouncedSearchQuery.length >= 2) return;
-+    return subscribe?.((event) => {
-+      if (event.kind === 'scheduled_messages_changed' || event.kind === 'websocket_reconnected') {
-+        reloadRecentConversations();
-+      }
-+    });
-+  }, [debouncedSearchQuery, reloadRecentConversations, searchMode, subscribe]);
-+
-+  // The Conversations list fetches separately, while `projects`
-   // is patched the moment a session is renamed from the workspace header. Fold
-   // those title changes into the rows already loaded, or a header rename would
-   // leave the highlighted conversation on its old name. The loaded rows are
-@@ -486,7 +491,7 @@ export function useSidebarController({
++  useEffect(() => subscribe?.((event) => {
++    if (event.kind === 'scheduled_messages_changed' || event.kind === 'websocket_reconnected') {
++      void reloadRecentConversations();
+     }
+-
+-    let changed = false;
+-    const next = recentConversations.map((conversation) => {
+-      const summary = summaryBySessionId.get(conversation.sessionId);
+-      if (summary === undefined || summary === conversation.sessionTitle) {
+-        return conversation;
+-      }
+-      changed = true;
+-      return { ...conversation, sessionTitle: summary };
+-    });
+-    return changed ? next : recentConversations;
+-  }, [projects, recentConversations]);
++  }), [reloadRecentConversations, subscribe]);
+ 
+   useEffect(() => {
+     if (searchMode !== 'archived') {
+@@ -486,7 +403,7 @@ export function useSidebarController({
      }
  
      const query = debouncedSearchQuery;
@@ -5379,7 +5700,7 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
        searchSeqRef.current += 1;
        setConversationResults(null);
        setSearchProgress(null);
-@@ -605,17 +610,6 @@ export function useSidebarController({
+@@ -605,17 +522,6 @@ export function useSidebarController({
        // selection they belong to is dropped with them.
        setSessionSelection(null);
  
@@ -5397,7 +5718,7 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
        setExpandedProjects((prev) => {
          const next = keepProjectsExpanded ? new Set(prev) : new Set<string>();
          if (prev.has(projectId)) {
-@@ -626,15 +620,12 @@ export function useSidebarController({
+@@ -626,15 +532,12 @@ export function useSidebarController({
          return next;
        });
      },
@@ -5416,7 +5737,7 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
    );
  
    const handleSessionClick = useCallback(
-@@ -782,35 +773,9 @@ export function useSidebarController({
+@@ -782,35 +685,9 @@ export function useSidebarController({
      [projectSortOrder, projectsWithResolvedStarState],
    );
  
@@ -5454,7 +5775,7 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
    );
  
    const filteredArchivedSessions = useMemo(() => {
-@@ -919,16 +884,10 @@ export function useSidebarController({
+@@ -919,16 +796,10 @@ export function useSidebarController({
  
        if (response.ok) {
          onSessionDelete?.(sessionId);
@@ -5468,14 +5789,14 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
 -          }
 -          return remaining;
 -        });
-+        // Same gap as rename: nothing refetches the recents feed, so the row
++        // Same gap as rename: nothing refetches the recents list, so the row
 +        // would otherwise stay in the list.
 +        setRecentConversations((previous) =>
 +          previous.filter((conversation) => conversation.sessionId !== sessionId));
          await fetchArchivedSessions();
        } else {
          const errorText = await response.text();
-@@ -1058,15 +1017,9 @@ export function useSidebarController({
+@@ -1058,15 +929,9 @@ export function useSidebarController({
        deletedSessionIds.forEach((sessionId) => onSessionDelete?.(sessionId));
        // Same bookkeeping as the single delete, batched: the recents feed is not
        // refetched here, so the rows that just went are pruned from it by hand.
@@ -5491,7 +5812,7 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
        await fetchArchivedSessions();
      }
  
-@@ -1085,7 +1038,7 @@ export function useSidebarController({
+@@ -1085,7 +950,7 @@ export function useSidebarController({
          }),
        );
      }
@@ -5500,7 +5821,93 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
  
    const requestProjectDelete = useCallback(
      (project: Project) => {
-@@ -1323,13 +1276,11 @@ export function useSidebarController({
+@@ -1115,6 +980,7 @@ export function useSidebarController({
+ 
+       if (response.ok) {
+         onProjectDelete?.(project.projectId);
++        void reloadRecentConversations();
+       } else {
+         const data = (await response.json()) as { error?: string | { message?: string } };
+         const err = data.error;
+@@ -1132,7 +998,7 @@ export function useSidebarController({
+         return next;
+       });
+     }
+-  }, [pendingDeletion, onProjectDelete, t]);
++  }, [pendingDeletion, onProjectDelete, reloadRecentConversations, t]);
+ 
+   const handleProjectSelect = useCallback(
+     (project: Project) => {
+@@ -1183,12 +1049,13 @@ export function useSidebarController({
+       await Promise.all([
+         Promise.resolve(onRefresh()),
+         fetchArchivedSessions(),
++        reloadRecentConversations(),
+       ]);
+     } catch (error) {
+       console.error('[Sidebar] Error restoring project:', error);
+       alert(t('messages.restoreProjectError', 'Error restoring project. Please try again.'));
+     }
+-  }, [fetchArchivedSessions, onRefresh, t]);
++  }, [fetchArchivedSessions, onRefresh, reloadRecentConversations, t]);
+ 
+   const restoreArchivedSession = useCallback(async (sessionId: string) => {
+     try {
+@@ -1206,12 +1073,13 @@ export function useSidebarController({
+       await Promise.all([
+         Promise.resolve(onRefresh()),
+         fetchArchivedSessions(),
++        reloadRecentConversations(),
+       ]);
+     } catch (error) {
+       console.error('[Sidebar] Error restoring session:', error);
+       alert(t('messages.restoreSessionError', 'Error restoring session. Please try again.'));
+     }
+-  }, [fetchArchivedSessions, onRefresh, t]);
++  }, [fetchArchivedSessions, onRefresh, reloadRecentConversations, t]);
+ 
+   const refreshProjects = useCallback(async () => {
+     setIsRefreshing(true);
+@@ -1219,14 +1087,12 @@ export function useSidebarController({
+       await Promise.all([
+         Promise.resolve(onRefresh()),
+         fetchArchivedSessions(),
+-        searchMode === 'conversations'
+-          ? fetchRecentConversationsPage(0, false)
+-          : Promise.resolve(),
++        reloadRecentConversations(),
+       ]);
+     } finally {
+       setIsRefreshing(false);
+     }
+-  }, [fetchArchivedSessions, fetchRecentConversationsPage, onRefresh, searchMode]);
++  }, [fetchArchivedSessions, onRefresh, reloadRecentConversations]);
+ 
+   const updateSessionSummary = useCallback(
+     // `_projectId` and `_provider` are preserved for compatibility with
+@@ -1240,10 +1106,8 @@ export function useSidebarController({
+       try {
+         const response = await api.renameSession(sessionId, trimmed);
+         if (response.ok) {
+-          // onRefresh reloads projects, not the recents feed, so a row renamed
+-          // from the Conversations list kept its old title until the next fetch.
+-          // Patching in place also preserves the pages already loaded past the
+-          // first, which refetching page zero would discard.
++          // onRefresh reloads projects, which carry only their newest chats; an
++          // older one would keep its old title in the recents list.
+           setRecentConversations((previous) => previous.map((conversation) => (
+             conversation.sessionId === sessionId
+               ? { ...conversation, sessionTitle: trimmed }
+@@ -1302,7 +1166,7 @@ export function useSidebarController({
+     setSidebarVisible(true);
+   }, [setSidebarVisible]);
+ 
+-  // Wrapped rather than reset from an effect: leaving the Projects tab hides the
++  // Wrapped rather than reset from an effect: opening the archive hides the
+   // ticked rows, and a selection left behind would come back with the tab.
+   const changeSearchMode = useCallback((mode: SidebarSearchMode) => {
+     setSessionSelection(null);
+@@ -1323,19 +1187,13 @@ export function useSidebarController({
      pendingDeletion,
      showVersionModal,
      filteredProjects,
@@ -5509,12 +5916,19 @@ index 1448af1db75e85c081700bf5492d821fa6f31679..8e9d2fc9dc75eed11a7c640d7396b31e
      archivedSessions: filteredArchivedSessions,
      archivedSessionsCount: archivedProjects.length + archivedSessions.length,
      isArchivedSessionsLoading,
-     recentConversations: recentConversationsWithCurrentTitles,
+-    recentConversations: recentConversationsWithCurrentTitles,
 -    recentConversationsTotal,
-     recentConversationsHasMore,
-     isRecentConversationsLoading,
-     isLoadingMoreRecentConversations,
-@@ -1373,16 +1324,6 @@ export function useSidebarController({
+-    recentConversationsHasMore,
+-    isRecentConversationsLoading,
+-    isLoadingMoreRecentConversations,
++    recentConversations,
+     recentConversationsError,
+     reloadRecentConversations,
+-    loadMoreRecentConversations,
+     toggleProject,
+     handleSessionClick,
+     forkSession,
+@@ -1373,16 +1231,6 @@ export function useSidebarController({
      conversationResults,
      isSearching,
      searchProgress,
@@ -5852,11 +6266,14 @@ index 215f8d2959883f4137031aa48a4683b4dde9ca9c..00000000000000000000000000000000
 -  assert.equal(screen.queryByRole('button', { name: 'Session options for Session one' }), null);
 -});
 diff --git a/src/modules/sidebar/tests/projectSessionTreeView.test.tsx b/src/modules/sidebar/tests/projectSessionTreeView.test.tsx
-index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb48ac5c41 100644
+index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..7021c11c78009e5da7d2c05e422de06dc7924bb8 100644
 --- a/src/modules/sidebar/tests/projectSessionTreeView.test.tsx
 +++ b/src/modules/sidebar/tests/projectSessionTreeView.test.tsx
-@@ -9,12 +9,9 @@ import SidebarProjectSessions from '@/modules/sidebar/SidebarProjectSessions';
- import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
+@@ -6,15 +6,11 @@ import type { TFunction } from 'i18next';
+ import { test, vi } from 'vitest';
+ 
+ import SidebarProjectSessions from '@/modules/sidebar/SidebarProjectSessions';
+-import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
  import type { SessionWithProvider } from '@/shared/types';
  
 -const compact = vi.hoisted(() => ({ value: false }));
@@ -5869,7 +6286,7 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
  const noop = () => {};
  const root: SessionWithProvider = { id: 'root', summary: 'Original', __provider: 'claude' };
  const child: SessionWithProvider = { id: 'child', summary: 'Alternative', __provider: 'claude', forkedFromSessionId: 'root' };
-@@ -24,20 +21,19 @@ const sessions = [leaf, unrelated, child, root];
+@@ -24,20 +20,19 @@ const sessions = [leaf, unrelated, child, root];
  
  const props = (overrides: Partial<ComponentProps<typeof SidebarProjectSessions>> = {}): ComponentProps<typeof SidebarProjectSessions> => ({
    project: { projectId: 'project', displayName: 'Project', fullPath: '/workspace/project' },
@@ -5895,7 +6312,7 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
    const select = vi.fn();
    const { container } = render(<SidebarProjectSessions {...props({ onSessionSelect: select })} />);
    assert.deepEqual(rowIds(container), ['root', 'child', 'leaf', 'unrelated']);
-@@ -59,8 +55,7 @@ test.each([false, true])('Projects nests forks and preserves row actions in comp
+@@ -59,8 +54,7 @@ test.each([false, true])('Projects nests forks and preserves row actions in comp
    assert.deepEqual(rowIds(container), ['root', 'child', 'leaf', 'unrelated']);
  });
  
@@ -5905,7 +6322,7 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
    const onArchiveSession = vi.fn();
    const onDeleteSession = vi.fn();
    const onSessionSelect = vi.fn();
-@@ -70,18 +65,17 @@ test.each([root, leaf])('the mobile fork tree archives $id without selecting or
+@@ -70,18 +64,17 @@ test.each([root, leaf])('the mobile fork tree archives $id without selecting or
    })} />);
  
    await act(async () => {
@@ -5928,7 +6345,7 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
    const second = { ...child, id: 'second', summary: 'Second fork', forkedFromSessionId: 'root' };
    const last = { ...second, id: 'last', summary: 'Last fork' };
    const initial = props({ sessions: [leaf, second, last, child, root, unrelated] });
-@@ -112,7 +106,6 @@ test.each([false, true])('fork connectors identify siblings and terminate the fa
+@@ -112,7 +105,6 @@ test.each([false, true])('fork connectors identify siblings and terminate the fa
  });
  
  test('selecting or renaming a hidden descendant opens its complete ancestry', () => {
@@ -5936,7 +6353,7 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
    const initial = props();
    const { container, rerender } = render(<SidebarProjectSessions {...initial} />);
    fireEvent.click(screen.getByRole('button', { name: 'sessions.collapseForks Alternative' }));
-@@ -125,19 +118,17 @@ test('selecting or renaming a hidden descendant opens its complete ancestry', ()
+@@ -125,19 +117,17 @@ test('selecting or renaming a hidden descendant opens its complete ancestry', ()
  });
  
  test('an off-page source is shown once, and a newly selected fork opens its collapsed source', () => {
@@ -5957,7 +6374,7 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
    const initial = props({ selectedSession: leaf });
    const { container, rerender } = render(<SidebarProjectSessions {...initial} />);
    fireEvent.click(screen.getByRole('button', { name: 'sessions.collapseForks Original' }));
-@@ -148,7 +139,6 @@ test('live activity and title updates preserve a user collapse around the select
+@@ -148,7 +138,6 @@ test('live activity and title updates preserve a user collapse around the select
  });
  
  test('bulk selection includes displayed ancestor context and hidden forks, excluding responding sessions', () => {
@@ -5965,141 +6382,798 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..56d7e64c182572aaa4448c0d460ac0fb
    const onSetSessionSelection = vi.fn();
    render(<SidebarProjectSessions {...props({
      sessions: [{ ...leaf, forkAncestors: [child, root] }], selectedSessionIds: new Set(),
-@@ -164,16 +154,16 @@ test('Conversations stays flat and newest first even when sessions have fork met
-     projectDisplayName: 'Project', sessionTitle: session.summary!, lastActivity: null,
-   }));
-   const { container } = render(<SidebarRecentConversations
--    conversations={conversations} total={3} hasMore={false} isLoading={false} isLoadingMore={false} hasError={false}
-+    conversations={conversations} hasMore={false} isLoading={false} isLoadingMore={false} hasError={false}
-     selectedSession={null} currentTime={new Date()} t={t}
-     sessionActions={{
--      activeSessions: new Set(), backgroundSessionIds: new Set(), attentionSessionIds: new Set(),
-+      activeSessions: new Set(), backgroundSessionIds: new Set(), attentionSessionIds: new Set(), waitingSessions: new Map(),
-       activeRename: null, onRenameDraftChange: noop, onStartEditingSession: noop,
-       onCancelEditingSession: noop, onSaveEditingSession: noop, onArchiveSession: noop, onDeleteSession: noop,
-     }} onConversationSelect={noop} onLoadMore={noop} onRetry={noop}
-   />);
--  assert.deepEqual(Array.from(container.querySelectorAll('[data-testid="recent-conversation-row"]')).map((row) => row.getAttribute('href')),
-+  assert.deepEqual(Array.from(container.querySelectorAll('a')).map((row) => row.getAttribute('href')),
-     ['/session/child', '/session/unrelated', '/session/root']);
-   assert.equal(container.querySelector('[data-testid="project-session-tree"]'), null);
--  assert.equal(container.querySelector('[aria-expanded]'), null);
-+  assert.equal(container.querySelector('[aria-expanded]:not([aria-haspopup="menu"])'), null);
+@@ -157,23 +146,3 @@ test('bulk selection includes displayed ancestor context and hidden forks, exclu
+   fireEvent.click(screen.getByRole('button', { name: 'sessions.selectAllLoaded' }));
+   assert.deepEqual([...onSetSessionSelection.mock.calls[0][0].sessionIds], ['root', 'leaf']);
  });
-diff --git a/src/modules/sidebar/tests/recentConversationRowActions.test.tsx b/src/modules/sidebar/tests/recentConversationRowActions.test.tsx
-index a343d3653738ab8ad8042584d7fb15fb61c2fd87..f803880cc9322ce98462ede3d4520f3e93656d38 100644
---- a/src/modules/sidebar/tests/recentConversationRowActions.test.tsx
-+++ b/src/modules/sidebar/tests/recentConversationRowActions.test.tsx
-@@ -47,6 +47,7 @@ const makeActions = (overrides: Partial<SessionRowActions> = {}): SessionRowActi
-   activeSessions: new Set<string>(),
-   backgroundSessionIds: new Set<string>(),
-   attentionSessionIds: new Set<string>(),
+-
+-test('Conversations stays flat and newest first even when sessions have fork metadata', () => {
+-  const conversations = [child, unrelated, root].map((session) => ({
+-    ...session, sessionId: session.id, provider: session.__provider, projectId: 'project',
+-    projectDisplayName: 'Project', sessionTitle: session.summary!, lastActivity: null,
+-  }));
+-  const { container } = render(<SidebarRecentConversations
+-    conversations={conversations} total={3} hasMore={false} isLoading={false} isLoadingMore={false} hasError={false}
+-    selectedSession={null} currentTime={new Date()} t={t}
+-    sessionActions={{
+-      activeSessions: new Set(), backgroundSessionIds: new Set(), attentionSessionIds: new Set(),
+-      activeRename: null, onRenameDraftChange: noop, onStartEditingSession: noop,
+-      onCancelEditingSession: noop, onSaveEditingSession: noop, onArchiveSession: noop, onDeleteSession: noop,
+-    }} onConversationSelect={noop} onLoadMore={noop} onRetry={noop}
+-  />);
+-  assert.deepEqual(Array.from(container.querySelectorAll('[data-testid="recent-conversation-row"]')).map((row) => row.getAttribute('href')),
+-    ['/session/child', '/session/unrelated', '/session/root']);
+-  assert.equal(container.querySelector('[data-testid="project-session-tree"]'), null);
+-  assert.equal(container.querySelector('[aria-expanded]'), null);
+-});
+diff --git a/src/modules/sidebar/tests/recentChats.test.tsx b/src/modules/sidebar/tests/recentChats.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1eb036363f71b86fc9c12733a3edab8f2dbdbad9
+--- /dev/null
++++ b/src/modules/sidebar/tests/recentChats.test.tsx
+@@ -0,0 +1,235 @@
++import assert from 'node:assert/strict';
++
++import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
++import type { ComponentProps } from 'react';
++import type { TFunction } from 'i18next';
++import { beforeEach, test, vi } from 'vitest';
++
++import type { ActiveSidebarRename, Project, RecentConversationListItem, SessionRowActions, WaitingSession } from '@/shared/types';
++
++const rows: { id: string; props: Record<string, unknown> }[] = [];
++vi.mock('@/modules/sidebar/SessionOptions', () => ({
++  default: (props: Record<string, unknown>) => {
++    rows.push({ id: props.sessionId as string, props });
++    return null;
++  },
++}));
++
++const recentConversations = vi.fn();
++vi.mock('@/shared/api', () => ({
++  api: {
++    recentConversations: (page: { limit: number; offset: number }) => recentConversations(page),
++    archivedProjects: () => Promise.resolve({ ok: true, json: async () => ({ data: { projects: [] } }) }),
++    getArchivedSessions: () => Promise.resolve({ ok: true, json: async () => ({ data: { sessions: [] } }) }),
++  },
++}));
++
++const { default: SidebarRecentChats, listRecentChats } = await import('@/modules/sidebar/SidebarRecentChats');
++const { useSidebarController } = await import('@/modules/sidebar/hooks/useSidebarController');
++
++const t = ((key: string) => key) as unknown as TFunction;
++const NOW = new Date('2026-08-21T10:00:00.000Z');
++const noop = () => {};
++
++const chat = (sessionId: string, overrides: Partial<RecentConversationListItem> = {}): RecentConversationListItem => ({
++  sessionId,
++  provider: 'claude',
++  projectId: 'project-1',
++  projectDisplayName: 'project one',
++  sessionTitle: `title of ${sessionId}`,
++  lastActivity: '2026-08-21T09:30:00.000Z',
++  ...overrides,
++});
++const at = (minute: number) => ({ lastActivity: new Date(Date.UTC(2026, 7, 21, 9, minute)).toISOString() });
++const project = (sessions: Project['sessions']): Project => ({
++  projectId: 'project-1', fullPath: '/workspace/one', displayName: 'project one', sessions,
++});
++const waiting = (sessionId: string, since: number, label?: string): [string, WaitingSession] =>
++  [sessionId, { sessionId, kind: 'question', since, label }];
++
++const makeActions = (overrides: Partial<SessionRowActions> = {}): SessionRowActions => ({
++  activeRename: null,
++  activeSessions: new Set<string>(),
++  backgroundSessionIds: new Set<string>(),
++  attentionSessionIds: new Set<string>(),
 +  waitingSessions: new Map(),
-   onRenameDraftChange: noop,
-   onStartEditingSession: noop,
-   onCancelEditingSession: noop,
-@@ -62,7 +63,6 @@ const renderList = (
- ) => render(
-   <SidebarRecentConversations
-     conversations={conversations}
++  onRenameDraftChange: noop,
++  onStartEditingSession: noop,
++  onCancelEditingSession: noop,
++  onSaveEditingSession: noop,
++  onArchiveSession: noop,
++  onDeleteSession: noop,
++  ...overrides,
++});
++const NO_PROJECTS: Project[] = [];
++const list = (conversations: RecentConversationListItem[], sessionActions = makeActions(), props: Partial<ComponentProps<typeof SidebarRecentChats>> = {}) => (
++  <SidebarRecentChats
++    conversations={conversations}
++    projects={NO_PROJECTS}
++    hasError={false}
++    selectedSession={null}
++    currentTime={NOW}
++    sessionActions={sessionActions}
++    onSelect={noop}
++    onRetry={noop}
++    t={t}
++    {...props}
++  />
++);
++
++beforeEach(() => {
++  rows.length = 0;
++  localStorage.clear();
++  recentConversations.mockReset();
++});
++
++test('waiting, running, background and pinned chats come before the rest, each chat once', () => {
++  const chats = listRecentChats(
++    [chat('newest', at(50)), chat('pinned-old', at(1)), chat('older', at(40)), chat('background', at(3)), chat('working', at(2)), chat('waits', at(4))],
++    NO_PROJECTS,
++    [chat('pinned-off-page', at(0)), chat('pinned-old', at(1)), chat('working', at(2))],
++    {
++      waitingSessions: new Map([waiting('waits', 200), waiting('unknown', 100, 'Which database?')]),
++      activeSessions: new Set(['background', 'waits', 'working']),
++      backgroundSessionIds: new Set(['background']),
++    },
++  );
++  assert.deepEqual(chats.map(({ sessionId }) => sessionId),
++    ['unknown', 'waits', 'working', 'background', 'pinned-off-page', 'pinned-old', 'newest', 'older']);
++  assert.equal(chats[0].sessionTitle, 'Which database?');
++  assert.equal(chats[0].projectId, null);
++});
++
++test('live project updates bring new chats, titles and activity, and the list stops at 200', () => {
++  const conversations = Array.from({ length: 200 }, (_, index) => chat(`s${index}`, at(-index)));
++  const chats = listRecentChats(conversations, [project([
++    { id: 'new', summary: 'New chat', ...at(30), __provider: 'codex' },
++    { id: 's5', summary: ' Renamed ', ...at(20), __provider: 'claude' },
++    // An unnamed chat keeps what the server called it, and older news does not move it back.
++    { id: 's0', summary: '', ...at(-90), __provider: 'claude' },
++  ])], [], makeActions());
++  assert.equal(chats.length, 200);
++  assert.deepEqual(chats.slice(0, 4).map(({ sessionId, sessionTitle }) => [sessionId, sessionTitle]),
++    [['new', 'New chat'], ['s5', 'Renamed'], ['s0', 'title of s0'], ['s1', 'title of s1']]);
++  assert.equal(chats.at(-1)?.sessionId, 's198');
++});
++
++test('the heading counts the running chats, and only while there are some', () => {
++  const { rerender } = render(list([chat('a'), chat('b'), chat('c')], makeActions({
++    activeSessions: new Set(['a', 'b', 'c']),
++    backgroundSessionIds: new Set(['b']),
++    waitingSessions: new Map([waiting('c', 0)]),
++  }), { t: ((key: string, options?: { count?: number }) => options?.count === undefined ? key : `${options.count} running`) as unknown as TFunction }));
++  // The waiting chat is not counted: it stands still until the user answers.
++  assert.equal(screen.getByTestId('running-count').textContent, '2 running');
++  rerender(list([chat('a')]));
++  assert.equal(screen.queryByTestId('running-count'), null);
++});
++
++test('each row shows its state, and a waiting one stands out', () => {
++  const { container } = render(list(
++    [chat('idle'), chat('working'), chat('background'), chat('new'), chat('waits')],
++    makeActions({
++      activeSessions: new Set(['working', 'background']),
++      backgroundSessionIds: new Set(['background']),
++      attentionSessionIds: new Set(['new']),
++      waitingSessions: new Map([waiting('waits', 0)]),
++    }),
++  ));
++  const row = (id: string) => container.querySelector(`a[href="/session/${id}"]`)!;
++  assert.match(row('idle').textContent ?? '', /30m/);
++  assert.ok(row('working').querySelector('.animate-spin'));
++  assert.equal(row('background').querySelector('[role="status"]')?.getAttribute('aria-label'), 'tooltips.backgroundWorkIndicator');
++  assert.equal(row('new').querySelector('[role="status"]')?.getAttribute('aria-label'), 'active.newReply');
++  assert.ok(row('waits').querySelector('[data-testid="needs-you"]'));
++  assert.match(row('waits').className, /bg-attention/);
++  assert.doesNotMatch(row('idle').className, /bg-attention/);
++  // Only the turn in flight blocks the destructive actions; background work does not.
++  assert.deepEqual(rows.filter(({ props }) => props.isProcessing).map(({ id }) => id), ['working']);
++});
++
++test('a click opens the chat with its project and provider, or without a project when none is known', () => {
++  const onSelect = vi.fn();
++  render(list([chat('a', { provider: 'codex' }), chat('b', { projectId: null, sessionTitle: 'b' })], undefined, { onSelect }));
++  screen.getAllByRole('link').forEach((link) => fireEvent.click(link));
++  assert.deepEqual(onSelect.mock.calls, [['project-1', 'a', 'codex'], [null, 'b', 'claude']]);
++  // The server titles an unnamed chat with its id; the row names it like the project list does.
++  assert.ok(screen.getByText('projects.newSession'));
++});
++
++test('a rename opens only in the list it was started from', () => {
++  const onStartEditingSession = vi.fn();
++  const { rerender } = render(list([chat('a'), chat('b')], makeActions({ onStartEditingSession })));
++  fireEvent.doubleClick(screen.getByText('title of a'));
++  const [listId, sessionId, draft] = onStartEditingSession.mock.calls[0];
++  assert.deepEqual([sessionId, draft], ['a', 'title of a']);
++  assert.notEqual(listId, 'project-1');
++
++  const renaming = (projectId: string): ActiveSidebarRename => ({ target: 'session', id: 'a', projectId, draft: 'a new name' });
++  rerender(list([chat('a'), chat('b')], makeActions({ activeRename: renaming(listId) })));
++  assert.deepEqual(screen.getAllByRole('textbox').map((input) => (input as HTMLInputElement).value), ['a new name']);
++  rerender(list([chat('a'), chat('b')], makeActions({ activeRename: renaming('project-1') })));
++  assert.equal(screen.queryByRole('textbox'), null);
++});
++
++test('a refresh that changes nothing redraws no row', () => {
++  const actions = makeActions();
++  const { rerender } = render(list([chat('a'), chat('b')], actions));
++  rows.length = 0;
++  rerender(list([chat('a'), chat('b')], actions, { onSelect: () => {}, projects: [] }));
++  assert.deepEqual(rows, []);
++});
++
++test('a failed load offers a retry beside the chats already known', () => {
++  const onRetry = vi.fn();
++  render(list([chat('a')], undefined, { hasError: true, onRetry }));
++  assert.ok(screen.getByText('title of a'));
++  fireEvent.click(screen.getByRole('button', { name: 'buttons.retry' }));
++  assert.equal(onRetry.mock.calls.length, 1);
++});
++
++const renderController = () => {
++  const projects: Project[] = [];
++  return renderHook(() => useSidebarController({
++    projects,
++    selectedProject: null,
++    selectedSession: null,
++    activeSessions: new Set<string>(),
++    backgroundSessionIds: new Set<string>(),
++    isLoading: false,
++    isMobile: false,
++    t,
++    onRefresh: vi.fn(),
++    onProjectSelect: vi.fn(),
++    onSessionSelect: vi.fn(),
++    setCurrentProject: vi.fn(),
++    setSidebarVisible: vi.fn(),
++    sidebarVisible: true,
++  }));
++};
++const page = (conversations: RecentConversationListItem[]) => ({ ok: true, json: async () => ({ data: { conversations } }) });
++
++test('the sidebar loads the 200 newest chats in two pages', async () => {
++  recentConversations.mockImplementation(async ({ limit, offset }) =>
++    page(Array.from({ length: limit }, (_, index) => chat(`s${offset + index}`))));
++  const { result } = renderController();
++  await waitFor(() => assert.equal(result.current.recentConversations.length, 200));
++  assert.deepEqual(recentConversations.mock.calls.map(([request]) => request), [{ limit: 100, offset: 0 }, { limit: 100, offset: 100 }]);
++  assert.equal(result.current.recentConversations[199].sessionId, 's199');
++});
++
++test('a failed page keeps the loaded chats and is retryable', async () => {
++  const consoleError = vi.spyOn(console, 'error').mockImplementation(noop);
++  recentConversations.mockImplementation(async ({ offset }) => page(offset === 0 ? [chat('a')] : []));
++  const { result } = renderController();
++  await waitFor(() => assert.equal(result.current.recentConversations.length, 1));
++  recentConversations.mockImplementation(async ({ offset }) => offset === 0 ? page([]) : { ok: false, status: 500 });
++  await act(() => result.current.reloadRecentConversations());
++  assert.equal(result.current.recentConversationsError, true);
++  assert.equal(result.current.recentConversations.length, 1);
++  recentConversations.mockImplementation(async () => page([]));
++  await act(() => result.current.reloadRecentConversations());
++  assert.equal(result.current.recentConversationsError, false);
++  assert.equal(result.current.recentConversations.length, 0);
++  consoleError.mockRestore();
++});
+diff --git a/src/modules/sidebar/tests/recentConversationRowActions.test.tsx b/src/modules/sidebar/tests/recentConversationRowActions.test.tsx
+deleted file mode 100644
+index a343d3653738ab8ad8042584d7fb15fb61c2fd87..0000000000000000000000000000000000000000
+--- a/src/modules/sidebar/tests/recentConversationRowActions.test.tsx
++++ /dev/null
+@@ -1,162 +0,0 @@
+-import assert from 'node:assert/strict';
+-
+-import { render } from '@testing-library/react';
+-import React from 'react';
+-import { beforeEach, test, vi } from 'vitest';
+-
+-import type { ActiveSidebarRename, RecentConversationListItem, SessionRowActions, SidebarProjectListProps } from '@/shared/types';
+-
+-/**
+- * The Conversations list renders the same controls as the Projects list, from
+- * the same component. These tests assert what the row resolves for it — which
+- * session, which project, and the two states that change the row's appearance —
+- * by capturing the props of a stubbed SessionOptions, the way
+- * sidebarRowProps.test.tsx captures the row props.
+- */
+-
+-const recordedOptionsProps: Record<string, unknown>[] = [];
+-
+-vi.mock('@/modules/sidebar/SessionOptions', () => ({
+-  default: (props: Record<string, unknown>) => {
+-    recordedOptionsProps.push(props);
+-    return null;
+-  },
+-}));
+-
+-const { default: SidebarRecentConversations } = await import('@/modules/sidebar/SidebarRecentConversations');
+-
+-const t = ((key: string) => key) as unknown as SidebarProjectListProps['t'];
+-const NOW = new Date('2026-08-21T10:00:00.000Z');
+-const noop = () => {};
+-
+-const conversation = (
+-  sessionId: string,
+-  overrides: Partial<RecentConversationListItem> = {},
+-): RecentConversationListItem => ({
+-  sessionId,
+-  provider: 'claude',
+-  projectId: 'project-1',
+-  projectDisplayName: 'project one',
+-  sessionTitle: `title of ${sessionId}`,
+-  lastActivity: '2026-08-21T09:30:00.000Z',
+-  ...overrides,
+-});
+-
+-const makeActions = (overrides: Partial<SessionRowActions> = {}): SessionRowActions => ({
+-  activeRename: null,
+-  activeSessions: new Set<string>(),
+-  backgroundSessionIds: new Set<string>(),
+-  attentionSessionIds: new Set<string>(),
+-  onRenameDraftChange: noop,
+-  onStartEditingSession: noop,
+-  onCancelEditingSession: noop,
+-  onSaveEditingSession: noop,
+-  onArchiveSession: noop,
+-  onDeleteSession: noop,
+-  ...overrides,
+-});
+-
+-const renderList = (
+-  conversations: RecentConversationListItem[],
+-  sessionActions: SessionRowActions,
+-) => render(
+-  <SidebarRecentConversations
+-    conversations={conversations}
 -    total={conversations.length}
-     hasMore={false}
-     isLoading={false}
-     isLoadingMore={false}
-@@ -106,19 +106,21 @@ test('the rename open elsewhere does not put this row into editing', () => {
-     projectId: 'project-1',
-     draft: 'a new name',
-   };
+-    hasMore={false}
+-    isLoading={false}
+-    isLoadingMore={false}
+-    hasError={false}
+-    selectedSession={null}
+-    currentTime={NOW}
+-    sessionActions={sessionActions}
+-    onConversationSelect={noop}
+-    onLoadMore={noop}
+-    onRetry={noop}
+-    t={t}
+-  />,
+-);
+-
+-beforeEach(() => {
+-  recordedOptionsProps.length = 0;
+-});
+-
+-test('every conversation row gets the shared session controls', () => {
+-  renderList([conversation('s1'), conversation('s2')], makeActions());
+-
+-  assert.equal(recordedOptionsProps.length, 2);
+-  assert.equal(recordedOptionsProps[0].sessionId, 's1');
+-  assert.equal(recordedOptionsProps[0].sessionName, 'title of s1');
+-  assert.equal(recordedOptionsProps[0].provider, 'claude');
+-  assert.equal(recordedOptionsProps[0].projectId, 'project-1');
+-});
+-
+-test('a conversation with no known project still renders, and says so', () => {
+-  renderList([conversation('s1', { projectId: null })], makeActions());
+-
+-  // SessionOptions withholds rename on a null projectId rather than guessing one.
+-  assert.equal(recordedOptionsProps.length, 1);
+-  assert.equal(recordedOptionsProps[0].projectId, null);
+-});
+-
+-test('the rename open elsewhere does not put this row into editing', () => {
+-  const activeRename: ActiveSidebarRename = {
+-    target: 'session',
+-    id: 's2',
+-    projectId: 'project-1',
+-    draft: 'a new name',
+-  };
 -  renderList([conversation('s1'), conversation('s2')], makeActions({ activeRename }));
-+  const { getAllByRole, queryByText } = renderList([conversation('s1'), conversation('s2')], makeActions({ activeRename }));
- 
+-
 -  assert.equal(recordedOptionsProps[0].isEditing, false);
 -  assert.equal(recordedOptionsProps[0].renameDraft, '');
 -  assert.equal(recordedOptionsProps[1].isEditing, true);
 -  assert.equal(recordedOptionsProps[1].renameDraft, 'a new name');
-+  // The edited row is the rename field alone; the other keeps its link and menu.
-+  assert.deepEqual(getAllByRole('textbox').map((input) => (input as HTMLInputElement).value), ['a new name']);
-+  assert.ok(queryByText('title of s1'));
-+  assert.equal(queryByText('title of s2'), null);
-+  assert.deepEqual(recordedOptionsProps.map(({ sessionId }) => sessionId), ['s1']);
- });
- 
- test('a project rename never puts a session row into editing', () => {
-   const activeRename: ActiveSidebarRename = { target: 'project', id: 's1', draft: 'x' };
+-});
+-
+-test('a project rename never puts a session row into editing', () => {
+-  const activeRename: ActiveSidebarRename = { target: 'project', id: 's1', draft: 'x' };
 -  renderList([conversation('s1')], makeActions({ activeRename }));
-+  const { queryByRole } = renderList([conversation('s1')], makeActions({ activeRename }));
- 
+-
 -  assert.equal(recordedOptionsProps[0].isEditing, false);
-+  assert.equal(queryByRole('textbox'), null);
-+  assert.equal(recordedOptionsProps.length, 1);
- });
- 
- test('a running session is marked processing and shows a spinner instead of its age', () => {
-@@ -130,7 +132,8 @@ test('a running session is marked processing and shows a spinner instead of its
-   assert.equal(recordedOptionsProps[0].isProcessing, true);
-   assert.equal(recordedOptionsProps[1].isProcessing, false);
-   assert.equal(container.querySelectorAll('.animate-spin').length, 1);
+-});
+-
+-test('a running session is marked processing and shows a spinner instead of its age', () => {
+-  const { container } = renderList(
+-    [conversation('s1'), conversation('s2')],
+-    makeActions({ activeSessions: new Set(['s1']) }),
+-  );
+-
+-  assert.equal(recordedOptionsProps[0].isProcessing, true);
+-  assert.equal(recordedOptionsProps[1].isProcessing, false);
+-  assert.equal(container.querySelectorAll('.animate-spin').length, 1);
 -  assert.equal(container.querySelectorAll('time').length, 1);
-+  assert.equal(container.querySelectorAll('a')[0].textContent?.includes('30m'), false);
-+  assert.equal(container.querySelectorAll('a')[1].textContent?.includes('30m'), true);
- });
- 
- test('a session with only background work running gets the purple dot, not the spinner, and is not processing', () => {
-@@ -146,17 +149,23 @@ test('a session with only background work running gets the purple dot, not the s
-   const dots = container.querySelectorAll('[role="status"].bg-purple-500');
-   assert.equal(dots.length, 1);
-   assert.equal(dots[0].getAttribute('aria-label'), 'tooltips.backgroundWorkIndicator');
+-});
+-
+-test('a session with only background work running gets the purple dot, not the spinner, and is not processing', () => {
+-  // Its turn has ended: the row's destructive actions stay available and
+-  // nothing spins, but the session still counts as running and says so.
+-  const { container } = renderList(
+-    [conversation('s1'), conversation('s2')],
+-    makeActions({ activeSessions: new Set(['s1']), backgroundSessionIds: new Set(['s1']) }),
+-  );
+-
+-  assert.equal(recordedOptionsProps[0].isProcessing, false);
+-  assert.equal(container.querySelectorAll('.animate-spin').length, 0);
+-  const dots = container.querySelectorAll('[role="status"].bg-purple-500');
+-  assert.equal(dots.length, 1);
+-  assert.equal(dots[0].getAttribute('aria-label'), 'tooltips.backgroundWorkIndicator');
 -  assert.equal(container.querySelectorAll('time').length, 1, 'the other row shows its age');
-+  assert.ok(container.querySelectorAll('a')[1].textContent?.includes('30m'), 'the other row shows its age');
- });
- 
+-});
+-
 -test('a session needing attention gets the amber dot', () => {
-+test('a session with something new gets a dot, and one waiting on the user says so', () => {
-   const { container } = renderList(
+-  const { container } = renderList(
 -    [conversation('s1'), conversation('s2')],
 -    makeActions({ attentionSessionIds: new Set(['s2']) }),
-+    [conversation('s1'), conversation('s2'), conversation('s3')],
-+    makeActions({
-+      attentionSessionIds: new Set(['s2']),
-+      waitingSessions: new Map([['s3', { sessionId: 's3', kind: 'question', since: 0 }]]),
-+    }),
-   );
- 
+-  );
+-
 -  const dots = container.querySelectorAll('[role="status"].bg-amber-500');
-+  const rows = container.querySelectorAll('a');
-+  assert.equal(rows.length, 3);
-+  const dots = container.querySelectorAll('[role="status"]');
-   assert.equal(dots.length, 1);
+-  assert.equal(dots.length, 1);
 -  const rows = container.querySelectorAll('[data-testid="recent-conversation-row"]');
 -  assert.equal(rows.length, 2);
-+  assert.equal(dots[0].getAttribute('aria-label'), 'active.newReply');
-+  assert.ok(rows[1].contains(dots[0]));
-+  assert.ok(rows[2].querySelector('[data-testid="needs-you"]'));
- });
+-});
+diff --git a/src/modules/sidebar/tests/recentConversationTitleSync.test.ts b/src/modules/sidebar/tests/recentConversationTitleSync.test.ts
+deleted file mode 100644
+index 8653338f9e759237aa611f585df8892825be72e0..0000000000000000000000000000000000000000
+--- a/src/modules/sidebar/tests/recentConversationTitleSync.test.ts
++++ /dev/null
+@@ -1,115 +0,0 @@
+-import assert from 'node:assert/strict';
+-
+-import { act, renderHook, waitFor } from '@testing-library/react';
+-import type { TFunction } from 'i18next';
+-import { beforeEach, test, vi } from 'vitest';
+-
+-import type { Project, RecentConversationListItem } from '@/shared/types';
+-
+-/**
+- * The Conversations list keeps its own copy of each session's title and is
+- * fetched only when its tab opens. A session renamed from the workspace header
+- * is patched straight into `projects`, so the list has to fold that title in
+- * itself, or the highlighted row would keep the old name beside the new header.
+- */
+-
+-const recentConversationsResponse = vi.fn();
+-
+-vi.mock('@/shared/api', () => ({
+-  api: {
+-    recentConversations: () => recentConversationsResponse(),
+-    archivedProjects: () => Promise.resolve({ ok: true, json: async () => ({ data: { projects: [] } }) }),
+-    getArchivedSessions: () => Promise.resolve({ ok: true, json: async () => ({ data: { sessions: [] } }) }),
+-  },
+-}));
+-
+-const { useSidebarController } = await import('@/modules/sidebar/hooks/useSidebarController');
+-
+-const t = ((key: string) => key) as unknown as TFunction;
+-
+-const conversation = (sessionId: string, sessionTitle: string): RecentConversationListItem => ({
+-  sessionId,
+-  provider: 'claude',
+-  projectId: 'project-1',
+-  projectDisplayName: 'repo',
+-  sessionTitle,
+-  lastActivity: '2026-09-22T09:30:00.000Z',
+-});
+-
+-const buildProject = (summaries: Record<string, string>): Project => ({
+-  projectId: 'project-1',
+-  path: '/repo',
+-  fullPath: '/repo',
+-  displayName: 'repo',
+-  isStarred: false,
+-  sessions: Object.entries(summaries).map(([id, summary]) => ({ id, summary, __provider: 'claude' as const })),
+-  sessionMeta: { hasMore: false, total: Object.keys(summaries).length },
+-});
+-
+-const renderController = (initialProjects: Project[]) => renderHook(
+-  ({ projects }: { projects: Project[] }) => useSidebarController({
+-    projects,
+-    selectedProject: null,
+-    selectedSession: null,
+-    activeSessions: new Set<string>(),
+-    backgroundSessionIds: new Set<string>(),
+-    isLoading: false,
+-    isMobile: false,
+-    t,
+-    onRefresh: vi.fn(),
+-    onProjectSelect: vi.fn(),
+-    onSessionSelect: vi.fn(),
+-    setCurrentProject: vi.fn(),
+-    setSidebarVisible: vi.fn(),
+-    sidebarVisible: true,
+-  }),
+-  { initialProps: { projects: initialProjects } },
+-);
+-
+-const openConversationsTab = async (initialProjects: Project[]) => {
+-  const rendered = renderController(initialProjects);
+-  act(() => {
+-    rendered.result.current.setSearchMode('conversations');
+-  });
+-  await waitFor(() => {
+-    assert.equal(rendered.result.current.recentConversations.length, 2);
+-  });
+-  return rendered;
+-};
+-
+-beforeEach(() => {
+-  localStorage.clear();
+-  recentConversationsResponse.mockReset();
+-  recentConversationsResponse.mockResolvedValue({
+-    ok: true,
+-    json: async () => ({
+-      data: {
+-        conversations: [conversation('session-1', 'Original title'), conversation('session-2', 'session-2')],
+-        total: 2,
+-        hasMore: false,
+-      },
+-    }),
+-  });
+-});
+-
+-test('a title renamed in `projects` lands on the matching conversation row', async () => {
+-  const { result, rerender } = await openConversationsTab([buildProject({ 'session-1': 'Original title', 'session-2': '' })]);
+-
+-  rerender({ projects: [buildProject({ 'session-1': 'Renamed from header', 'session-2': '' })] });
+-
+-  assert.deepEqual(
+-    result.current.recentConversations.map((row) => row.sessionTitle),
+-    ['Renamed from header', 'session-2'],
+-  );
+-  // No refetch was needed for the row to catch up.
+-  assert.equal(recentConversationsResponse.mock.calls.length, 1);
+-});
+-
+-test('rows keep their identity, and an unnamed session keeps its id, when nothing was renamed', async () => {
+-  const { result, rerender } = await openConversationsTab([buildProject({ 'session-1': 'Original title', 'session-2': '' })]);
+-  const rowsBefore = result.current.recentConversations;
+-
+-  rerender({ projects: [buildProject({ 'session-1': 'Original title', 'session-2': '' })] });
+-
+-  assert.equal(result.current.recentConversations, rowsBefore);
+-});
 diff --git a/src/modules/sidebar/tests/recentConversationsInfiniteScroll.test.tsx b/src/modules/sidebar/tests/recentConversationsInfiniteScroll.test.tsx
-index bb540f9e9d7da77b7c1ba3d4c28cc9c8171784d1..f7e792d16bd36bc96312e32d3ca5b00d506d5b00 100644
+deleted file mode 100644
+index bb540f9e9d7da77b7c1ba3d4c28cc9c8171784d1..0000000000000000000000000000000000000000
 --- a/src/modules/sidebar/tests/recentConversationsInfiniteScroll.test.tsx
-+++ b/src/modules/sidebar/tests/recentConversationsInfiniteScroll.test.tsx
-@@ -75,6 +75,7 @@ const sessionActions: SessionRowActions = {
-   activeSessions: new Set<string>(),
-   backgroundSessionIds: new Set<string>(),
-   attentionSessionIds: new Set<string>(),
-+  waitingSessions: new Map(),
-   onRenameDraftChange: noop,
-   onStartEditingSession: noop,
-   onCancelEditingSession: noop,
-@@ -95,7 +96,6 @@ function renderList(state: ListState, onLoadMore: () => void) {
-   const element = (next: ListState) => (
-     <SidebarRecentConversations
-       conversations={next.items}
++++ /dev/null
+@@ -1,219 +0,0 @@
+-import assert from 'node:assert/strict';
+-
+-import { act, fireEvent, render, screen } from '@testing-library/react';
+-import React from 'react';
+-import { afterEach, beforeEach, test, vi } from 'vitest';
+-
+-import type { RecentConversationListItem, SessionRowActions, SidebarProjectListProps } from '@/shared/types';
+-
+-/**
+- * Scrolling the Conversations list to its end loads the next page. jsdom has
+- * no IntersectionObserver, so these tests install a stand-in and report the
+- * sentinel as visible by hand.
+- */
+-
+-vi.mock('@/modules/sidebar/SessionOptions', () => ({
+-  default: () => null,
+-}));
+-
+-const { default: SidebarRecentConversations } = await import('@/modules/sidebar/SidebarRecentConversations');
+-
+-class StubIntersectionObserver {
+-  static instances: StubIntersectionObserver[] = [];
+-
+-  callback: IntersectionObserverCallback;
+-  observed: Element[] = [];
+-
+-  constructor(callback: IntersectionObserverCallback) {
+-    this.callback = callback;
+-    StubIntersectionObserver.instances.push(this);
+-  }
+-
+-  observe(element: Element): void {
+-    this.observed.push(element);
+-  }
+-
+-  unobserve(element: Element): void {
+-    this.observed = this.observed.filter((observed) => observed !== element);
+-  }
+-
+-  disconnect(): void {
+-    this.observed = [];
+-  }
+-}
+-
+-/** Reports every element still observed by a live observer as in (or out of) view. */
+-function scrollSentinelIntoView(isIntersecting = true): void {
+-  act(() => {
+-    for (const observer of [...StubIntersectionObserver.instances]) {
+-      for (const target of [...observer.observed]) {
+-        observer.callback(
+-          [{ target, isIntersecting } as IntersectionObserverEntry],
+-          observer as unknown as IntersectionObserver,
+-        );
+-      }
+-    }
+-  });
+-}
+-
+-const t = ((key: string, fallback?: string) => fallback ?? key) as unknown as SidebarProjectListProps['t'];
+-const NOW = new Date('2026-08-21T10:00:00.000Z');
+-const noop = () => {};
+-
+-const conversations = (count: number): RecentConversationListItem[] =>
+-  Array.from({ length: count }, (_, index) => ({
+-    sessionId: `s${index}`,
+-    provider: 'claude',
+-    projectId: 'project-1',
+-    projectDisplayName: 'project one',
+-    sessionTitle: `title ${index}`,
+-    lastActivity: '2026-08-21T09:30:00.000Z',
+-  }));
+-
+-const sessionActions: SessionRowActions = {
+-  activeRename: null,
+-  activeSessions: new Set<string>(),
+-  backgroundSessionIds: new Set<string>(),
+-  attentionSessionIds: new Set<string>(),
+-  onRenameDraftChange: noop,
+-  onStartEditingSession: noop,
+-  onCancelEditingSession: noop,
+-  onSaveEditingSession: noop,
+-  onArchiveSession: noop,
+-  onDeleteSession: noop,
+-};
+-
+-type ListState = {
+-  items: RecentConversationListItem[];
+-  hasMore?: boolean;
+-  isLoading?: boolean;
+-  isLoadingMore?: boolean;
+-  hasError?: boolean;
+-};
+-
+-function renderList(state: ListState, onLoadMore: () => void) {
+-  const element = (next: ListState) => (
+-    <SidebarRecentConversations
+-      conversations={next.items}
 -      total={100}
-       hasMore={next.hasMore ?? true}
-       isLoading={next.isLoading ?? false}
-       isLoadingMore={next.isLoadingMore ?? false}
+-      hasMore={next.hasMore ?? true}
+-      isLoading={next.isLoading ?? false}
+-      isLoadingMore={next.isLoadingMore ?? false}
+-      hasError={next.hasError ?? false}
+-      selectedSession={null}
+-      currentTime={NOW}
+-      sessionActions={sessionActions}
+-      onConversationSelect={noop}
+-      onLoadMore={onLoadMore}
+-      onRetry={noop}
+-      t={t}
+-    />
+-  );
+-  const view = render(element(state));
+-  return { rerender: (next: ListState) => view.rerender(element(next)) };
+-}
+-
+-beforeEach(() => {
+-  StubIntersectionObserver.instances = [];
+-  vi.stubGlobal('IntersectionObserver', StubIntersectionObserver);
+-});
+-
+-afterEach(() => {
+-  vi.unstubAllGlobals();
+-});
+-
+-test('reaching the end of the list loads the next page once', () => {
+-  const onLoadMore = vi.fn();
+-  renderList({ items: conversations(40) }, onLoadMore);
+-
+-  scrollSentinelIntoView(false);
+-  assert.equal(onLoadMore.mock.calls.length, 0);
+-
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 1);
+-
+-  // The observer stops after firing: staying in view does not request again.
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 1);
+-});
+-
+-test('after a page arrives, a still-visible end loads the following page', () => {
+-  const onLoadMore = vi.fn();
+-  const { rerender } = renderList({ items: conversations(40) }, onLoadMore);
+-
+-  scrollSentinelIntoView();
+-  rerender({ items: conversations(40), isLoadingMore: true });
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 1, 'no request while a page is loading');
+-
+-  rerender({ items: conversations(80) });
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 2);
+-});
+-
+-test('a page that adds nothing stops the automatic loading', () => {
+-  const onLoadMore = vi.fn();
+-  const { rerender } = renderList({ items: conversations(40) }, onLoadMore);
+-
+-  scrollSentinelIntoView();
+-  rerender({ items: conversations(40), isLoadingMore: true });
+-  rerender({ items: conversations(40) });
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 1);
+-
+-  // The button still loads by hand.
+-  fireEvent.click(screen.getByText('Load older conversations'));
+-  assert.equal(onLoadMore.mock.calls.length, 2);
+-});
+-
+-test('a full reload re-enables loading at a length that had stopped', () => {
+-  const onLoadMore = vi.fn();
+-  const { rerender } = renderList({ items: conversations(40) }, onLoadMore);
+-
+-  scrollSentinelIntoView();
+-  rerender({ items: conversations(40) });
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 1);
+-
+-  rerender({ items: [], isLoading: true });
+-  rerender({ items: conversations(40) });
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 2);
+-});
+-
+-test('no automatic request while a full reload keeps the old rows on screen', () => {
+-  const onLoadMore = vi.fn();
+-  const { rerender } = renderList({ items: conversations(40), isLoading: true }, onLoadMore);
+-
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 0, 'no request during the reload');
+-  assert.ok(screen.getByText('title 0'), 'existing rows stay visible');
+-
+-  // The reload returns the same number of rows; scrolling still works after it.
+-  rerender({ items: conversations(40) });
+-  scrollSentinelIntoView();
+-  assert.equal(onLoadMore.mock.calls.length, 1);
+-});
+-
+-test('no automatic request after an error or when everything is loaded', () => {
+-  const onLoadMore = vi.fn();
+-  const { rerender } = renderList({ items: conversations(40), hasError: true }, onLoadMore);
+-  scrollSentinelIntoView();
+-
+-  rerender({ items: conversations(40), hasMore: false });
+-  scrollSentinelIntoView();
+-
+-  assert.equal(onLoadMore.mock.calls.length, 0);
+-  assert.equal(screen.queryByTestId('recent-conversations-load-more'), null);
+-});
+-
+-test('without IntersectionObserver the list keeps the load button', () => {
+-  vi.stubGlobal('IntersectionObserver', undefined);
+-
+-  const onLoadMore = vi.fn();
+-  renderList({ items: conversations(40) }, onLoadMore);
+-  assert.equal(onLoadMore.mock.calls.length, 0);
+-
+-  fireEvent.click(screen.getByText('Load older conversations'));
+-  assert.equal(onLoadMore.mock.calls.length, 1);
+-});
 diff --git a/src/modules/sidebar/tests/sessionBulkSelection.test.ts b/src/modules/sidebar/tests/sessionBulkSelection.test.ts
-index 71784f0aae9a6f20135df68b48ffcf7c1b1f03b9..286657cce22807fb65c19561418bbe64454bd17a 100644
+index 71784f0aae9a6f20135df68b48ffcf7c1b1f03b9..a05d08ca5abfa68ece2d0798ebdaf63b492660d2 100644
 --- a/src/modules/sidebar/tests/sessionBulkSelection.test.ts
 +++ b/src/modules/sidebar/tests/sessionBulkSelection.test.ts
+@@ -24,7 +24,7 @@ vi.mock('@/shared/api', () => ({
+     deleteSession: (sessionId: string, hardDelete?: boolean) => deleteSession(sessionId, hardDelete),
+     archivedProjects: () => Promise.resolve({ ok: true, json: async () => ({ data: { projects: [] } }) }),
+     getArchivedSessions: () => getArchivedSessions(),
+-    recentConversations: () => recentConversations(),
++    recentConversations: (page: { offset: number }) => recentConversations(page),
+     migrateLegacyProjectStars: () => Promise.resolve({ ok: true, json: async () => ({}) }),
+   },
+ }));
 @@ -42,14 +42,6 @@ vi.mock('@/modules/sidebar/SessionOptions', () => ({
    },
  }));
@@ -6234,24 +7308,32 @@ index 71784f0aae9a6f20135df68b48ffcf7c1b1f03b9..286657cce22807fb65c19561418bbe64
  });
  
  type SessionActivity = {
-@@ -435,7 +403,7 @@ test('a bulk delete that only partly succeeds keeps the failed rows ticked and s
+@@ -435,21 +403,15 @@ test('a bulk delete that only partly succeeds keeps the failed rows ticked and s
    consoleError.mockRestore();
  });
  
 -test('a bulk delete prunes the recents feed, lowers its total and refetches the archive', async () => {
+-  recentConversations.mockImplementation(() =>
 +test('a bulk delete prunes the recents feed and refetches the archive', async () => {
-   recentConversations.mockImplementation(() =>
++  recentConversations.mockImplementation(({ offset }: { offset: number }) =>
      jsonResponse({
-       conversations: ['s1', 's2', 's9'].map((sessionId) => ({ sessionId, provider: 'claude', projectId: 'project-1' })),
-@@ -449,7 +417,6 @@ test('a bulk delete prunes the recents feed, lowers its total and refetches the
-     result.current.setSearchMode('conversations');
-   });
+-      conversations: ['s1', 's2', 's9'].map((sessionId) => ({ sessionId, provider: 'claude', projectId: 'project-1' })),
+-      total: 7,
+-      hasMore: true,
++      conversations: offset ? [] : ['s1', 's2', 's9'].map((sessionId) => ({ sessionId, provider: 'claude', projectId: 'project-1' })),
+     }),
+   );
+   const { result } = renderController();
+ 
+-  act(() => {
+-    result.current.setSearchMode('conversations');
+-  });
    await waitFor(() => assert.equal(result.current.recentConversations.length, 3));
 -  assert.equal(result.current.recentConversationsTotal, 7);
    const archiveFetchesBefore = getArchivedSessions.mock.calls.length;
  
    act(() => {
-@@ -460,7 +427,6 @@ test('a bulk delete prunes the recents feed, lowers its total and refetches the
+@@ -460,7 +422,6 @@ test('a bulk delete prunes the recents feed, lowers its total and refetches the
    });
  
    assert.deepEqual(result.current.recentConversations.map((conversation) => conversation.sessionId), ['s9']);
@@ -6259,7 +7341,19 @@ index 71784f0aae9a6f20135df68b48ffcf7c1b1f03b9..286657cce22807fb65c19561418bbe64
    assert.equal(getArchivedSessions.mock.calls.length, archiveFetchesBefore + 1, 'the archive is refetched once');
  });
  
-@@ -656,18 +622,6 @@ test('unavailable browser storage does not prevent opening projects', () => {
+@@ -580,9 +541,9 @@ test('the selection is dropped when the project collapses or the tab changes', (
+     result.current.toggleSessionSelected('project-1', 's1');
+   });
+   act(() => {
+-    result.current.setSearchMode('conversations');
++    result.current.setSearchMode('archived');
+   });
+-  assert.equal(result.current.sessionSelection, null, 'so does leaving the Projects tab');
++  assert.equal(result.current.sessionSelection, null, 'so does opening the archive');
+ });
+ 
+ test('an empty selection opens no confirmation', () => {
+@@ -656,18 +617,6 @@ test('unavailable browser storage does not prevent opening projects', () => {
    assert.equal(result.current.isProjectExpanded('project-2'), true);
  });
  
@@ -6386,11 +7480,14 @@ index d58986cd831f74381790e22ebcc8e9c1f03f691e..b92985c3e8e150e8cc56941704ee4fd2
 +  assert.equal(screen.queryByRole('menuitem', { name: /actions\.delete/ }), null);
  });
 diff --git a/src/modules/sidebar/tests/sessionPins.test.tsx b/src/modules/sidebar/tests/sessionPins.test.tsx
-index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f51209e17 100644
+index cfab4cc91955be07786063763336fdba5da96a4f..9e322c9c1a31edd6598769568df9b61563bf092c 100644
 --- a/src/modules/sidebar/tests/sessionPins.test.tsx
 +++ b/src/modules/sidebar/tests/sessionPins.test.tsx
-@@ -13,7 +13,7 @@ import SidebarContent from '@/modules/sidebar/SidebarContent';
- import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
+@@ -10,10 +10,9 @@ import type { Project, RecentConversationListItem, SessionRowActions, SidebarPro
+ import { SessionPinsProvider } from '@/modules/sidebar/SessionPinsProvider';
+ import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
+ import SidebarContent from '@/modules/sidebar/SidebarContent';
+-import SidebarRecentConversations from '@/modules/sidebar/SidebarRecentConversations';
  
  const mocks = vi.hoisted(() => ({
 -  load: vi.fn(), save: vi.fn(), compact: false,
@@ -6398,7 +7495,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
  }));
  vi.mock('@/shared/api', () => ({
    api: { pinnedSessions: mocks.load, setSessionPinned: mocks.save },
-@@ -21,12 +21,11 @@ vi.mock('@/shared/api', () => ({
+@@ -21,12 +20,11 @@ vi.mock('@/shared/api', () => ({
  vi.mock('@/shared/hooks/useProviderCapabilities', () => ({
    useSessionForkingProviders: () => new Set(['claude', 'codex']),
  }));
@@ -6413,7 +7510,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
  const noop = () => {};
  const EMPTY_PROJECTS: Project[] = [];
  const NOW = new Date('2026-10-23T12:00:00Z');
-@@ -41,7 +40,7 @@ const PROJECTS: Project[] = [{
+@@ -41,7 +39,7 @@ const PROJECTS: Project[] = [{
    sessionMeta: { total: 2, hasMore: false },
  }];
  const actions: SessionRowActions = {
@@ -6422,7 +7519,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
    onRenameDraftChange: noop, onStartEditingSession: noop, onCancelEditingSession: noop,
    onSaveEditingSession: noop, onArchiveSession: noop, onDeleteSession: noop,
  };
-@@ -49,27 +48,41 @@ const listProps: SidebarProjectListProps = {
+@@ -49,27 +47,40 @@ const listProps: SidebarProjectListProps = {
    ...actions, projects: PROJECTS, filteredProjects: PROJECTS, selectedProject: null, selectedSession: null,
    isLoading: false, loadingProgress: null, isProjectExpanded: () => true,
    initialSessionsLoaded: new Set(['project-1']), currentTime: NOW, deletingProjects: new Set(),
@@ -6435,17 +7532,19 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
    onSessionSelect: noop, onNewSession: noop, sessionSelection: null, onSetSessionSelection: noop,
    onToggleSessionSelected: noop, onCancelSessionSelection: noop, onDeleteSelectedSessions: noop, t,
  };
- const contentProps = (mode: 'projects' | 'conversations'): ComponentProps<typeof SidebarContent> => ({
+-const contentProps = (mode: 'projects' | 'conversations'): ComponentProps<typeof SidebarContent> => ({
 -  isPWA: false, isMobile: false, isLoading: false, projects: PROJECTS, runningSessionsCount: 0,
++const contentProps = (): ComponentProps<typeof SidebarContent> => ({
 +  isMobile: false,
    archivedProjects: [], archivedSessions: [], archivedSessionsCount: 0, isArchivedSessionsLoading: false,
 -  recentConversations: [A, B], recentConversationsTotal: 2, recentConversationsHasMore: false,
-+  recentConversations: [A, B], recentConversationsHasMore: false,
-   isRecentConversationsLoading: false, isLoadingMoreRecentConversations: false, recentConversationsError: false,
+-  isRecentConversationsLoading: false, isLoadingMoreRecentConversations: false, recentConversationsError: false,
 -  searchFilter: '', onSearchFilterChange: noop, onClearSearchFilter: noop, searchMode: mode,
-+  searchFilter: '', onSearchFilterChange: noop, searchMode: mode,
++  recentConversations: [A, B], recentConversationsError: false,
++  searchFilter: '', onSearchFilterChange: noop, searchMode: 'projects',
    onSearchModeChange: noop, conversationResults: null, isSearching: false, searchProgress: null,
-   onRestoreArchivedProject: noop, onLoadMoreRecentConversations: noop, onRetryRecentConversations: noop,
+-  onRestoreArchivedProject: noop, onLoadMoreRecentConversations: noop, onRetryRecentConversations: noop,
++  onRestoreArchivedProject: noop, onRetryRecentConversations: noop,
    onArchivedSessionClick: noop, onRestoreArchivedSession: noop, onDeleteArchivedSession: noop,
 -  onConversationResultClick: noop, onRefresh: noop, isRefreshing: false, onCreateProject: noop,
 -  onCollapseSidebar: noop, updateAvailable: false, restartRequired: false, releaseInfo: null,
@@ -6471,7 +7570,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
  const response = (sessions: RecentConversationListItem[]) => ({ ok: true, json: async () => ({ data: { sessions } }) });
  const wrapper = ({ children }: { children: ReactNode }) => <SessionPinsProvider projects={EMPTY_PROJECTS}>{children}</SessionPinsProvider>;
  function deferred<T>() {
-@@ -79,7 +92,6 @@ function deferred<T>() {
+@@ -79,42 +90,30 @@ function deferred<T>() {
  }
  
  beforeEach(() => {
@@ -6479,47 +7578,75 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
    mocks.load.mockReset().mockResolvedValue(response([A]));
    mocks.save.mockReset().mockResolvedValue(response([]));
  });
-@@ -90,7 +102,8 @@ test('Projects places pins inside their own project; Conversations collects pins
-     <SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('projects')} /></SessionPinsProvider>,
-   );
+ 
+-test('Projects places pins inside their own project; Conversations collects pins first without a heading or duplicates', async () => {
++test('pins lead both the recent chats and their own project, and each list shows a chat once', async () => {
+   mocks.load.mockResolvedValue(response([B]));
+-  const { rerender } = render(
+-    <SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('projects')} /></SessionPinsProvider>,
+-  );
++  render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps()} /></SessionPinsProvider>);
++  const recent = screen.getByTestId('recent-chats');
    const projectTree = screen.getByTestId('project-session-tree');
 -  await within(projectTree).findByRole('button', { name: 'Unpin session: Title b' }, { timeout: 4000 });
-+  await within(projectTree).findByLabelText('Pinned', {}, { timeout: 4000 });
-+  assert.ok(marked('Title b'));
-   assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
-   assert.deepEqual([...screen.getByTestId('project-session-tree').querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id')), ['b', 'a']);
-   assert.equal(screen.getAllByText('Title b').length, 1);
-@@ -99,7 +112,7 @@ test('Projects places pins inside their own project; Conversations collects pins
-   const pinned = screen.getByTestId('pinned-sessions-section');
-   const recent = screen.getByTestId('recent-conversations-list');
-   assert.ok(within(pinned).getByText('Title b'));
+-  assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
+-  assert.deepEqual([...screen.getByTestId('project-session-tree').querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id')), ['b', 'a']);
+-  assert.equal(screen.getAllByText('Title b').length, 1);
+-
+-  rerender(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('conversations')} /></SessionPinsProvider>);
+-  const pinned = screen.getByTestId('pinned-sessions-section');
+-  const recent = screen.getByTestId('recent-conversations-list');
+-  assert.ok(within(pinned).getByText('Title b'));
 -  assert.ok(within(pinned).getByText('Project one'));
-+  assert.ok(within(pinned).getByTitle('Title b · Project one'));
-   assert.equal(screen.getAllByText('Title b').length, 1);
-   assert.ok(within(recent).getByText('Title a'));
-   assert.ok(pinned.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING);
-@@ -109,7 +122,7 @@ test('Projects places pins inside their own project; Conversations collects pins
- test('unpin uses the server response in both views and returns the session to the recent feed', async () => {
-   const { rerender } = render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('conversations')} /></SessionPinsProvider>);
-   await waitFor(() => assert.ok(screen.queryByTestId('pinned-sessions-section')));
+-  assert.equal(screen.getAllByText('Title b').length, 1);
+-  assert.ok(within(recent).getByText('Title a'));
+-  assert.ok(pinned.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING);
+-  assert.equal(Boolean(screen.queryByText('Pinned sessions')), false);
++  await within(recent).findByLabelText('Pinned', {}, { timeout: 4000 });
++  assert.equal(markers(projectTree), 1);
++  assert.deepEqual([...projectTree.querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id')), ['b', 'a']);
++  assert.deepEqual(within(recent).getAllByRole('link').map((row) => row.getAttribute('title')), ['Title b · Project one', 'Title a · Project one']);
++  assert.ok(recent.compareDocumentPosition(projectTree) & Node.DOCUMENT_POSITION_FOLLOWING);
+ });
+ 
+-test('unpin uses the server response in both views and returns the session to the recent feed', async () => {
+-  const { rerender } = render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('conversations')} /></SessionPinsProvider>);
+-  await waitFor(() => assert.ok(screen.queryByTestId('pinned-sessions-section')));
 -  fireEvent.click(within(screen.getByTestId('pinned-sessions-section')).getByRole('button', { name: 'Unpin session: Title a' }));
-+  await choosePin('Unpin', 'Title a', within(screen.getByTestId('pinned-sessions-section')));
-   await waitFor(() => assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false));
+-  await waitFor(() => assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false));
++test('unpinning from the recent chats uses the server response in both lists', async () => {
++  render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps()} /></SessionPinsProvider>);
++  const recent = screen.getByTestId('recent-chats');
++  await within(recent).findByLabelText('Pinned');
++  await choosePin('Unpin', 'Title a', within(recent));
++  await waitFor(() => assert.equal(marked('Title a'), false));
    assert.deepEqual(mocks.save.mock.calls.map(([id, pinned]) => [id, pinned]), [['a', false]]);
-   assert.ok(within(screen.getByTestId('recent-conversations-list')).getByText('Title a'));
-@@ -130,7 +143,6 @@ test('project pins remain scoped to their owner and include older pages without
+-  assert.ok(within(screen.getByTestId('recent-conversations-list')).getByText('Title a'));
+-  rerender(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('projects')} /></SessionPinsProvider>);
+-  assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
++  assert.ok(within(recent).getByText('Title a'));
+ });
+ 
+ test('project pins remain scoped to their owner and include older pages without altering pagination', async () => {
+@@ -129,23 +128,21 @@ test('project pins remain scoped to their owner and include older pages without
+   ];
    mocks.load.mockResolvedValue(response([c, older, B]));
    const more = vi.fn();
-   const props = contentProps('projects');
+-  const props = contentProps('projects');
 -  props.projects = projects;
++  const props = contentProps();
    props.projectListProps = { ...listProps, projects, filteredProjects: projects,
      initialSessionsLoaded: new Set(['project-1', 'project-2']), onLoadMoreSessions: more };
    render(<SessionPinsProvider projects={projects}><SidebarContent {...props} /></SessionPinsProvider>);
-@@ -140,12 +152,11 @@ test('project pins remain scoped to their owner and include older pages without
+-  await waitFor(() => assert.ok(screen.queryByText('Title older')));
++  await waitFor(() => assert.ok(within(screen.getAllByTestId('project-session-tree')[0]).queryByText('Title older')));
+   const trees = screen.getAllByTestId('project-session-tree');
+   const ids = (tree: HTMLElement) => [...tree.querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id'));
    assert.deepEqual(ids(trees[0]), ['older', 'b', 'a']);
    assert.deepEqual(ids(trees[1]), ['c', 'd']);
-   assert.equal(screen.getAllByText('Title c').length, 1);
+-  assert.equal(screen.getAllByText('Title c').length, 1);
 -  fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
++  assert.equal(trees.flatMap((tree) => within(tree).queryAllByText('Title c')).length, 1);
 +  fireEvent.click(screen.getByRole('button', { name: 'sessions.showMore' }));
    assert.deepEqual(more.mock.calls, [['project-1']]);
  });
@@ -6530,7 +7657,16 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
    const projects: Project[] = [{ ...PROJECTS[0], sessions: [
      { id: 'newest', summary: 'Newest', __provider: 'codex' },
      { id: 'c', summary: 'Title c', __provider: 'codex', forkedFromSessionId: 'b' },
-@@ -168,17 +179,18 @@ test.each([false, true])('pinning any family member preserves its tree and marks
+@@ -159,7 +156,7 @@ test.each([false, true])('pinning any family member preserves its tree and marks
+     savedPins = pinned ? [conversation(id), ...savedPins] : savedPins.filter((pin) => pin.sessionId !== id);
+     return response(savedPins);
+   });
+-  const props = contentProps('projects');
++  const props = contentProps();
+   props.projectListProps = { ...listProps, projects, filteredProjects: projects };
+   render(<SessionPinsProvider projects={projects}><SidebarContent {...props} /></SessionPinsProvider>);
+   const tree = screen.getByTestId('project-session-tree');
+@@ -168,17 +165,18 @@ test.each([false, true])('pinning any family member preserves its tree and marks
      .map((row) => [row.getAttribute('data-session-id'), row.getAttribute('data-parent-session-id'), row.getAttribute('data-fork-depth')]);
    const family = [['a', null, '0'], ['b', 'a', '1'], ['c', 'b', '2'], ['sibling', 'a', '1']];
    const newest = ['newest', null, '0'];
@@ -6555,7 +7691,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
      }
      assert.equal(tree.querySelector('[data-session-id="b"] [data-fork-connector]')?.getAttribute('data-fork-connector'), 'branch');
      assert.equal(tree.querySelector('[data-session-id="sibling"] [data-fork-connector]')?.getAttribute('data-fork-connector'), 'last');
-@@ -186,21 +198,21 @@ test.each([false, true])('pinning any family member preserves its tree and marks
+@@ -186,21 +184,21 @@ test.each([false, true])('pinning any family member preserves its tree and marks
      assert.deepEqual(rows(), [family[0], newest]);
      fireEvent.click(treeUi.getByRole('button', { name: 'sessions.expandForks' }));
      assert.deepEqual(rows(), [...family, newest]);
@@ -6587,7 +7723,12 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
    await waitFor(() => assert.deepEqual(rows(), [newest, ...family]));
  }, 15_000);
  
-@@ -217,14 +229,14 @@ test('an off-page pinned ancestor keeps its own parent and paginated descendants
+@@ -213,25 +211,25 @@ test('an off-page pinned ancestor keeps its own parent and paginated descendants
+     ] },
+   ], sessionMeta: { total: 30, hasMore: true } }];
+   mocks.load.mockResolvedValue(response([B]));
+-  const props = contentProps('projects');
++  const props = contentProps();
    const more = vi.fn();
    props.projectListProps = { ...listProps, projects, filteredProjects: projects, onLoadMoreSessions: more };
    render(<SessionPinsProvider projects={projects}><SidebarContent {...props} /></SessionPinsProvider>);
@@ -6598,14 +7739,23 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
      row.getAttribute('data-session-id'), row.getAttribute('data-parent-session-id'), row.getAttribute('data-fork-depth'),
    ]), [['a', null, '0'], ['b', 'a', '1'], ['c', 'b', '2'], ['newest', null, '0']]);
 -  assert.equal(tree.querySelectorAll('button[aria-pressed="true"]').length, 1);
-+  assert.equal(markers(tree), 1);
-   assert.equal(screen.getAllByText('Title b').length, 1);
+-  assert.equal(screen.getAllByText('Title b').length, 1);
 -  fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
++  assert.equal(markers(tree), 1);
++  assert.equal(within(tree).getAllByText('Title b').length, 1);
 +  fireEvent.click(screen.getByRole('button', { name: 'sessions.showMore' }));
    assert.deepEqual(more.mock.calls, [['project-1']]);
  });
  
-@@ -239,26 +251,23 @@ test('renaming a pinned project row opens one editor in its project', async () =
+ test('renaming a pinned project row opens one editor in its project', async () => {
+   function RenameHarness() {
+     const [activeRename, setActiveRename] = useState<SessionRowActions['activeRename']>(null);
+-    const props = contentProps('projects');
++    const props = contentProps();
+     props.projectListProps = {
+       ...listProps, activeRename,
+       onStartEditingSession: (projectId, id, draft) => setActiveRename({ target: 'session', projectId, id, draft }),
+@@ -239,44 +237,41 @@ test('renaming a pinned project row opens one editor in its project', async () =
      return <SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} /></SessionPinsProvider>;
    }
    render(<RenameHarness />);
@@ -6624,7 +7774,8 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
 -  mocks.compact = true;
 +test('pinning from a project row menu does not select the session', async () => {
    const select = vi.fn();
-   const props = contentProps('projects');
+-  const props = contentProps('projects');
++  const props = contentProps();
    props.projectListProps = { ...listProps, onSessionSelect: select };
    mocks.load.mockResolvedValue(response([]));
    mocks.save.mockResolvedValue(response([B]));
@@ -6633,31 +7784,41 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
 -  await waitFor(() => assert.equal(button.hasAttribute('disabled'), false));
 -  fireEvent.click(button);
 -  await waitFor(() => assert.ok(screen.queryByRole('button', { name: 'Unpin session: Title b' })));
-+  await choosePin('Pin', 'Title b');
++  await choosePin('Pin', 'Title b', within(screen.getByTestId('project-session-tree')));
 +  await waitFor(() => assert.ok(marked('Title b')));
    assert.deepEqual([...screen.getByTestId('project-session-tree').querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id')), ['b', 'a']);
-   assert.equal(screen.getAllByText('Title b').length, 1);
+-  assert.equal(screen.getAllByText('Title b').length, 1);
++  assert.equal(within(screen.getByTestId('project-session-tree')).getAllByText('Title b').length, 1);
    assert.equal(select.mock.calls.length, 0);
-@@ -268,14 +277,15 @@ test('mobile project pin is reachable directly and does not select the session',
- test('search and archived views do not show unrelated pinned shortcuts', async () => {
-   const props = contentProps('conversations');
-   const { rerender } = render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} searchFilter="x" /></SessionPinsProvider>);
+   assert.deepEqual(mocks.save.mock.calls.map(([id, pinned]) => [id, pinned]), [['b', true]]);
+ });
+ 
+-test('search and archived views do not show unrelated pinned shortcuts', async () => {
+-  const props = contentProps('conversations');
+-  const { rerender } = render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} searchFilter="x" /></SessionPinsProvider>);
 -  await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Unpin session: Title a' }).hasAttribute('disabled'), false));
-+  await waitFor(() => assert.ok(marked('Title a')));
-+  assert.equal(screen.getAllByText('Title a').length, 1, 'a one-character query must not hide pins when recents is still visible');
-+  rerender(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} searchFilter="xy" /></SessionPinsProvider>);
-   assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
+-  assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
 -  assert.ok(screen.getByText('Title a'), 'a one-character query must not hide pins when recents is still visible');
-   rerender(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} searchMode="archived" /></SessionPinsProvider>);
-   assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
+-  rerender(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} searchMode="archived" /></SessionPinsProvider>);
+-  assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
++test('search and archived views do not show the recent chats', () => {
++  const props = contentProps();
++  const { rerender } = render(<SidebarContent {...props} searchFilter="x" />);
++  assert.ok(screen.queryByTestId('recent-chats'), 'one character does not search yet');
++  rerender(<SidebarContent {...props} searchFilter="xy" />);
++  assert.equal(screen.queryByTestId('recent-chats'), null);
++  rerender(<SidebarContent {...props} searchMode="archived" />);
++  assert.equal(screen.queryByTestId('recent-chats'), null);
  });
  
 -test('title and message search results share the same pin without opening the conversation', async () => {
-+test('title and message search results open the conversation without showing pinned shortcuts', async () => {
-   const props = contentProps('conversations');
+-  const props = contentProps('conversations');
++test('title and message search results open the conversation without showing the recent chats', async () => {
++  const props = contentProps();
    const open = vi.fn();
    const match = { role: 'user', snippet: 'A matched message', highlights: [], timestamp: '2026-10-23T11:00:00Z' };
-@@ -293,22 +303,12 @@ test('title and message search results share the same pin without opening the co
+   const result = { ...conversation('off-page'), projectId: null };
+@@ -293,22 +288,12 @@ test('title and message search results share the same pin without opening the co
      }],
      totalMatches: 1,
    };
@@ -6675,15 +7836,16 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
 -  fireEvent.click(messagePin);
 -  const titleUnpin = await titles.findByRole('button', { name: unpinName });
 -  assert.equal(messages.getByRole('button', { name: unpinName }).getAttribute('aria-pressed'), 'true');
+-  assert.equal(screen.queryByTestId('pinned-sessions-section'), null);
+-  assert.equal(open.mock.calls.length, 0);
 +  await waitFor(() => assert.equal(mocks.load.mock.calls.length > 0, true));
 +  const titles = within(screen.getByRole('region', { name: 'Chats' }));
 +  const messages = within(screen.getByRole('region', { name: 'Inside chats' }));
-   assert.equal(screen.queryByTestId('pinned-sessions-section'), null);
--  assert.equal(open.mock.calls.length, 0);
++  assert.equal(screen.queryByTestId('recent-chats'), null);
  
    fireEvent.click(messages.getByText(match.snippet));
    fireEvent.click(titles.getByText(result.sessionTitle));
-@@ -317,20 +317,22 @@ test('title and message search results share the same pin without opening the co
+@@ -317,31 +302,20 @@ test('title and message search results share the same pin without opening the co
      [null, result.sessionId, result.provider],
    ]);
  
@@ -6697,49 +7859,63 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
 -
    rerender(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} searchFilter="" isMobile /></SessionPinsProvider>);
 -  const pinned = within(screen.getByTestId('pinned-sessions-section'));
-+  const pinned = within(await screen.findByTestId('pinned-sessions-section'));
-   assert.ok(pinned.getByText(A.sessionTitle));
-   assert.equal(pinned.queryByText(result.sessionTitle), null);
+-  assert.ok(pinned.getByText(A.sessionTitle));
+-  assert.equal(pinned.queryByText(result.sessionTitle), null);
++  const recent = within(screen.getByTestId('recent-chats'));
++  assert.ok(recent.getByText(A.sessionTitle));
++  assert.equal(recent.queryByText(result.sessionTitle), null);
  });
  
+-test('pins outside the loaded recent page still render; loading older conversations keeps its pagination callback', async () => {
+-  const props = contentProps('conversations');
+-  props.recentConversations = [B];
+-  props.recentConversationsHasMore = true;
+-  const more = vi.fn();
+-  props.onLoadMoreRecentConversations = more;
+-  render(<SessionPinsProvider projects={EMPTY_PROJECTS}><SidebarContent {...props} /></SessionPinsProvider>);
+-  await waitFor(() => assert.ok(screen.queryByTestId('pinned-sessions-section')));
+-  assert.ok(screen.getByText('Title a'));
+-  fireEvent.click(screen.getByRole('button', { name: 'Load older conversations' }));
+-  assert.equal(more.mock.calls.length, 1);
 +test('the list options menu starts selecting several chats with an empty selection', () => {
 +  const select = vi.fn();
-+  const props = contentProps('projects');
++  const props = contentProps();
 +  props.projectListProps = { ...listProps, onSetSessionSelection: select };
 +  render(<SidebarContent {...props} />);
 +  fireEvent.click(screen.getByRole('button', { name: 'List options' }));
 +  fireEvent.click(screen.getByRole('menuitem', { name: 'Select several chats' }));
 +  assert.deepEqual(select.mock.calls, [[{ projectId: 'project-1', sessionIds: new Set() }]]);
-+});
-+
- test('pins outside the loaded recent page still render; loading older conversations keeps its pagination callback', async () => {
-   const props = contentProps('conversations');
-   props.recentConversations = [B];
-@@ -376,7 +378,7 @@ test('a failed initial load shows a retry control even with no pinned sessions',
+ });
+ 
+ test('an older in-flight refresh cannot reinsert a session after unpin', async () => {
+@@ -372,12 +346,11 @@ test('a failed save keeps the original pin and exposes a retryable error', async
+ test('a failed initial load shows a retry control even with no pinned sessions', async () => {
+   vi.spyOn(console, 'error').mockImplementation(noop);
+   mocks.load.mockRejectedValueOnce(new Error('offline'));
+-  render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps('projects')} /></SessionPinsProvider>);
++  render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...contentProps()} /></SessionPinsProvider>);
    await waitFor(() => assert.ok(screen.queryByRole('alert')));
    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
    await waitFor(() => assert.equal(Boolean(screen.queryByRole('alert')), false));
 -  assert.ok(screen.getByRole('button', { name: 'Unpin session: Title a' }));
+-  assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
 +  assert.ok(marked('Title a'));
-   assert.equal(Boolean(screen.queryByTestId('pinned-sessions-section')), false);
  });
  
-@@ -396,36 +398,16 @@ test('double taps serialize mutations and a focus refresh picks up another devic
+ test('double taps serialize mutations and a focus refresh picks up another device\'s pins', async () => {
+@@ -395,35 +368,11 @@ test('double taps serialize mutations and a focus refresh picks up another devic
+   await waitFor(() => assert.deepEqual(result.current?.sessions, [B]));
  });
  
- test('standalone recent rows retain their existing controls without a pin provider', () => {
+-test('standalone recent rows retain their existing controls without a pin provider', () => {
 -  render(<SidebarRecentConversations conversations={[A]} total={1} hasMore={false} isLoading={false}
-+  render(<SidebarRecentConversations conversations={[A]} hasMore={false} isLoading={false}
-     isLoadingMore={false} hasError={false} selectedSession={null} currentTime={NOW} sessionActions={actions}
-     onConversationSelect={noop} onLoadMore={noop} onRetry={noop} t={t} />);
-   assert.ok(screen.getByText('Title a'));
+-    isLoadingMore={false} hasError={false} selectedSession={null} currentTime={NOW} sessionActions={actions}
+-    onConversationSelect={noop} onLoadMore={noop} onRetry={noop} t={t} />);
+-  assert.ok(screen.getByText('Title a'));
 -  assert.equal(Boolean(screen.queryByRole('button', { name: 'Pin session: Title a' })), false);
-+  openMenu('Title a');
-+  assert.ok(screen.getByRole('menuitem', { name: 'actions.rename' }));
-+  assert.equal(screen.queryByRole('menuitem', { name: 'Pin' }), null);
- });
- 
- 
+-});
+-
+-
 -test('Running does not reinsert ended off-page pins or include them in bulk selection', async () => {
 -  mocks.load.mockResolvedValue(response([B]));
 -  const runningProjects: Project[] = [{ ...PROJECTS[0], sessions: [PROJECTS[0].sessions![0]],
@@ -6760,13 +7936,20 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
 -    .map((row) => row.getAttribute('data-session-id')), ['a']);
 -  fireEvent.click(screen.getByRole('button', { name: 'sessions.selectAll' }));
 -  assert.deepEqual([...select.mock.calls[0][0].sessionIds], ['a']);
--});
--
++test('recent rows keep their other controls without a pin provider', () => {
++  render(<SidebarContent {...contentProps()} />);
++  openMenu('Title a', within(screen.getByTestId('recent-chats')));
++  assert.ok(screen.getByRole('menuitem', { name: 'actions.rename' }));
++  assert.equal(screen.queryByRole('menuitem', { name: 'Pin' }), null);
+ });
+ 
  test('an off-page pinned child supplies ancestry without a loaded descendant and keeps loaded metadata authoritative', async () => {
-   const projects: Project[] = [{ ...PROJECTS[0], sessions: [
-     { id: 'newest', summary: 'Newest', __provider: 'codex' },
-@@ -438,7 +420,7 @@ test('an off-page pinned child supplies ancestry without a loaded descendant and
-   const props = contentProps('projects');
+@@ -435,15 +384,15 @@ test('an off-page pinned child supplies ancestry without a loaded descendant and
+     { id: 'a', summary: 'Stale parent title', provider: 'codex' as const, forkedFromSessionId: null },
+   ] };
+   mocks.load.mockResolvedValue(response([child]));
+-  const props = contentProps('projects');
++  const props = contentProps();
    props.projectListProps = { ...listProps, projects, filteredProjects: projects };
    render(<SessionPinsProvider projects={projects}><SidebarContent {...props} /></SessionPinsProvider>);
 -  await waitFor(() => assert.ok(screen.queryByRole('button', { name: 'Unpin session: Title b' })));
@@ -6774,6 +7957,12 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f455eb8fe61d7d57a32356adf3d71d0f
    const tree = screen.getByTestId('project-session-tree');
    assert.deepEqual([...tree.querySelectorAll('[data-session-id]')].map((row) => [
      row.getAttribute('data-session-id'), row.getAttribute('data-parent-session-id'), row.getAttribute('data-fork-depth'),
+   ]), [['a', null, '0'], ['b', 'a', '1'], ['newest', null, '0']]);
+-  assert.ok(screen.getByText('Current parent title'));
++  assert.ok(within(tree).getByText('Current parent title'));
+   assert.equal(Boolean(screen.queryByText('Stale parent title')), false);
+ });
+ 
 diff --git a/src/modules/sidebar/tests/sessionRowBackgroundWork.test.tsx b/src/modules/sidebar/tests/sessionRowBackgroundWork.test.tsx
 index ad2640701abb99e9ae8c9766177e869a5b0d5735..e0eaaa78b3a4b0a27eb12731bbc3a2601f1034c0 100644
 --- a/src/modules/sidebar/tests/sessionRowBackgroundWork.test.tsx
@@ -6848,61 +8037,6 @@ index ad2640701abb99e9ae8c9766177e869a5b0d5735..e0eaaa78b3a4b0a27eb12731bbc3a260
    assert.equal(container.querySelectorAll('.animate-spin').length, 1);
    assert.equal(recordedOptionsProps[0].isProcessing, true);
  });
-diff --git a/src/modules/sidebar/tests/sidebarActiveNow.test.tsx b/src/modules/sidebar/tests/sidebarActiveNow.test.tsx
-new file mode 100644
-index 0000000000000000000000000000000000000000..6eed5d2aeedcf0e565c0c974bb06fb5a5a012cdc
---- /dev/null
-+++ b/src/modules/sidebar/tests/sidebarActiveNow.test.tsx
-@@ -0,0 +1,49 @@
-+import assert from 'node:assert/strict';
-+
-+import { fireEvent, render, screen } from '@testing-library/react';
-+import type { TFunction } from 'i18next';
-+import { test, vi } from 'vitest';
-+
-+import SidebarActiveNow from '@/modules/sidebar/SidebarActiveNow';
-+import type { Project, WaitingSession } from '@/shared/types';
-+
-+const t = ((key: string) => key) as TFunction;
-+const PROJECTS: Project[] = [{
-+  projectId: 'project-1', fullPath: '/workspace/one', displayName: 'Project one',
-+  sessions: ['working', 'background', 'recent', 'old'].map((id) => ({ id, summary: `Title ${id}`, __provider: 'codex' as const })),
-+}];
-+const waiting = (sessionId: string, since: number, label?: string): [string, WaitingSession] =>
-+  [sessionId, { sessionId, kind: 'question', since, label }];
-+
-+test('waiting chats come first, longest wait first, and background-only chats close the list', () => {
-+  const onSelect = vi.fn();
-+  render(<SidebarActiveNow
-+    projects={PROJECTS}
-+    waitingSessions={new Map([waiting('recent', 200), waiting('off-page', 300, 'Which database?'), waiting('old', 100)])}
-+    activeSessions={new Set(['background', 'working', 'old'])}
-+    backgroundSessionIds={new Set(['background'])}
-+    selectedSession={null}
-+    currentTime={new Date('2026-10-23T12:00:00Z')}
-+    onSelect={onSelect}
-+    t={t}
-+  />);
-+
-+  const rows = screen.getAllByRole('button');
-+  assert.deepEqual(
-+    rows.map((row) => row.querySelector('.truncate')?.textContent),
-+    ['Title old', 'Title recent', 'Which database?', 'Title working', 'Title background'],
-+  );
-+  assert.deepEqual(rows.map((row) => Boolean(row.querySelector('[data-testid="needs-you"]'))), [true, true, true, false, false]);
-+  assert.match(rows[3].textContent ?? '', /active\.working/);
-+  assert.match(rows[4].textContent ?? '', /active\.background/);
-+
-+  rows.forEach((row) => fireEvent.click(row));
-+  assert.deepEqual(onSelect.mock.calls, [
-+    ['project-1', 'old', 'codex'],
-+    ['project-1', 'recent', 'codex'],
-+    // Outside the loaded pages neither the project nor the provider is known.
-+    [null, 'off-page', 'claude'],
-+    ['project-1', 'working', 'codex'],
-+    ['project-1', 'background', 'codex'],
-+  ]);
-+});
 diff --git a/src/modules/sidebar/tests/sidebarModeTabs.test.tsx b/src/modules/sidebar/tests/sidebarModeTabs.test.tsx
 deleted file mode 100644
 index cf040477b18044ca59e91ddfde493bb2684ee566..0000000000000000000000000000000000000000

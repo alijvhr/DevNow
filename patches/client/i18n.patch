@@ -1292,7 +1292,7 @@ index 4323c227dd59b8b1810a69ee83d03ff848d08087..52de7b52d1bbf8f719f9cdfe024a5dd7
      },
      "sessionManagerPlugin": {
 diff --git a/src/modules/i18n/locales/en/sidebar.json b/src/modules/i18n/locales/en/sidebar.json
-index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293e31d3754 100644
+index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc828bb25aec 100644
 --- a/src/modules/i18n/locales/en/sidebar.json
 +++ b/src/modules/i18n/locales/en/sidebar.json
 @@ -1,9 +1,10 @@
@@ -1451,7 +1451,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
    },
    "version": {
      "updateAvailable": "Update available",
-@@ -142,73 +144,118 @@
+@@ -142,73 +144,111 @@
    },
    "search": {
      "modeProjects": "Projects",
@@ -1486,12 +1486,9 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
 -    "emptyDescription": "Your most recently updated conversations will appear here.",
 -    "loadFailed": "Could not load recent conversations",
 -    "loadMore": "Load older conversations",
+-    "loadingMore": "Loading more..."
 +    "title": "Recent chats",
-+    "emptyTitle": "No chats yet",
-+    "emptyDescription": "Your most recent chats will appear here.",
-+    "loadFailed": "Could not load recent chats",
-+    "loadMore": "Load older chats",
-     "loadingMore": "Loading more..."
++    "loadFailed": "Could not load recent chats"
    },
    "deleteConfirmation": {
      "deleteProject": "Remove Project",
@@ -1557,15 +1554,14 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
      "deletePermanently": "Delete permanently"
 +  },
 +  "active": {
-+    "title": "Active now",
 +    "needsYou": "Needs you",
 +    "needsYouCount_one": "{{count}} chat needs you",
 +    "needsYouCount_other": "{{count}} chats need you",
 +    "openWaiting": "Open the chat that waits for you",
 +    "working": "Working",
-+    "background": "In background",
 +    "newReply": "New reply",
-+    "untitled": "Chat"
++    "runningCount_one": "{{count}} running",
++    "runningCount_other": "{{count}} running"
 +  },
 +  "chatMenu": {
 +    "title": "Chat options",
@@ -1588,8 +1584,6 @@ index cc8c88091b833f3f020b7d79585152748997b72e..b1b11c198730bd4ef678a155305f5293
 +  },
 +  "listOptions": {
 +    "title": "List options",
-+    "byProject": "Group by project",
-+    "byRecent": "Most recent first",
 +    "archived": "Archived chats",
 +    "select": "Select several chats",
 +    "refresh": "Refresh list",
