@@ -1,0 +1,709 @@
+diff --git a/src/shared/AppUpdateNotice.tsx b/src/shared/AppUpdateNotice.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..733b000630d5187752a25bdffb8e2b196712f16e
+--- /dev/null
++++ b/src/shared/AppUpdateNotice.tsx
+@@ -0,0 +1,79 @@
++import { useEffect, useState } from 'react';
++import { useTranslation } from 'react-i18next';
++import { RefreshCw, X } from 'lucide-react';
++
++import { APP_VERSION } from '@/shared/constants';
++
++const CHECK_INTERVAL_MS = 5 * 60 * 1000;
++const ENTRY_SCRIPT = /<script[^>]+type="module"[^>]+src="([^"]*\/assets\/[^"]+)"/;
++
++// Detects a newly deployed frontend by comparing the served index.html entry
++// script with the one this page booted from. An installed PWA stays open for
++// days and never navigates, so without this it would keep running the old build.
++export function AppUpdateNotice() {
++  const { t } = useTranslation('common');
++  const [version, setVersion] = useState<string | null>(null);
++
++  useEffect(() => {
++    const current = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src');
++    if (!current) return undefined; // dev server: no hashed entry to compare
++    const base = current.replace(/assets\/[^/]+$/, '');
++    let stopped = false;
++
++    const check = async () => {
++      if (stopped || document.visibilityState !== 'visible' || !navigator.onLine) return;
++      try {
++        const page = await fetch(base, { cache: 'no-store', credentials: 'same-origin' });
++        const next = page.ok ? ENTRY_SCRIPT.exec(await page.text())?.[1] : undefined;
++        if (!next || next === current) return;
++        const health = await fetch(`${base}health`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
++        if (!stopped) setVersion(typeof health?.version === 'string' ? health.version : '');
++        void navigator.serviceWorker?.getRegistration().then((registration) => registration?.update());
++      } catch {
++        // Offline or restarting server: try again on the next tick.
++      }
++    };
++
++    void check();
++    const timer = window.setInterval(check, CHECK_INTERVAL_MS);
++    document.addEventListener('visibilitychange', check);
++    window.addEventListener('online', check);
++    return () => {
++      stopped = true;
++      window.clearInterval(timer);
++      document.removeEventListener('visibilitychange', check);
++      window.removeEventListener('online', check);
++    };
++  }, []);
++
++  if (version === null) return null;
++  const label = version && version !== APP_VERSION
++    ? t('appUpdate.versionReady', { defaultValue: 'DevNow {{version}} is available', version })
++    : t('appUpdate.ready', { defaultValue: 'A new version of DevNow is available' });
++
++  return (
++    <div
++      role="status"
++      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg"
++    >
++      <span className="min-w-0 truncate">{label}</span>
++      <button
++        type="button"
++        onClick={() => window.location.reload()}
++        className="flex shrink-0 items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
++      >
++        <RefreshCw className="h-3.5 w-3.5" />
++        {t('appUpdate.reload', { defaultValue: 'Reload' })}
++      </button>
++      <button
++        type="button"
++        onClick={() => setVersion(null)}
++        className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground"
++        aria-label={t('versionUpdate.buttons.later')}
++        title={t('versionUpdate.buttons.later')}
++      >
++        <X className="h-4 w-4" />
++      </button>
++    </div>
++  );
++}
+diff --git a/src/shared/api.ts b/src/shared/api.ts
+index 6f846180230d777f9c0a93b9af8e4f9881c8ed09..c1d4d7bf6199628018322d4a325156647a4aa708 100644
+--- a/src/shared/api.ts
++++ b/src/shared/api.ts
+@@ -306,6 +306,8 @@ export const api = {
+       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
+     create: (body: { sessionId: string; content: string; scheduledFor: string; options?: unknown }) =>
+       post('/api/scheduled-messages', body),
++    update: (id: string, body: { content: string; scheduledFor: string }) =>
++      patch(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+   },
+ 
+@@ -318,8 +320,8 @@ export const api = {
+     get(fileContentPath(projectId, filePath), options),
+   saveFile: (projectId: string, filePath: string, content: string) =>
+     put(`/api/file-tree/projects/${projectId}/file`, { filePath, content }),
+-  getFiles: (projectId: string, options: ApiRequestOptions = {}) =>
+-    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: true })}`, options),
++  getFiles: (projectId: string, { directory, ...options }: ApiRequestOptions & { directory?: string } = {}) =>
++    get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: directory === undefined, directory })}`, options),
+ 
+   // File operations
+   createFile: (
+diff --git a/src/shared/chatDrafts.ts b/src/shared/chatDrafts.ts
+index 66078bfb828bfd7a8cf3db795e560d196eab6f5d..3ab077a38608f564888f9a7ddd67f4d28fa812b1 100644
+--- a/src/shared/chatDrafts.ts
++++ b/src/shared/chatDrafts.ts
+@@ -45,6 +45,10 @@ type DraftRecord = {
+ export const CHAT_DRAFTS_CHANGED_EVENT = 'chat-drafts:changed';
+ 
+ const MIRROR_STORAGE_KEY = 'chat-drafts';
++// Scopes whose text the server has not confirmed, so a reload, a restart or a
++// failed save re-sends it instead of letting the older server copy win.
++const PENDING_STORAGE_KEY = 'chat-drafts-pending';
++const SERVER_RETRY_MS = 5_000;
+ 
+ /**
+  * Longer than the preference debounce: this fires on every keystroke, and a
+@@ -118,6 +122,23 @@ function writeMirror(): void {
+   }
+ }
+ 
++function readPendingScopes(): string[] {
++  try {
++    const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_STORAGE_KEY) ?? '[]');
++    return Array.isArray(parsed) ? parsed.filter((scope): scope is string => typeof scope === 'string') : [];
++  } catch {
++    return [];
++  }
++}
++
++function writePendingScopes(): void {
++  try {
++    localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify([...pendingScopes]));
++  } catch {
++    // Unsaved text is still re-sent from this page; only a reload loses the marker.
++  }
++}
++
+ function notifyListeners(): void {
+   for (const listener of listeners) {
+     listener();
+@@ -129,10 +150,8 @@ function notifyListeners(): void {
+ 
+ function flushServerWrites(): void {
+   serverWriteTimer = null;
+-  const scopes = [...pendingScopes];
+-  pendingScopes.clear();
+ 
+-  for (const scope of scopes) {
++  for (const scope of [...pendingScopes]) {
+     // Text only: the server keeps the scope's queued message as it is, and
+     // drops the row itself once neither text nor a queued message is left.
+     // Deleting the row from here would also delete a message queued from
+@@ -142,18 +161,35 @@ function flushServerWrites(): void {
+     // A save that fails must never surface as an unhandled rejection out of a
+     // timer callback: the mirror already holds the draft, and the next
+     // keystroke re-sends it.
++    // A scope stays pending until the server confirms the text it still shows;
++    // a failed save (offline, restarting server) is retried.
++    const settle = (saved: boolean) => {
++      if (!saved) {
++        if (serverWriteTimer === null) {
++          serverWriteTimer = setTimeout(flushServerWrites, SERVER_RETRY_MS);
++        }
++        return;
++      }
++      if (pendingScopes.has(scope) && (drafts.get(scope)?.text ?? '') === text) {
++        pendingScopes.delete(scope);
++        writePendingScopes();
++      }
++    };
+     try {
+-      void api.user.saveDraft(scope, { text }).catch((error: unknown) => {
++      void api.user.saveDraft(scope, { text }).then((response) => settle(response.ok), (error: unknown) => {
+         console.error('Failed to save chat draft:', error);
++        settle(false);
+       });
+     } catch (error) {
+       console.error('Failed to save chat draft:', error);
++      settle(false);
+     }
+   }
+ }
+ 
+ function queueServerWrite(scope: string): void {
+   pendingScopes.add(scope);
++  writePendingScopes();
+ 
+   if (serverWriteTimer !== null) {
+     clearTimeout(serverWriteTimer);
+@@ -336,8 +372,14 @@ export function subscribeToChatDrafts(listener: () => void): () => void {
+  * staler server copy would delete what they are in the middle of writing.
+  */
+ export async function hydrateChatDrafts(): Promise<void> {
++  // Text this browser kept but the server never confirmed, from before a reload.
++  if (pendingScopes.size > 0 && serverWriteTimer === null) {
++    serverWriteTimer = setTimeout(flushServerWrites, 0);
++  }
+   let serverDrafts: Array<{ scope?: unknown; text?: unknown; queuedMessage?: unknown }> = [];
+   const queueRevisionsAtRequest = new Map(queueRevisions);
++  // Text saved while this request was out is newer than its answer.
++  const pendingAtRequest = new Set(pendingScopes);
+ 
+   try {
+     const response = await api.user.drafts();
+@@ -380,15 +422,17 @@ export async function hydrateChatDrafts(): Promise<void> {
+   const queueChangedDuringRequest = (scope: string) => (
+     (queueRevisions.get(scope) ?? 0) !== (queueRevisionsAtRequest.get(scope) ?? 0)
+   );
++  const hasLocalText = (scope: string) => pendingScopes.has(scope) || pendingAtRequest.has(scope);
+   const locallyChangedScopes = new Set([
+     ...pendingScopes,
++    ...pendingAtRequest,
+     ...[...queueRevisions.keys()].filter(queueChangedDuringRequest),
+   ]);
+   for (const scope of locallyChangedScopes) {
+     const local = drafts.get(scope) ?? EMPTY_DRAFT;
+     const server = merged.get(scope) ?? EMPTY_DRAFT;
+     const next: DraftRecord = {
+-      text: pendingScopes.has(scope) ? local.text : server.text,
++      text: hasLocalText(scope) ? local.text : server.text,
+       queuedMessage: queueChangedDuringRequest(scope) ? local.queuedMessage : server.queuedMessage,
+     };
+     if (isEmptyDraft(next)) {
+@@ -416,6 +460,7 @@ export function resetChatDrafts(): void {
+   }
+   try {
+     localStorage.removeItem(MIRROR_STORAGE_KEY);
++    localStorage.removeItem(PENDING_STORAGE_KEY);
+   } catch {
+     // The in-memory copy is already cleared, which is what readers use.
+   }
+@@ -426,4 +471,7 @@ export function resetChatDrafts(): void {
+ // input value is a `useState` initializer that runs before any effect.
+ if (typeof localStorage !== 'undefined') {
+   drafts = readMirror();
++  for (const scope of readPendingScopes()) {
++    pendingScopes.add(scope);
++  }
+ }
+diff --git a/src/shared/constants.ts b/src/shared/constants.ts
+index 8d5125d5fbed17da09d8c239f9bb0e0cb9db3c1c..e9a9b889f7add955370af8f8018af8f3d9523712 100644
+--- a/src/shared/constants.ts
++++ b/src/shared/constants.ts
+@@ -28,14 +28,12 @@ export const CLOUDCLI_WORDMARK_FONT_FAMILY =
+ 
+ // ---------------------------
+ 
++export const DEVNOW_GITHUB_REPOSITORY = 'alijvhr/DevNow';
++export const DEVNOW_GITHUB_URL = `https://github.com/${DEVNOW_GITHUB_REPOSITORY}`;
++
+ //----------------- APPLICATION VERSION ------------
+ 
+-/**
+- * Version of the installed package, baked into the client bundle at build time.
+- * Compare it with the version reported by `/health` to detect a package that was
+- * updated without restarting the server. Empty outside a Vite build (for example
+- * under the `tsx` test runner), where no build-time value is injected.
+- */
++/** The frontend release version, set at build time. */
+ export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+ 
+ // ---------------------------
+@@ -97,7 +95,7 @@ export const MAX_FILE_UPLOAD_SIZE_LABEL = `${MAX_FILE_UPLOAD_SIZE_MB}MB`;
+ export const MAX_CHAT_ATTACHMENT_COUNT = 10;
+ 
+ /** Largest single chat attachment, in megabytes. Source of truth for the byte limit below and for the size shown in the rejection notice. */
+-export const MAX_CHAT_ATTACHMENT_SIZE_MB = 10;
++export const MAX_CHAT_ATTACHMENT_SIZE_MB = 100;
+ 
+ /** `MAX_CHAT_ATTACHMENT_SIZE_MB` in bytes, for comparing against `File.size` when a file is attached. */
+ export const MAX_CHAT_ATTACHMENT_SIZE_BYTES = MAX_CHAT_ATTACHMENT_SIZE_MB * 1024 * 1024;
+diff --git a/src/shared/context/ThemeContext.tsx b/src/shared/context/ThemeContext.tsx
+index 71702141f6354353efe1860f6bff09ddb84c4a5b..1c5988c20da0bca41107c6c3b9a05fadc1cdb0d2 100644
+--- a/src/shared/context/ThemeContext.tsx
++++ b/src/shared/context/ThemeContext.tsx
+@@ -1,4 +1,4 @@
+-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
++import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+ import type { ReactNode } from 'react';
+ 
+ import type { ThemeMode } from '@/shared/types';
+@@ -13,6 +13,23 @@ type ThemeContextValue = {
+   toggleDarkMode: () => void;
+   themeMode: ThemeMode;
+   setThemeMode: (mode: ThemeMode) => void;
++  colorTheme: ColorTheme;
++  setColorTheme: (theme: ColorTheme) => void;
++};
++
++export const COLOR_THEMES = ['default', 'nord', 'dracula', 'solarized', 'rose', 'high-contrast', 'glass'] as const;
++export type ColorTheme = (typeof COLOR_THEMES)[number];
++
++// Kept in sync with the inline script in index.html, which applies it before first paint.
++const COLOR_THEME_KEY = 'devnow-color-theme';
++
++const readStoredColorTheme = (): ColorTheme => {
++  try {
++    const saved = window.localStorage.getItem(COLOR_THEME_KEY);
++    return COLOR_THEMES.find((theme) => theme === saved) ?? 'default';
++  } catch {
++    return 'default';
++  }
+ };
+ 
+ const ThemeContext = createContext<ThemeContextValue | null>(null);
+@@ -56,6 +73,20 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+   // under `system` it changes when the OS does, with no state change here.
+   const [isDarkMode, setIsDarkMode] = useState(() => resolveIsDarkMode(readStoredThemeMode()));
+ 
++  const [colorTheme, setColorThemeState] = useState<ColorTheme>(readStoredColorTheme);
++
++  // Layout effect so descendants (terminal, editor) read the new CSS variables in their own effects.
++  useLayoutEffect(() => {
++    document.documentElement.dataset.theme = colorTheme;
++  }, [colorTheme]);
++
++  const setColorTheme = useCallback((theme: ColorTheme) => {
++    try {
++      window.localStorage.setItem(COLOR_THEME_KEY, theme);
++    } catch { /* private mode: the choice lasts until reload */ }
++    setColorThemeState(theme);
++  }, []);
++
+   // The theme now lives in auth.db, so a change made on another device (or in
+   // another tab) arrives through the preference store rather than a re-render.
+   useEffect(() => subscribeToUserPreferences(() => {
+@@ -68,7 +99,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+   // separate. Persisting from here would also fire on mount — before the stored
+   // theme had been fetched — writing this device's system default over the
+   // theme the user actually chose on another one.
+-  useEffect(() => {
++  useLayoutEffect(() => {
+     if (isDarkMode) {
+       document.documentElement.classList.add('dark');
+ 
+@@ -137,8 +168,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+   // A fresh object here would re-render every consumer in the app on any
+   // render of this provider, theme change or not.
+   const value = useMemo<ThemeContextValue>(
+-    () => ({ isDarkMode, toggleDarkMode, themeMode, setThemeMode }),
+-    [isDarkMode, toggleDarkMode, themeMode, setThemeMode],
++    () => ({ isDarkMode, toggleDarkMode, themeMode, setThemeMode, colorTheme, setColorTheme }),
++    [isDarkMode, toggleDarkMode, themeMode, setThemeMode, colorTheme, setColorTheme],
+   );
+ 
+   return (
+diff --git a/src/shared/hooks/useProjectModelDefault.ts b/src/shared/hooks/useProjectModelDefault.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..eeb44d786250b48d0613340cd664472e4266e85a
+--- /dev/null
++++ b/src/shared/hooks/useProjectModelDefault.ts
+@@ -0,0 +1,22 @@
++/** Reads account-backed project model preferences for the composer. */
++import { useSyncExternalStore } from 'react';
++
++import type { LLMProvider } from '@/shared/types';
++import { readUserPreference, subscribeToUserPreferences, writeUserPreference } from '@/shared/userSettings';
++
++type ProjectModelDefault = { model: string; effort: string };
++const preferenceKey = (projectId: string, provider: LLMProvider) => `project-model:${projectId}:${provider}` as const;
++
++export function useProjectModelDefault(projectId: string | undefined, provider: LLMProvider) {
++  const selection = useSyncExternalStore(subscribeToUserPreferences, () => (
++    projectId ? readUserPreference<unknown>(preferenceKey(projectId, provider), null) : null
++  ));
++
++  if (!selection || typeof selection !== 'object' || !('model' in selection) || !('effort' in selection)
++    || typeof selection.model !== 'string' || typeof selection.effort !== 'string') return null;
++  return selection as ProjectModelDefault;
++}
++
++export function writeProjectModelDefault(projectId: string, provider: LLMProvider, selection: ProjectModelDefault | null) {
++  writeUserPreference(preferenceKey(projectId, provider), selection);
++}
+diff --git a/src/shared/hooks/useSidebarWidth.ts b/src/shared/hooks/useSidebarWidth.ts
+index ddb24d6dc3cb3dca8cb39bdb58a545e080ea78db..28f9e22766976e997f520ad2701679bc7190dc72 100644
+--- a/src/shared/hooks/useSidebarWidth.ts
++++ b/src/shared/hooks/useSidebarWidth.ts
+@@ -1,9 +1,9 @@
+ import { useCallback, useEffect, useState } from 'react';
+ 
+-export const SIDEBAR_WIDTH_STORAGE_KEY = 'sidebar-width';
++export const SIDEBAR_WIDTH_STORAGE_KEY = 'devnow-sidebar-width';
+ export const SIDEBAR_WIDTH_DEFAULT = 288; // the previous fixed md:w-72
+ export const SIDEBAR_WIDTH_MIN = 220;
+-export const SIDEBAR_WIDTH_MAX = 640;
++export const SIDEBAR_WIDTH_MAX = 480;
+ export const SIDEBAR_WIDTH_KEYBOARD_STEP = 16;
+ 
+ export const clampSidebarWidth = (value: number): number =>
+diff --git a/src/shared/hooks/useVersionCheck.ts b/src/shared/hooks/useVersionCheck.ts
+index 0ad4f0a966a1faced445c2145ac96eb0549dacbc..b62fdcd6745c7b760d84c3c0ff86a48c48c24862 100644
+--- a/src/shared/hooks/useVersionCheck.ts
++++ b/src/shared/hooks/useVersionCheck.ts
+@@ -28,8 +28,6 @@ export const useVersionCheck = (owner: string, repo: string) => {
+   const [latestVersion, setLatestVersion] = useState<string | null>(null);
+   const [releaseInfo, setReleaseInfo] = useState<ReleaseInfo | null>(null);
+   const [installMode, setInstallMode] = useState<InstallMode>('git');
+-  const [runningVersion, setRunningVersion] = useState<string | null>(null);
+-  const [restartRequired, setRestartRequired] = useState(false);
+ 
+   useEffect(() => {
+     const fetchHealth = async () => {
+@@ -39,17 +37,8 @@ export const useVersionCheck = (owner: string, repo: string) => {
+         if (data.installMode === 'npm' || data.installMode === 'git') {
+           setInstallMode(data.installMode);
+         }
+-        // `data.version` is the version the server process is actually running.
+-        // This module's `version` is baked into the frontend bundle at build
+-        // time, so it reflects the installed (on-disk) package. If they differ,
+-        // the package was updated but the server process was not restarted, and
+-        // DB-backed actions may silently fail until it is.
+-        if (typeof data.version === 'string' && data.version.length > 0) {
+-          setRunningVersion(data.version);
+-          setRestartRequired(data.version !== APP_VERSION);
+-        }
+       } catch {
+-        // Default to git / no restart hint on error
++        // Keep the default install mode on error
+       }
+     };
+     fetchHealth();
+@@ -95,5 +84,5 @@ export const useVersionCheck = (owner: string, repo: string) => {
+     return () => clearInterval(interval);
+   }, [owner, repo]);
+ 
+-  return { updateAvailable, latestVersion, currentVersion: APP_VERSION, releaseInfo, installMode, runningVersion, restartRequired };
++  return { updateAvailable, latestVersion, currentVersion: APP_VERSION, releaseInfo, installMode };
+ };
+diff --git a/src/shared/tests/colorTheme.test.tsx b/src/shared/tests/colorTheme.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1be1092bd8dfdac21ff1764293be915156ef303b
+--- /dev/null
++++ b/src/shared/tests/colorTheme.test.tsx
+@@ -0,0 +1,40 @@
++import assert from 'node:assert/strict';
++
++import { act, renderHook } from '@testing-library/react';
++import React from 'react';
++import { afterEach, test } from 'vitest';
++
++import { ThemeProvider, useTheme } from '@/shared/context/ThemeContext';
++import { readThemeColor } from '@/shared/themeColors';
++
++const wrapper = ({ children }: { children: React.ReactNode }) =>
++  React.createElement(ThemeProvider, null, children);
++
++afterEach(() => {
++  window.localStorage.removeItem('devnow-color-theme');
++  document.documentElement.removeAttribute('data-theme');
++  document.documentElement.style.removeProperty('--background');
++});
++
++test('the color theme is stored in localStorage and applied as data-theme', () => {
++  const { result } = renderHook(() => useTheme(), { wrapper });
++  assert.equal(result.current.colorTheme, 'default');
++  assert.equal(document.documentElement.dataset.theme, 'default');
++
++  act(() => result.current.setColorTheme('nord'));
++  assert.equal(window.localStorage.getItem('devnow-color-theme'), 'nord');
++  assert.equal(document.documentElement.dataset.theme, 'nord');
++});
++
++test('a stored color theme is restored and an unknown one falls back to default', () => {
++  window.localStorage.setItem('devnow-color-theme', 'dracula');
++  assert.equal(renderHook(() => useTheme(), { wrapper }).result.current.colorTheme, 'dracula');
++  window.localStorage.setItem('devnow-color-theme', 'bogus');
++  assert.equal(renderHook(() => useTheme(), { wrapper }).result.current.colorTheme, 'default');
++});
++
++test('readThemeColor converts an HSL token to hex', () => {
++  document.documentElement.style.setProperty('--background', '0 100% 50%');
++  assert.equal(readThemeColor('--background'), '#ff0000');
++  assert.equal(readThemeColor('--missing'), null);
++});
+diff --git a/src/shared/tests/pageTitle.test.ts b/src/shared/tests/pageTitle.test.ts
+index 358046fdef4eccf1c7f2902c5f520707fcd2dde3..cf5d1a45fa1e05bbda827ddfb3c06cbf084dbf36 100644
+--- a/src/shared/tests/pageTitle.test.ts
++++ b/src/shared/tests/pageTitle.test.ts
+@@ -45,9 +45,9 @@ test('prefers the persisted summary of a Cursor session, as the sessions API ret
+ });
+ 
+ test('falls back to the project title when no session is selected', () => {
+-  assert.equal(getPageTitle(project, null), 'My Project - CloudCLI UI');
++  assert.equal(getPageTitle(project, null), 'My Project - DevNow');
+ });
+ 
+ test('falls back to the app title when no project or session is selected', () => {
+-  assert.equal(getPageTitle(null, null), 'CloudCLI UI');
++  assert.equal(getPageTitle(null, null), 'DevNow');
+ });
+diff --git a/src/shared/themeColors.ts b/src/shared/themeColors.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8dcaf3bb7637a6fd22c3ea45464b0ab6188f430
+--- /dev/null
++++ b/src/shared/themeColors.ts
+@@ -0,0 +1,17 @@
++/**
++ * Reads an `H S% L%` colour variable (the theme tokens in index.css) from <html>
++ * as a `#rrggbb` string, or null when it is missing. For consumers that cannot
++ * take `hsl(var(--x))`, such as the xterm canvas.
++ */
++export function readThemeColor(name: string): string | null {
++  const raw = getComputedStyle(document.documentElement).getPropertyValue(name);
++  const [h, s, l] = raw.match(/[\d.]+/g)?.map(Number) ?? [];
++  if (l === undefined) return null;
++  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
++  const channel = (n: number) => {
++    const k = (n + h / 30) % 12;
++    const v = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
++    return Math.round(v * 255).toString(16).padStart(2, '0');
++  };
++  return `#${channel(0)}${channel(8)}${channel(4)}`;
++}
+diff --git a/src/shared/types.ts b/src/shared/types.ts
+index 91c62485b98b365349055e1091ba649e79174936..f43e4bcfbca2a442ca9fa7b7ab0163962a82e0c3 100644
+--- a/src/shared/types.ts
++++ b/src/shared/types.ts
+@@ -88,6 +88,7 @@ export type ScheduledMessage = {
+ /** A single conversation inside a project, as returned by the sessions API and rendered in the sidebar and chat. */
+ export type ProjectSession = {
+   id: string;
++  providerSessionId?: string | null;
+   title?: string;
+   summary?: string;
+   name?: string;
+@@ -465,6 +466,7 @@ export type PendingPermissionRequest = {
+ 
+ /** One question asked by the AskUserQuestion tool, with its answer options, whether more than one option may be selected, and whether a typed answer is offered (`custom: false` hides it; OpenCode's questions can set it). */
+ export type Question = {
++  secret?: boolean;
+   question: string;
+   header?: string;
+   options: QuestionOption[];
+@@ -622,7 +624,7 @@ export type NormalizedMessage = {
+   toolName?: string;
+   toolInput?: unknown;
+   toolId?: string;
+-  toolResult?: { content: string; isError: boolean; toolUseResult?: unknown } | null;
++  toolResult?: { content: string; isError: boolean; toolUseResult?: unknown; timestamp?: string } | null;
+   /** A `tool_result` row's structured output — a launch acknowledgement's task id and metadata, a search's file list. */
+   toolUseResult?: unknown;
+   isError?: boolean;
+@@ -704,6 +706,8 @@ export type WorkflowInfo = {
+  */
+ export type LiveTaskStatus = {
+   status: BackgroundTaskStatus;
++  startedAt?: string;
++  endedAt?: string;
+   /** The id the events name the task by, which is what stopping it addresses. */
+   taskId?: string;
+   taskType?: string;
+@@ -1057,6 +1061,7 @@ export type FileTreeNode = {
+   permissionsRwx?: string;
+   children?: FileTreeNode[];
+   [key: string]: unknown;
++  loadError?: string;
+ };
+ 
+ /** The image the file tree asked to preview, carrying the path plus the DB `projectId` the image viewer needs to build its raw content URL. */
+@@ -1512,7 +1517,7 @@ export type SettingsMainTab = 'agents' | 'appearance' | 'git' | 'api' | 'voice'
+ export type AgentProvider = LLMProvider;
+ 
+ /** One category of per-agent configuration in the agents settings tab (account, permissions, MCP servers or skills); use it to key which panel the tab renders. */
+-export type AgentCategory = 'account' | 'permissions' | 'mcp' | 'skills';
++export type AgentCategory = 'account' | 'permissions' | 'mcp' | 'skills' | 'plugins';
+ 
+ /** How much Codex may do without asking, from prompting on every edit to bypassing permission checks entirely; persisted as the Codex agent's permission setting. */
+ export type CodexPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
+@@ -1736,7 +1741,7 @@ export type SidebarProjectListProps = SessionRowActions & {
+ export type ThemeMode = 'light' | 'dark' | 'system';
+ 
+ /** The ordering applied to the project list, either alphabetically by name or by most recent activity, persisted alongside the user's appearance settings. */
+-export type ProjectSortOrder = 'name' | 'date';
++export type ProjectSortOrder = 'name' | 'date' | 'manual';
+ 
+ /** Which list the sidebar is currently showing: projects, conversation search results, running sessions or archived items. */
+ export type SidebarSearchMode = 'projects' | 'conversations' | 'running' | 'archived';
+diff --git a/src/shared/ui/ThemeModeSelect.tsx b/src/shared/ui/ThemeModeSelect.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..22ba2d6a2a64803fd848d9e7fa531824567e6ab1
+--- /dev/null
++++ b/src/shared/ui/ThemeModeSelect.tsx
+@@ -0,0 +1,41 @@
++import { useTranslation } from 'react-i18next';
++
++import { COLOR_THEMES, useTheme } from '@/shared/context/ThemeContext';
++import type { ColorTheme } from '@/shared/context/ThemeContext';
++import type { ThemeMode } from '@/shared/types';
++
++export function ThemeModeSelect() {
++  const { t } = useTranslation('settings');
++  const { themeMode, setThemeMode } = useTheme();
++
++  return (
++    <select
++      value={themeMode}
++      onChange={(event) => setThemeMode(event.target.value as ThemeMode)}
++      aria-label={t('appearanceSettings.theme.label')}
++      className="w-full touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary sm:w-36"
++    >
++      <option value="light">{t('appearanceSettings.theme.light')}</option>
++      <option value="dark">{t('appearanceSettings.theme.dark')}</option>
++      <option value="system">{t('appearanceSettings.theme.system')}</option>
++    </select>
++  );
++}
++
++export function ColorThemeSelect() {
++  const { t } = useTranslation('settings');
++  const { colorTheme, setColorTheme } = useTheme();
++
++  return (
++    <select
++      value={colorTheme}
++      onChange={(event) => setColorTheme(event.target.value as ColorTheme)}
++      aria-label={t('appearanceSettings.colorTheme.label')}
++      className="w-full touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary sm:w-36"
++    >
++      {COLOR_THEMES.map((theme) => (
++        <option key={theme} value={theme}>{t(`appearanceSettings.colorTheme.${theme}`)}</option>
++      ))}
++    </select>
++  );
++}
+diff --git a/src/shared/userSettings.ts b/src/shared/userSettings.ts
+index cb8b9dadcbbc2452377fc6acbda60b5bdc981d86..7acf8ccc93111bde350df1d963ee887d738762ce 100644
+--- a/src/shared/userSettings.ts
++++ b/src/shared/userSettings.ts
+@@ -1,5 +1,6 @@
+ import { api } from '@/shared/api';
+ import { CODE_EDITOR_STORAGE_KEYS } from '@/shared/constants';
++import type { LLMProvider, ProjectSortOrder } from '@/shared/types';
+ 
+ /**
+  * The one reader and writer for the settings that used to live in browser
+@@ -20,7 +21,8 @@ export type UserPreferences = {
+   theme: 'light' | 'dark';
+   userLanguage: string;
+   tasksEnabled: boolean;
+-  projectSortOrder: 'name' | 'date';
++  projectSortOrder: ProjectSortOrder;
++  projectCustomOrder: string[];
+   claudePermissions: unknown;
+   cursorPermissions: unknown;
+   codexPermissions: unknown;
+@@ -30,7 +32,8 @@ export type UserPreferences = {
+   selectedProvider: string;
+ };
+ 
+-export type UserPreferenceKey = keyof UserPreferences;
++type LegacyPreferenceKey = keyof UserPreferences;
++export type UserPreferenceKey = LegacyPreferenceKey | `project-model:${string}:${LLMProvider}`;
+ 
+ /** Fired after any preference changes, from a local write or from a hydrate. */
+ export const USER_PREFERENCES_CHANGED_EVENT = 'user-preferences:changed';
+@@ -53,11 +56,12 @@ const SERVER_WRITE_DEBOUNCE_MS = 400;
+  * location and pushed up. Removing an entry here silently resets that setting
+  * for every user who has not opened the app since the migration.
+  */
+-const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
++const LEGACY_STORAGE_KEYS: Record<LegacyPreferenceKey, string> = {
+   theme: 'theme',
+   userLanguage: 'userLanguage',
+   tasksEnabled: 'tasks-enabled',
+   projectSortOrder: 'claude-settings',
++  projectCustomOrder: '',
+   claudePermissions: 'claude-settings',
+   cursorPermissions: 'cursor-tools-settings',
+   codexPermissions: 'codex-settings',
+@@ -69,7 +73,7 @@ const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
+   selectedProvider: 'selected-provider',
+ };
+ 
+-const PREFERENCE_KEYS = Object.keys(LEGACY_STORAGE_KEYS) as UserPreferenceKey[];
++const PREFERENCE_KEYS = Object.keys(LEGACY_STORAGE_KEYS) as LegacyPreferenceKey[];
+ 
+ type PreferenceRecord = Partial<Record<UserPreferenceKey, unknown>>;
+ 
+@@ -202,7 +206,7 @@ export function subscribeToUserPreferences(listener: () => void): () => void {
+  * `claude-settings` held four settings in one blob, so `projectSortOrder` and
+  * `claudePermissions` are pulled out of it separately.
+  */
+-function readLegacyPreference(key: UserPreferenceKey): unknown {
++function readLegacyPreference(key: LegacyPreferenceKey): unknown {
+   let raw: string | null = null;
+   try {
+     raw = localStorage.getItem(LEGACY_STORAGE_KEYS[key]);
+diff --git a/src/shared/utils.ts b/src/shared/utils.ts
+index d0e8c42f47489d44b13203680ec89cef1faf2590..d7fe03479b2771bd5c214aefc95129dcb3768a1e 100644
+--- a/src/shared/utils.ts
++++ b/src/shared/utils.ts
+@@ -214,7 +214,7 @@ export const playChatCompletionSound = (options = {}): Promise<void> => playNoti
+ //----------------- DOCUMENT TITLE ------------
+ 
+ /** Browser tab title shown when no project or session is selected. Private to the title helpers. */
+-const DEFAULT_PAGE_TITLE = 'CloudCLI UI';
++const DEFAULT_PAGE_TITLE = 'DevNow';
+ 
+ /**
+  * Resolves the human-readable label for a session: the persisted `summary` (the custom

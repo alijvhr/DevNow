@@ -1,0 +1,1042 @@
+diff --git a/index.html b/index.html
+index 9e9febe8283b401b6175423d0f775db1b42dc419..2dd63afaaa76862d8227ecf4e4b3b9b95e56c23f 100644
+--- a/index.html
++++ b/index.html
+@@ -5,7 +5,7 @@
+     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+     <link rel="icon" type="image/png" href="/favicon.png" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+-    <title>CloudCLI UI</title>
++    <title>DevNow</title>
+ 
+     <!-- Load optional fonts without blocking startup when Google Fonts is unreachable. -->
+     <link rel="preconnect" href="https://fonts.googleapis.com" />
+@@ -23,12 +23,17 @@
+     <!-- iOS Safari PWA Meta Tags -->
+     <meta name="mobile-web-app-capable" content="yes" />
+     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+-    <meta name="apple-mobile-web-app-title" content="Claude UI" />
++    <meta name="apple-mobile-web-app-title" content="DevNow" />
+     
+     <!-- iOS Safari Icons -->
+     <link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152x152.png" />
+     <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-192x192.png" />
+     
++    <!-- Apply the saved color theme before first paint (see ThemeContext) -->
++    <script>
++      try { document.documentElement.dataset.theme = localStorage.getItem('devnow-color-theme') || 'default'; } catch (e) {}
++    </script>
++
+     <!-- Theme Color -->
+     <meta name="theme-color" content="#ffffff" />
+     <meta name="msapplication-TileColor" content="#ffffff" />
+diff --git a/package-lock.json b/package-lock.json
+index f22a06e1a7ccaea58c3355d57fdcb81e8bc8a42e..5dc5439f315529bd90f10b38d1678b8d0ba17fef 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -17,6 +17,7 @@
+         "@codemirror/lang-json": "^6.0.1",
+         "@codemirror/lang-markdown": "^6.3.3",
+         "@codemirror/lang-python": "^6.2.1",
++        "@codemirror/language-data": "6.5.2",
+         "@codemirror/merge": "^6.11.1",
+         "@codemirror/theme-one-dark": "^6.1.2",
+         "@iarna/toml": "^2.2.5",
+@@ -719,6 +720,30 @@
+         "@lezer/common": "^1.1.0"
+       }
+     },
++    "node_modules/@codemirror/lang-angular": {
++      "version": "0.1.4",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-angular/-/lang-angular-0.1.4.tgz",
++      "integrity": "sha512-oap+gsltb/fzdlTQWD6BFF4bSLKcDnlxDsLdePiJpCVNKWXSTAbiiQeYI3UmES+BLAdkmIC1WjyztC1pi/bX4g==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/lang-html": "^6.0.0",
++        "@codemirror/lang-javascript": "^6.1.2",
++        "@codemirror/language": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.3.3"
++      }
++    },
++    "node_modules/@codemirror/lang-cpp": {
++      "version": "6.0.3",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-cpp/-/lang-cpp-6.0.3.tgz",
++      "integrity": "sha512-URM26M3vunFFn9/sm6rzqrBzDgfWuDixp85uTY49wKudToc2jTHUrKIGGKs+QWND+YLofNNZpxcNGRynFJfvgA==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/language": "^6.0.0",
++        "@lezer/cpp": "^1.0.0"
++      }
++    },
+     "node_modules/@codemirror/lang-css": {
+       "version": "6.3.1",
+       "resolved": "https://registry.npmjs.org/@codemirror/lang-css/-/lang-css-6.3.1.tgz",
+@@ -732,6 +757,19 @@
+         "@lezer/css": "^1.1.7"
+       }
+     },
++    "node_modules/@codemirror/lang-go": {
++      "version": "6.0.1",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-go/-/lang-go-6.0.1.tgz",
++      "integrity": "sha512-7fNvbyNylvqCphW9HD6WFnRpcDjr+KXX/FgqXy5H5ZS0eC5edDljukm/yNgYkwTsgp2busdod50AOTIy6Jikfg==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/autocomplete": "^6.0.0",
++        "@codemirror/language": "^6.6.0",
++        "@codemirror/state": "^6.0.0",
++        "@lezer/common": "^1.0.0",
++        "@lezer/go": "^1.0.0"
++      }
++    },
+     "node_modules/@codemirror/lang-html": {
+       "version": "6.4.9",
+       "resolved": "https://registry.npmjs.org/@codemirror/lang-html/-/lang-html-6.4.9.tgz",
+@@ -749,6 +787,16 @@
+         "@lezer/html": "^1.3.0"
+       }
+     },
++    "node_modules/@codemirror/lang-java": {
++      "version": "6.0.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-java/-/lang-java-6.0.2.tgz",
++      "integrity": "sha512-m5Nt1mQ/cznJY7tMfQTJchmrjdjQ71IDs+55d1GAa8DGaB8JXWsVCkVT284C3RTASaY43YknrK2X3hPO/J3MOQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/language": "^6.0.0",
++        "@lezer/java": "^1.0.0"
++      }
++    },
+     "node_modules/@codemirror/lang-javascript": {
+       "version": "6.2.4",
+       "resolved": "https://registry.npmjs.org/@codemirror/lang-javascript/-/lang-javascript-6.2.4.tgz",
+@@ -764,6 +812,22 @@
+         "@lezer/javascript": "^1.0.0"
+       }
+     },
++    "node_modules/@codemirror/lang-jinja": {
++      "version": "6.0.1",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-jinja/-/lang-jinja-6.0.1.tgz",
++      "integrity": "sha512-P5kyHLObzjtbGj16h+hyvZTxJhSjBEeSx4wMjbnAf3b0uwTy2+F0zGjMZL4PQOm/mh2eGZ5xUDVZXgwP783Nsw==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/autocomplete": "^6.0.0",
++        "@codemirror/lang-html": "^6.0.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/state": "^6.0.0",
++        "@codemirror/view": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.2.0",
++        "@lezer/lr": "^1.4.0"
++      }
++    },
+     "node_modules/@codemirror/lang-json": {
+       "version": "6.0.2",
+       "resolved": "https://registry.npmjs.org/@codemirror/lang-json/-/lang-json-6.0.2.tgz",
+@@ -774,6 +838,35 @@
+         "@lezer/json": "^1.0.0"
+       }
+     },
++    "node_modules/@codemirror/lang-less": {
++      "version": "6.0.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-less/-/lang-less-6.0.2.tgz",
++      "integrity": "sha512-EYdQTG22V+KUUk8Qq582g7FMnCZeEHsyuOJisHRft/mQ+ZSZ2w51NupvDUHiqtsOy7It5cHLPGfHQLpMh9bqpQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/lang-css": "^6.2.0",
++        "@codemirror/language": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
++    "node_modules/@codemirror/lang-liquid": {
++      "version": "6.3.4",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-liquid/-/lang-liquid-6.3.4.tgz",
++      "integrity": "sha512-oERd/wioD2l/leIvLok7FOGApEvvx4Rht4PQ80HHgwPG1A6Qv0zUJo1lvx3TeL1hG5Q0EcAIFYE2dR96EGmZkA==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/autocomplete": "^6.0.0",
++        "@codemirror/lang-html": "^6.0.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/state": "^6.0.0",
++        "@codemirror/view": "^6.0.0",
++        "@lezer/common": "^1.0.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.3.1"
++      }
++    },
+     "node_modules/@codemirror/lang-markdown": {
+       "version": "6.3.3",
+       "resolved": "https://registry.npmjs.org/@codemirror/lang-markdown/-/lang-markdown-6.3.3.tgz",
+@@ -789,6 +882,19 @@
+         "@lezer/markdown": "^1.0.0"
+       }
+     },
++    "node_modules/@codemirror/lang-php": {
++      "version": "6.0.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-php/-/lang-php-6.0.2.tgz",
++      "integrity": "sha512-ZKy2v1n8Fc8oEXj0Th0PUMXzQJ0AIR6TaZU+PbDHExFwdu+guzOA4jmCHS1Nz4vbFezwD7LyBdDnddSJeScMCA==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/lang-html": "^6.0.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/state": "^6.0.0",
++        "@lezer/common": "^1.0.0",
++        "@lezer/php": "^1.0.0"
++      }
++    },
+     "node_modules/@codemirror/lang-python": {
+       "version": "6.2.1",
+       "resolved": "https://registry.npmjs.org/@codemirror/lang-python/-/lang-python-6.2.1.tgz",
+@@ -802,6 +908,98 @@
+         "@lezer/python": "^1.1.4"
+       }
+     },
++    "node_modules/@codemirror/lang-rust": {
++      "version": "6.0.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-rust/-/lang-rust-6.0.2.tgz",
++      "integrity": "sha512-EZaGjCUegtiU7kSMvOfEZpaCReowEf3yNidYu7+vfuGTm9ow4mthAparY5hisJqOHmJowVH3Upu+eJlUji6qqA==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/language": "^6.0.0",
++        "@lezer/rust": "^1.0.0"
++      }
++    },
++    "node_modules/@codemirror/lang-sass": {
++      "version": "6.0.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-sass/-/lang-sass-6.0.2.tgz",
++      "integrity": "sha512-l/bdzIABvnTo1nzdY6U+kPAC51czYQcOErfzQ9zSm9D8GmNPD0WTW8st/CJwBTPLO8jlrbyvlSEcN20dc4iL0Q==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/lang-css": "^6.2.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/state": "^6.0.0",
++        "@lezer/common": "^1.0.2",
++        "@lezer/sass": "^1.0.0"
++      }
++    },
++    "node_modules/@codemirror/lang-sql": {
++      "version": "6.10.0",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-sql/-/lang-sql-6.10.0.tgz",
++      "integrity": "sha512-6ayPkEd/yRw0XKBx5uAiToSgGECo/GY2NoJIHXIIQh1EVwLuKoU8BP/qK0qH5NLXAbtJRLuT73hx7P9X34iO4w==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/autocomplete": "^6.0.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/state": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
++    "node_modules/@codemirror/lang-vue": {
++      "version": "0.1.3",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-vue/-/lang-vue-0.1.3.tgz",
++      "integrity": "sha512-QSKdtYTDRhEHCfo5zOShzxCmqKJvgGrZwDQSdbvCRJ5pRLWBS7pD/8e/tH44aVQT6FKm0t6RVNoSUWHOI5vNug==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/lang-html": "^6.0.0",
++        "@codemirror/lang-javascript": "^6.1.2",
++        "@codemirror/language": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.3.1"
++      }
++    },
++    "node_modules/@codemirror/lang-wast": {
++      "version": "6.0.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-wast/-/lang-wast-6.0.2.tgz",
++      "integrity": "sha512-Imi2KTpVGm7TKuUkqyJ5NRmeFWF7aMpNiwHnLQe0x9kmrxElndyH0K6H/gXtWwY6UshMRAhpENsgfpSwsgmC6Q==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/language": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
++    "node_modules/@codemirror/lang-xml": {
++      "version": "6.1.0",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-xml/-/lang-xml-6.1.0.tgz",
++      "integrity": "sha512-3z0blhicHLfwi2UgkZYRPioSgVTo9PV5GP5ducFH6FaHy0IAJRg+ixj5gTR1gnT/glAIC8xv4w2VL1LoZfs+Jg==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/autocomplete": "^6.0.0",
++        "@codemirror/language": "^6.4.0",
++        "@codemirror/state": "^6.0.0",
++        "@codemirror/view": "^6.0.0",
++        "@lezer/common": "^1.0.0",
++        "@lezer/xml": "^1.0.0"
++      }
++    },
++    "node_modules/@codemirror/lang-yaml": {
++      "version": "6.1.3",
++      "resolved": "https://registry.npmjs.org/@codemirror/lang-yaml/-/lang-yaml-6.1.3.tgz",
++      "integrity": "sha512-AZ8DJBuXGVHybpBQhmZtgew5//4hv3tdkXnr3vDmOUMJRuB6vn/uuwtmTOTlqEaQFg3hQSVeA90NmvIQyUV6FQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/autocomplete": "^6.0.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/state": "^6.0.0",
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.2.0",
++        "@lezer/lr": "^1.0.0",
++        "@lezer/yaml": "^1.0.0"
++      }
++    },
+     "node_modules/@codemirror/language": {
+       "version": "6.11.2",
+       "resolved": "https://registry.npmjs.org/@codemirror/language/-/language-6.11.2.tgz",
+@@ -816,6 +1014,46 @@
+         "style-mod": "^4.0.0"
+       }
+     },
++    "node_modules/@codemirror/language-data": {
++      "version": "6.5.2",
++      "resolved": "https://registry.npmjs.org/@codemirror/language-data/-/language-data-6.5.2.tgz",
++      "integrity": "sha512-CPkWBKrNS8stYbEU5kwBwTf3JB1kghlbh4FSAwzGW2TEscdeHHH4FGysREW86Mqnj3Qn09s0/6Ea/TutmoTobg==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/lang-angular": "^0.1.0",
++        "@codemirror/lang-cpp": "^6.0.0",
++        "@codemirror/lang-css": "^6.0.0",
++        "@codemirror/lang-go": "^6.0.0",
++        "@codemirror/lang-html": "^6.0.0",
++        "@codemirror/lang-java": "^6.0.0",
++        "@codemirror/lang-javascript": "^6.0.0",
++        "@codemirror/lang-jinja": "^6.0.0",
++        "@codemirror/lang-json": "^6.0.0",
++        "@codemirror/lang-less": "^6.0.0",
++        "@codemirror/lang-liquid": "^6.0.0",
++        "@codemirror/lang-markdown": "^6.0.0",
++        "@codemirror/lang-php": "^6.0.0",
++        "@codemirror/lang-python": "^6.0.0",
++        "@codemirror/lang-rust": "^6.0.0",
++        "@codemirror/lang-sass": "^6.0.0",
++        "@codemirror/lang-sql": "^6.0.0",
++        "@codemirror/lang-vue": "^0.1.1",
++        "@codemirror/lang-wast": "^6.0.0",
++        "@codemirror/lang-xml": "^6.0.0",
++        "@codemirror/lang-yaml": "^6.0.0",
++        "@codemirror/language": "^6.0.0",
++        "@codemirror/legacy-modes": "^6.4.0"
++      }
++    },
++    "node_modules/@codemirror/legacy-modes": {
++      "version": "6.5.5",
++      "resolved": "https://registry.npmjs.org/@codemirror/legacy-modes/-/legacy-modes-6.5.5.tgz",
++      "integrity": "sha512-9ltT214oMb3Y1w5eAZMSigzrjzZnMI2Wa3Feq73rU/i4C56MkwrpfswfQYOr28C5pXr6dWwspNTMyeHXlzWMxg==",
++      "license": "MIT",
++      "dependencies": {
++        "@codemirror/streamparser": "^6.0.0"
++      }
++    },
+     "node_modules/@codemirror/lint": {
+       "version": "6.8.5",
+       "resolved": "https://registry.npmjs.org/@codemirror/lint/-/lint-6.8.5.tgz",
+@@ -860,6 +1098,12 @@
+         "@marijn/find-cluster-break": "^1.0.0"
+       }
+     },
++    "node_modules/@codemirror/streamparser": {
++      "version": "6.0.0",
++      "resolved": "https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz",
++      "integrity": "sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==",
++      "license": "MIT"
++    },
+     "node_modules/@codemirror/theme-one-dark": {
+       "version": "6.1.3",
+       "resolved": "https://registry.npmjs.org/@codemirror/theme-one-dark/-/theme-one-dark-6.1.3.tgz",
+@@ -3797,6 +4041,17 @@
+       "integrity": "sha512-w7ojc8ejBqr2REPsWxJjrMFsA/ysDCFICn8zEOR9mrqzOu2amhITYuLD8ag6XZf0CFXDrhKqw7+tW8cX66NaDA==",
+       "license": "MIT"
+     },
++    "node_modules/@lezer/cpp": {
++      "version": "1.1.6",
++      "resolved": "https://registry.npmjs.org/@lezer/cpp/-/cpp-1.1.6.tgz",
++      "integrity": "sha512-vh9gWWJOXFVY8HBHK3Twzq8MgwG2iN4GSyzBP9sCGTe37P15x2R14VaBQk0VA0ezTRN1KHYBBsHhvpGZ2Xy/pA==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
+     "node_modules/@lezer/css": {
+       "version": "1.3.0",
+       "resolved": "https://registry.npmjs.org/@lezer/css/-/css-1.3.0.tgz",
+@@ -3808,6 +4063,17 @@
+         "@lezer/lr": "^1.3.0"
+       }
+     },
++    "node_modules/@lezer/go": {
++      "version": "1.0.2",
++      "resolved": "https://registry.npmjs.org/@lezer/go/-/go-1.0.2.tgz",
++      "integrity": "sha512-ge18os8SAjs61sjgnB3CFtcE3bzN0WQ04ab7h93ZievrAx2F9M7Uc5UYuAsCddYEIEnVP/59reL/L8GjyDaGyg==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.3.0"
++      }
++    },
+     "node_modules/@lezer/highlight": {
+       "version": "1.2.1",
+       "resolved": "https://registry.npmjs.org/@lezer/highlight/-/highlight-1.2.1.tgz",
+@@ -3828,6 +4094,17 @@
+         "@lezer/lr": "^1.0.0"
+       }
+     },
++    "node_modules/@lezer/java": {
++      "version": "1.2.2",
++      "resolved": "https://registry.npmjs.org/@lezer/java/-/java-1.2.2.tgz",
++      "integrity": "sha512-UrFcj7RuvL45tJV8uVCb/neaYoMe7Xc65F1qU9h2H2Gb0QB6fxTjaPOrayCwQXuKJpAgo6ZIQ35P9/g5FHoGow==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
+     "node_modules/@lezer/javascript": {
+       "version": "1.5.1",
+       "resolved": "https://registry.npmjs.org/@lezer/javascript/-/javascript-1.5.1.tgz",
+@@ -3869,6 +4146,17 @@
+         "@lezer/highlight": "^1.0.0"
+       }
+     },
++    "node_modules/@lezer/php": {
++      "version": "1.0.6",
++      "resolved": "https://registry.npmjs.org/@lezer/php/-/php-1.0.6.tgz",
++      "integrity": "sha512-QJ2xNXPmsm/Z3IpThq8fnJrEIVpxhsIoj6GZBW0JYEd/l9zxpJZW216X4fzqQY4vgpdGIumypvI4uQjd4tnYtw==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.1.0"
++      }
++    },
+     "node_modules/@lezer/python": {
+       "version": "1.1.18",
+       "resolved": "https://registry.npmjs.org/@lezer/python/-/python-1.1.18.tgz",
+@@ -3880,6 +4168,50 @@
+         "@lezer/lr": "^1.0.0"
+       }
+     },
++    "node_modules/@lezer/rust": {
++      "version": "1.0.3",
++      "resolved": "https://registry.npmjs.org/@lezer/rust/-/rust-1.0.3.tgz",
++      "integrity": "sha512-XxErOjZzQ7yJt1agUT4fu9qQvESZ3acgoxpPaPTPOiUx+duCjaVAtZGFIgphkHxlN05djdVAIOy/wItShMEjqQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
++    "node_modules/@lezer/sass": {
++      "version": "1.1.0",
++      "resolved": "https://registry.npmjs.org/@lezer/sass/-/sass-1.1.0.tgz",
++      "integrity": "sha512-3mMGdCTUZ/84ArHOuXWQr37pnf7f+Nw9ycPUeKX+wu19b7pSMcZGLbaXwvD2APMBDOGxPmpK/O6S1v1EvLoqgQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
++    "node_modules/@lezer/xml": {
++      "version": "1.0.6",
++      "resolved": "https://registry.npmjs.org/@lezer/xml/-/xml-1.0.6.tgz",
++      "integrity": "sha512-CdDwirL0OEaStFue/66ZmFSeppuL6Dwjlk8qk153mSQwiSH/Dlri4GNymrNWnUmPl2Um7QfV1FO9KFUyX3Twww==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.0.0"
++      }
++    },
++    "node_modules/@lezer/yaml": {
++      "version": "1.0.4",
++      "resolved": "https://registry.npmjs.org/@lezer/yaml/-/yaml-1.0.4.tgz",
++      "integrity": "sha512-2lrrHqxalACEbxIbsjhqGpSW8kWpUKuY6RHgnSAFZa6qK62wvnPxA8hGOwOoDbwHcOFs5M4o27mjGu+P7TvBmw==",
++      "license": "MIT",
++      "dependencies": {
++        "@lezer/common": "^1.2.0",
++        "@lezer/highlight": "^1.0.0",
++        "@lezer/lr": "^1.4.0"
++      }
++    },
+     "node_modules/@malept/cross-spawn-promise": {
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/@malept/cross-spawn-promise/-/cross-spawn-promise-2.0.0.tgz",
+@@ -15498,15 +15830,6 @@
+         "url": "https://github.com/sponsors/wooorm"
+       }
+     },
+-    "node_modules/http_ece": {
+-      "version": "1.2.0",
+-      "resolved": "https://registry.npmjs.org/http_ece/-/http_ece-1.2.0.tgz",
+-      "integrity": "sha512-JrF8SSLVmcvc5NducxgyOrKXe3EsyHMgBFgSaIUGmArKe+rwr0uphRkRXvwiom3I+fpIfoItveHrfudL8/rxuA==",
+-      "license": "MIT",
+-      "engines": {
+-        "node": ">=16"
+-      }
+-    },
+     "node_modules/http-cache-semantics": {
+       "version": "4.2.0",
+       "resolved": "https://registry.npmjs.org/http-cache-semantics/-/http-cache-semantics-4.2.0.tgz",
+@@ -15558,6 +15881,15 @@
+         "node": ">=10.19.0"
+       }
+     },
++    "node_modules/http_ece": {
++      "version": "1.2.0",
++      "resolved": "https://registry.npmjs.org/http_ece/-/http_ece-1.2.0.tgz",
++      "integrity": "sha512-JrF8SSLVmcvc5NducxgyOrKXe3EsyHMgBFgSaIUGmArKe+rwr0uphRkRXvwiom3I+fpIfoItveHrfudL8/rxuA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=16"
++      }
++    },
+     "node_modules/https-proxy-agent": {
+       "version": "7.0.6",
+       "resolved": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz",
+@@ -23594,15 +23926,6 @@
+         "node": ">=10.0.0"
+       }
+     },
+-    "node_modules/string_decoder": {
+-      "version": "1.3.0",
+-      "resolved": "https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz",
+-      "integrity": "sha512-hkRX8U1WjJFd8LsDJ2yQ/wWWxaopEsABU1XfkM8A+j0+85JAGppt16cr1Whg6KIbb4okU6Mql6BOj+uup/wKeA==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "safe-buffer": "~5.2.0"
+-      }
+-    },
+     "node_modules/string-argv": {
+       "version": "0.3.2",
+       "resolved": "https://registry.npmjs.org/string-argv/-/string-argv-0.3.2.tgz",
+@@ -23672,6 +23995,15 @@
+         "node": ">=8"
+       }
+     },
++    "node_modules/string_decoder": {
++      "version": "1.3.0",
++      "resolved": "https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz",
++      "integrity": "sha512-hkRX8U1WjJFd8LsDJ2yQ/wWWxaopEsABU1XfkM8A+j0+85JAGppt16cr1Whg6KIbb4okU6Mql6BOj+uup/wKeA==",
++      "license": "MIT",
++      "dependencies": {
++        "safe-buffer": "~5.2.0"
++      }
++    },
+     "node_modules/stringify-entities": {
+       "version": "4.0.4",
+       "resolved": "https://registry.npmjs.org/stringify-entities/-/stringify-entities-4.0.4.tgz",
+diff --git a/package.json b/package.json
+index 8c2a32d6c5b8f1d4af021ecbc86d38d7f6c61da8..28d4213a792c9e9353efbcff6073c35963e8d580 100644
+--- a/package.json
++++ b/package.json
+@@ -176,6 +176,7 @@
+     "@codemirror/lang-json": "^6.0.1",
+     "@codemirror/lang-markdown": "^6.3.3",
+     "@codemirror/lang-python": "^6.2.1",
++    "@codemirror/language-data": "6.5.2",
+     "@codemirror/merge": "^6.11.1",
+     "@codemirror/theme-one-dark": "^6.1.2",
+     "@iarna/toml": "^2.2.5",
+diff --git a/public/api-docs.html b/public/api-docs.html
+index a46de8748083f4d9f31af10686c1c223d9f51d66..00be141d3f753f842c693a024d45bf8515b6b322 100644
+--- a/public/api-docs.html
++++ b/public/api-docs.html
+@@ -3,7 +3,7 @@
+ <head>
+     <meta charset="UTF-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-    <title>CloudCLI - API Documentation</title>
++    <title>DevNow - API Documentation</title>
+     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+     <link rel="icon" type="image/png" href="/favicon.png" />
+     
+@@ -418,7 +418,7 @@
+                     </svg>
+                 </div>
+                 <div class="brand-text">
+-                    <h1>CloudCLI</h1>
++                    <h1>DevNow</h1>
+                     <div class="subtitle">API Documentation</div>
+                 </div>
+             </div>
+diff --git a/public/clear-cache.html b/public/clear-cache.html
+index 47da67fb6ea6382346810b17debf921418635b7f..714a35002c8fc31492039be6c2bba8cec82f9940 100644
+--- a/public/clear-cache.html
++++ b/public/clear-cache.html
+@@ -1,7 +1,7 @@
+ <!DOCTYPE html>
+ <html>
+ <head>
+-    <title>Clear Cache - Claude Code UI</title>
++    <title>Clear Cache - DevNow</title>
+     <style>
+         body {
+             font-family: system-ui, -apple-system, sans-serif;
+diff --git a/public/manifest.json b/public/manifest.json
+index fd4113f21bcff831c0872b8d06cbf08e9c7a23a3..d95a91dd75c7f5ebe60f413caad031adcf965c48 100644
+--- a/public/manifest.json
++++ b/public/manifest.json
+@@ -1,7 +1,7 @@
+ {
+-  "name": "CloudCLI UI",
+-  "short_name": "CloudCLI UI",
+-  "description": "CloudCLI UI web application",
++  "name": "DevNow",
++  "short_name": "DevNow",
++  "description": "DevNow web application",
+   "start_url": "/",
+   "display": "standalone",
+   "background_color": "#ffffff",
+diff --git a/src/App.tsx b/src/App.tsx
+index 78019f4e80f6801d5ca99092d02058e3628c058f..1e2a8eacd93f10486cbf03758059ae6d3eb077c9 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -9,6 +9,7 @@ import { WebSocketProvider } from '@/shared/context/WebSocketContext';
+ import { PluginsProvider } from '@/modules/plugins';
+ import { ProjectWorkspaceRoute } from '@/modules/project-workspace';
+ import { i18n } from '@/modules/i18n';
++import { AppUpdateNotice } from '@/shared/AppUpdateNotice';
+ 
+ const DEPLOYMENT_ASSET_DIRECTORIES = new Set(['assets', 'static', 'icons', 'images']);
+ 
+@@ -112,6 +113,7 @@ export default function App() {
+   return (
+     <I18nextProvider i18n={i18n}>
+       <ThemeProvider>
++        <AppUpdateNotice />
+         <UiPreferencesProvider>
+         <AuthProvider>
+           <WebSocketProvider>
+diff --git a/src/index.css b/src/index.css
+index 8fcef0e0b4f1759d677664c2b244b70aa142e965..89bf876c236e2b9c4d20f47af080ea657c6b467d 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -588,20 +588,13 @@
+     clip-path: inset(-8px -8px 0 -8px);
+   }
+ 
++  /*
++   * No `content-visibility: auto` here: its placeholder heights resize rows
++   * during upward scrolls and WebKit/Firefox do not compensate, so the
++   * transcript jumps. LazyMessageRow already unmounts off-screen content.
++   */
+   .chat-message {
+     contain: layout style paint;
+-    content-visibility: auto;
+-    contain-intrinsic-size: auto 180px;
+-  }
+-
+-  .chat-message.assistant {
+-    contain-intrinsic-size: auto 240px;
+-  }
+-
+-  .chat-message.user,
+-  .chat-message.tool,
+-  .chat-message.error {
+-    contain-intrinsic-size: auto 96px;
+   }
+ 
+   /* Mobile touch optimization and safe areas */
+@@ -1032,3 +1025,367 @@
+     }
+   }
+ }
++
++/* Color themes: `data-theme` on <html> (see ThemeContext); `default` keeps the palette above.
++   --c-* feed the code editor syntax colors and the terminal ANSI colors. */
++@layer base {
++  :root[data-theme]:not([data-theme="default"]) {
++    --nav-glass-bg: var(--background) / 0.7;
++    --nav-tab-glow: var(--primary) / 0.2;
++    --nav-tab-ring: var(--primary) / 0.12;
++    --nav-float-ring: var(--border) / 0.5;
++    --nav-divider-color: var(--border) / 0.5;
++    --nav-input-bg: var(--muted) / 0.5;
++    --nav-input-focus-ring: var(--primary) / 0.22;
++  }
++
++  :root[data-theme="nord"] {
++    --background: 219 28% 94%;
++    --foreground: 220 16% 22%;
++    --card: 218 27% 97%;
++    --card-foreground: 220 16% 22%;
++    --popover: 218 27% 97%;
++    --popover-foreground: 220 16% 22%;
++    --primary: 213 34% 40%;
++    --primary-foreground: 0 0% 100%;
++    --secondary: 219 28% 89%;
++    --secondary-foreground: 220 16% 22%;
++    --muted: 219 28% 89%;
++    --muted-foreground: 220 12% 36%;
++    --accent: 219 28% 89%;
++    --accent-foreground: 220 16% 22%;
++    --destructive: 354 55% 44%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 219 24% 82%;
++    --input: 219 24% 82%;
++    --ring: 213 34% 40%;
++    --c-red: 354 55% 42%;
++    --c-green: 92 38% 28%;
++    --c-yellow: 35 80% 28%;
++    --c-blue: 213 40% 40%;
++    --c-magenta: 311 28% 40%;
++    --c-cyan: 193 55% 28%;
++  }
++  :root.dark[data-theme="nord"] {
++    --background: 220 16% 22%;
++    --foreground: 218 27% 88%;
++    --card: 222 16% 28%;
++    --card-foreground: 218 27% 88%;
++    --popover: 222 16% 28%;
++    --popover-foreground: 218 27% 88%;
++    --primary: 193 43% 67%;
++    --primary-foreground: 220 16% 14%;
++    --secondary: 222 16% 30%;
++    --secondary-foreground: 218 27% 88%;
++    --muted: 222 16% 33%;
++    --muted-foreground: 219 20% 72%;
++    --accent: 222 16% 33%;
++    --accent-foreground: 218 27% 88%;
++    --destructive: 354 42% 44%;
++    --destructive-foreground: 218 27% 96%;
++    --border: 222 16% 34%;
++    --input: 222 16% 34%;
++    --ring: 193 43% 67%;
++    --c-red: 354 42% 68%;
++    --c-green: 92 28% 66%;
++    --c-yellow: 40 71% 73%;
++    --c-blue: 210 34% 66%;
++    --c-magenta: 311 20% 66%;
++    --c-cyan: 179 25% 66%;
++  }
++  :root[data-theme="dracula"] {
++    --background: 45 100% 96%;
++    --foreground: 0 0% 12%;
++    --card: 0 0% 100%;
++    --card-foreground: 0 0% 12%;
++    --popover: 0 0% 100%;
++    --popover-foreground: 0 0% 12%;
++    --primary: 250 50% 46%;
++    --primary-foreground: 0 0% 100%;
++    --secondary: 45 40% 90%;
++    --secondary-foreground: 0 0% 12%;
++    --muted: 45 40% 90%;
++    --muted-foreground: 240 6% 36%;
++    --accent: 45 40% 90%;
++    --accent-foreground: 0 0% 12%;
++    --destructive: 3 70% 42%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 45 25% 80%;
++    --input: 45 25% 80%;
++    --ring: 250 50% 46%;
++    --c-red: 3 60% 40%;
++    --c-green: 120 60% 22%;
++    --c-yellow: 35 90% 26%;
++    --c-blue: 250 50% 45%;
++    --c-magenta: 320 60% 38%;
++    --c-cyan: 190 80% 24%;
++  }
++  :root.dark[data-theme="dracula"] {
++    --background: 231 15% 18%;
++    --foreground: 60 30% 96%;
++    --card: 232 14% 23%;
++    --card-foreground: 60 30% 96%;
++    --popover: 232 14% 23%;
++    --popover-foreground: 60 30% 96%;
++    --primary: 265 89% 78%;
++    --primary-foreground: 231 15% 12%;
++    --secondary: 232 14% 30%;
++    --secondary-foreground: 60 30% 96%;
++    --muted: 232 14% 30%;
++    --muted-foreground: 228 28% 74%;
++    --accent: 232 14% 30%;
++    --accent-foreground: 60 30% 96%;
++    --destructive: 0 100% 67%;
++    --destructive-foreground: 231 15% 10%;
++    --border: 232 14% 30%;
++    --input: 232 14% 30%;
++    --ring: 265 89% 78%;
++    --c-red: 0 100% 70%;
++    --c-green: 135 100% 68%;
++    --c-yellow: 65 92% 76%;
++    --c-blue: 225 100% 78%;
++    --c-magenta: 326 100% 76%;
++    --c-cyan: 191 97% 77%;
++  }
++  :root[data-theme="solarized"] {
++    --background: 44 87% 94%;
++    --foreground: 196 14% 28%;
++    --card: 44 80% 97%;
++    --card-foreground: 196 14% 28%;
++    --popover: 44 80% 97%;
++    --popover-foreground: 196 14% 28%;
++    --primary: 205 70% 36%;
++    --primary-foreground: 0 0% 100%;
++    --secondary: 46 42% 88%;
++    --secondary-foreground: 196 14% 28%;
++    --muted: 46 42% 88%;
++    --muted-foreground: 194 14% 34%;
++    --accent: 46 42% 88%;
++    --accent-foreground: 196 14% 28%;
++    --destructive: 1 71% 42%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 44 30% 78%;
++    --input: 44 30% 78%;
++    --ring: 205 70% 36%;
++    --c-red: 1 71% 40%;
++    --c-green: 68 100% 22%;
++    --c-yellow: 45 100% 24%;
++    --c-blue: 205 70% 36%;
++    --c-magenta: 331 64% 40%;
++    --c-cyan: 175 59% 28%;
++  }
++  :root.dark[data-theme="solarized"] {
++    --background: 192 100% 11%;
++    --foreground: 180 9% 70%;
++    --card: 193 95% 14%;
++    --card-foreground: 180 9% 70%;
++    --popover: 193 95% 14%;
++    --popover-foreground: 180 9% 70%;
++    --primary: 205 69% 56%;
++    --primary-foreground: 192 100% 8%;
++    --secondary: 192 60% 19%;
++    --secondary-foreground: 180 9% 70%;
++    --muted: 192 60% 19%;
++    --muted-foreground: 180 8% 64%;
++    --accent: 192 60% 19%;
++    --accent-foreground: 180 9% 70%;
++    --destructive: 1 71% 52%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 192 50% 22%;
++    --input: 192 50% 22%;
++    --ring: 205 69% 56%;
++    --c-red: 1 71% 66%;
++    --c-green: 68 100% 42%;
++    --c-yellow: 45 100% 45%;
++    --c-blue: 205 69% 60%;
++    --c-magenta: 331 64% 66%;
++    --c-cyan: 175 59% 48%;
++  }
++  :root[data-theme="rose"] {
++    --background: 350 60% 97%;
++    --foreground: 345 30% 16%;
++    --card: 350 50% 99%;
++    --card-foreground: 345 30% 16%;
++    --popover: 350 50% 99%;
++    --popover-foreground: 345 30% 16%;
++    --primary: 345 65% 40%;
++    --primary-foreground: 0 0% 100%;
++    --secondary: 350 45% 92%;
++    --secondary-foreground: 345 30% 16%;
++    --muted: 350 45% 92%;
++    --muted-foreground: 345 15% 36%;
++    --accent: 350 45% 92%;
++    --accent-foreground: 345 30% 16%;
++    --destructive: 350 70% 42%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 350 35% 85%;
++    --input: 350 35% 85%;
++    --ring: 345 65% 40%;
++    --c-red: 350 65% 40%;
++    --c-green: 150 45% 24%;
++    --c-yellow: 28 80% 26%;
++    --c-blue: 215 50% 42%;
++    --c-magenta: 320 50% 40%;
++    --c-cyan: 185 60% 24%;
++  }
++  :root.dark[data-theme="rose"] {
++    --background: 345 22% 10%;
++    --foreground: 350 40% 92%;
++    --card: 345 20% 14%;
++    --card-foreground: 350 40% 92%;
++    --popover: 345 20% 14%;
++    --popover-foreground: 350 40% 92%;
++    --primary: 345 80% 72%;
++    --primary-foreground: 345 30% 10%;
++    --secondary: 345 18% 20%;
++    --secondary-foreground: 350 40% 92%;
++    --muted: 345 18% 20%;
++    --muted-foreground: 345 15% 68%;
++    --accent: 345 18% 20%;
++    --accent-foreground: 350 40% 92%;
++    --destructive: 350 70% 46%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 345 15% 24%;
++    --input: 345 15% 24%;
++    --ring: 345 80% 72%;
++    --c-red: 350 80% 72%;
++    --c-green: 150 40% 64%;
++    --c-yellow: 38 85% 68%;
++    --c-blue: 215 70% 74%;
++    --c-magenta: 320 60% 74%;
++    --c-cyan: 185 50% 64%;
++  }
++  :root[data-theme="high-contrast"] {
++    --background: 0 0% 100%;
++    --foreground: 0 0% 0%;
++    --card: 0 0% 100%;
++    --card-foreground: 0 0% 0%;
++    --popover: 0 0% 100%;
++    --popover-foreground: 0 0% 0%;
++    --primary: 220 100% 28%;
++    --primary-foreground: 0 0% 100%;
++    --secondary: 0 0% 92%;
++    --secondary-foreground: 0 0% 0%;
++    --muted: 0 0% 92%;
++    --muted-foreground: 0 0% 18%;
++    --accent: 0 0% 92%;
++    --accent-foreground: 0 0% 0%;
++    --destructive: 0 100% 32%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 0 0% 20%;
++    --input: 0 0% 20%;
++    --ring: 220 100% 28%;
++    --c-red: 0 100% 28%;
++    --c-green: 120 100% 18%;
++    --c-yellow: 35 100% 20%;
++    --c-blue: 225 100% 30%;
++    --c-magenta: 300 100% 26%;
++    --c-cyan: 185 100% 20%;
++  }
++  :root.dark[data-theme="high-contrast"] {
++    --background: 0 0% 0%;
++    --foreground: 0 0% 100%;
++    --card: 0 0% 5%;
++    --card-foreground: 0 0% 100%;
++    --popover: 0 0% 5%;
++    --popover-foreground: 0 0% 100%;
++    --primary: 50 100% 62%;
++    --primary-foreground: 0 0% 0%;
++    --secondary: 0 0% 15%;
++    --secondary-foreground: 0 0% 100%;
++    --muted: 0 0% 15%;
++    --muted-foreground: 0 0% 82%;
++    --accent: 0 0% 15%;
++    --accent-foreground: 0 0% 100%;
++    --destructive: 0 100% 62%;
++    --destructive-foreground: 0 0% 0%;
++    --border: 0 0% 70%;
++    --input: 0 0% 70%;
++    --ring: 50 100% 62%;
++    --c-red: 0 100% 72%;
++    --c-green: 120 100% 66%;
++    --c-yellow: 55 100% 66%;
++    --c-blue: 210 100% 74%;
++    --c-magenta: 300 100% 78%;
++    --c-cyan: 180 100% 66%;
++  }
++  :root[data-theme="glass"] {
++    --background: 215 40% 96%;
++    --foreground: 225 30% 12%;
++    --card: 0 0% 100%;
++    --card-foreground: 225 30% 12%;
++    --popover: 0 0% 100%;
++    --popover-foreground: 225 30% 12%;
++    --primary: 235 65% 46%;
++    --primary-foreground: 0 0% 100%;
++    --secondary: 220 40% 92%;
++    --secondary-foreground: 225 30% 12%;
++    --muted: 220 40% 92%;
++    --muted-foreground: 225 15% 30%;
++    --accent: 220 40% 92%;
++    --accent-foreground: 225 30% 12%;
++    --destructive: 0 70% 42%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 215 30% 78%;
++    --input: 215 30% 78%;
++    --ring: 235 65% 46%;
++    --c-red: 0 65% 40%;
++    --c-green: 140 60% 22%;
++    --c-yellow: 30 85% 26%;
++    --c-blue: 225 65% 42%;
++    --c-magenta: 290 50% 38%;
++    --c-cyan: 190 75% 24%;
++    --glass-gradient: linear-gradient(135deg, hsl(212 95% 86%), hsl(268 80% 90%) 50%, hsl(335 90% 90%));
++  }
++  :root.dark[data-theme="glass"] {
++    --background: 230 35% 8%;
++    --foreground: 220 30% 94%;
++    --card: 230 30% 16%;
++    --card-foreground: 220 30% 94%;
++    --popover: 230 30% 16%;
++    --popover-foreground: 220 30% 94%;
++    --primary: 255 90% 76%;
++    --primary-foreground: 230 35% 8%;
++    --secondary: 230 25% 22%;
++    --secondary-foreground: 220 30% 94%;
++    --muted: 230 25% 22%;
++    --muted-foreground: 225 18% 76%;
++    --accent: 230 25% 22%;
++    --accent-foreground: 220 30% 94%;
++    --destructive: 0 70% 46%;
++    --destructive-foreground: 0 0% 100%;
++    --border: 230 20% 32%;
++    --input: 230 20% 32%;
++    --ring: 255 90% 76%;
++    --c-red: 0 85% 72%;
++    --c-green: 140 55% 66%;
++    --c-yellow: 40 85% 70%;
++    --c-blue: 220 85% 74%;
++    --c-magenta: 290 70% 76%;
++    --c-cyan: 190 70% 66%;
++    --glass-gradient: linear-gradient(135deg, hsl(252 65% 20%), hsl(222 65% 12%) 50%, hsl(292 55% 17%));
++  }
++
++  :root[data-theme="glass"] body {
++    background: var(--glass-gradient) fixed;
++  }
++}
++
++/* Glass: translucent panels over the gradient. Without backdrop-filter the panels stay opaque. */
++@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
++  [data-theme="glass"] .bg-background {
++    background-color: hsl(var(--background) / 0.4);
++  }
++
++  [data-theme="glass"] .bg-card {
++    background-color: hsl(var(--card) / 0.6);
++    -webkit-backdrop-filter: blur(16px) saturate(1.5);
++    backdrop-filter: blur(16px) saturate(1.5);
++  }
++
++  [data-theme="glass"] .bg-popover {
++    background-color: hsl(var(--popover) / 0.85);
++    -webkit-backdrop-filter: blur(20px) saturate(1.5);
++    backdrop-filter: blur(20px) saturate(1.5);
++  }
++}
+diff --git a/vite.config.js b/vite.config.js
+index f56af63e9619f0f5407f21a95bace112c869fb0c..2bbd315bd38286604a5cec3af9a62cf691994e34 100755
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
+   return {
+     plugins: [react()],
+     define: {
+-      __APP_VERSION__: JSON.stringify(pkg.version)
++      __APP_VERSION__: JSON.stringify(env.DEVNOW_VERSION || pkg.version)
+     },
+     resolve: {
+       alias: {
+diff --git a/vitest.config.ts b/vitest.config.ts
+index df26870535f914498f6c45a97ffd7437475286c4..c18a2304ebe06b8002122297e35c9280c74a3bbc 100644
+--- a/vitest.config.ts
++++ b/vitest.config.ts
+@@ -25,5 +25,7 @@ export default defineConfig({
+     setupFiles: ['./vitest.setup.ts'],
+     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+     restoreMocks: true,
++    // Node 25+ defines its own localStorage global, which hides jsdom's.
++    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
+   },
+ });

@@ -1,0 +1,359 @@
+diff --git a/src/modules/project-workspace/ProjectMainRegion.tsx b/src/modules/project-workspace/ProjectMainRegion.tsx
+index e253e52d7e16c00a2a1e425f2c372a9f59312d70..8540ac61dfee6ccaec410047f944056b5075f634 100644
+--- a/src/modules/project-workspace/ProjectMainRegion.tsx
++++ b/src/modules/project-workspace/ProjectMainRegion.tsx
+@@ -25,6 +25,7 @@ function ProjectMainRegion({
+     handleProjectSelect,
+     refreshProjectsSilently,
+     renameSession,
++    routeSessionId,
+   } = useProjectMainState();
+ 
+   const handleOpenSidebar = useCallback(() => {
+@@ -53,6 +54,7 @@ function ProjectMainRegion({
+     <WorkspaceMain
+       selectedProject={selectedProject}
+       selectedSession={selectedSession}
++      routeSessionId={routeSessionId}
+       activeTab={activeTab}
+       setActiveTab={setActiveTab}
+       ws={ws}
+diff --git a/src/modules/project-workspace/ProjectWorkspaceShell.tsx b/src/modules/project-workspace/ProjectWorkspaceShell.tsx
+index f039511cc98520eade1b11a6431380a71cf4a7d2..efa6d20e3585db187f15727b349ecf93971a5f00 100644
+--- a/src/modules/project-workspace/ProjectWorkspaceShell.tsx
++++ b/src/modules/project-workspace/ProjectWorkspaceShell.tsx
+@@ -4,7 +4,6 @@ import ProjectEffects from '@/modules/project-workspace/controllers/ProjectEffec
+ import type { ProjectWorkspaceShellProps } from '@/shared/types';
+ import ProjectCommandPalette from '@/modules/project-workspace/ProjectCommandPalette';
+ import ProjectMainRegion from '@/modules/project-workspace/ProjectMainRegion';
+-import ProjectQuickSettingsRegion from '@/modules/project-workspace/ProjectQuickSettingsRegion';
+ import ProjectSidebarRegion from '@/modules/project-workspace/ProjectSidebarRegion';
+ 
+ /** Rendered by ProjectWorkspaceRoute to lay out the workspace sidebar, main region and global overlays. */
+@@ -32,8 +31,6 @@ function ProjectWorkspaceShell({
+       </div>
+ 
+       <ProjectCommandPalette />
+-      {/* Last flex child on purpose: when pinned it docks to the right of the main region. */}
+-      <ProjectQuickSettingsRegion />
+     </div>
+   );
+ }
+diff --git a/src/modules/project-workspace/WorkspaceHeader.tsx b/src/modules/project-workspace/WorkspaceHeader.tsx
+index a73c95b01e3958c0d1f918e381594a74d032137b..cf2f82ee8f18312159148959ec56e44f29096d1b 100644
+--- a/src/modules/project-workspace/WorkspaceHeader.tsx
++++ b/src/modules/project-workspace/WorkspaceHeader.tsx
+@@ -96,9 +96,9 @@ export default function WorkspaceHeader({
+   };
+ 
+   return (
+-    <header className="pwa-header-safe flex-shrink-0 border-b border-border/60 bg-background/95 px-3 py-1.5 backdrop-blur-sm sm:px-4 sm:py-2">
+-      <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+-        <div className="flex min-w-0 items-center gap-2 sm:max-w-[min(34%,24rem)] sm:flex-[1_1_18rem]">
++    <header className="pwa-header-safe flex-shrink-0 border-b border-border/60 bg-background/95 px-3 py-1.5 backdrop-blur-sm sm:px-4">
++      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
++        <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-[min(34%,24rem)] sm:flex-[1_1_18rem]">
+           {isMobile && <MobileMenuButton onMenuClick={onMenuClick} />}
+           <WorkspaceTitle
+             activeTab={activeTab}
+@@ -110,7 +110,7 @@ export default function WorkspaceHeader({
+           <WorkspaceConnectionStatus />
+         </div>
+ 
+-        <div className="-mx-3 min-w-0 sm:mx-0 sm:flex-1">
++        <div className="min-w-0 max-w-[62%] flex-none sm:max-w-none sm:flex-1">
+           <div className="relative ml-auto w-fit max-w-full">
+             {canScrollLeft && (
+               <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-background via-background/90 to-transparent" />
+@@ -119,7 +119,7 @@ export default function WorkspaceHeader({
+               ref={scrollRef}
+               onScroll={updateScrollState}
+               className={cn(
+-                'scrollbar-hide max-w-full scroll-smooth overflow-x-auto overscroll-x-contain px-3 [-webkit-overflow-scrolling:touch]',
++                'scrollbar-hide max-w-full scroll-smooth overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]',
+                 hasOverflow ? 'sm:px-9' : 'sm:pl-3 sm:pr-0',
+               )}
+             >
+diff --git a/src/modules/project-workspace/WorkspaceMain.tsx b/src/modules/project-workspace/WorkspaceMain.tsx
+index df230bc126fa9ba8f4d36cb33514f1e32121f338..29c6246c7b35af782164f92c3516f68f2b146a0b 100644
+--- a/src/modules/project-workspace/WorkspaceMain.tsx
++++ b/src/modules/project-workspace/WorkspaceMain.tsx
+@@ -1,4 +1,4 @@
+-import React, { useCallback, useEffect, type Dispatch, type SetStateAction, useState } from 'react';
++import React, { useCallback, useEffect, useMemo, type Dispatch, type SetStateAction, useState } from 'react';
+ 
+ import { ChatInterface } from '@/modules/chat';
+ import { FileTree } from '@/modules/file-tree';
+@@ -13,12 +13,15 @@ import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+ import { useFileOpenResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
+ import { EditorSidebar, useEditorSidebar } from '@/modules/code-editor';
+ import WorkspaceHeader from '@/modules/project-workspace/WorkspaceHeader';
++import { WorkspaceInformationLinks } from '@/modules/project-workspace/WorkspaceTabs';
+ import WorkspaceStateView from '@/modules/project-workspace/WorkspaceStateView';
+ import WorkspaceErrorBoundary from '@/modules/project-workspace/WorkspaceErrorBoundary';
+ 
+ type WorkspaceMainProps = {
+   selectedProject: Project | null;
+   selectedSession: ProjectSession | null;
++  /** The session id the route names, so the composer never mistakes "not resolved yet" for "brand-new chat". */
++  routeSessionId?: string | null;
+   activeTab: AppTab;
+   setActiveTab: Dispatch<SetStateAction<AppTab>>;
+   ws: WebSocket | null;
+@@ -43,6 +46,7 @@ type WorkspaceMainProps = {
+ function WorkspaceMain({
+   selectedProject,
+   selectedSession,
++  routeSessionId = null,
+   activeTab,
+   setActiveTab,
+   ws,
+@@ -129,6 +133,11 @@ function WorkspaceMain({
+     setRevealDirectory({ path: directoryPath });
+   }, [setActiveTab]);
+ 
++  const informationViews = useMemo(
++    () => <WorkspaceInformationLinks onSelect={setActiveTab} />,
++    [setActiveTab],
++  );
++
+   // Stable arguments keep usePaletteOpsRegister's effect from tearing down and
+   // rewriting the whole palette registry on every render.
+   usePaletteOpsRegister({ openFile, openFileInEditor, openDirectory });
+@@ -161,8 +170,10 @@ function WorkspaceMain({
+             <WorkspaceErrorBoundary showDetails>
+               <ChatInterface
+                 isActive={activeTab === 'chat'}
++                informationViews={informationViews}
+                 selectedProject={selectedProject}
+                 selectedSession={selectedSession}
++                routeSessionId={routeSessionId}
+                 ws={ws}
+                 sendMessage={sendMessage}
+                 onFileOpen={handleFileOpen}
+diff --git a/src/modules/project-workspace/WorkspaceTabs.tsx b/src/modules/project-workspace/WorkspaceTabs.tsx
+index 6e4c290a565bef5b46c6809e3bb09bc177ac4b3e..b346b4b98554b9785153b784fb36d8041f3de8bc 100644
+--- a/src/modules/project-workspace/WorkspaceTabs.tsx
++++ b/src/modules/project-workspace/WorkspaceTabs.tsx
+@@ -3,9 +3,9 @@ import { Fragment } from 'react';
+ import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+-import { Tooltip, PillBar, Pill } from '@/shared/ui';
++import { Button, Tooltip, PillBar, Pill } from '@/shared/ui';
+ import type { AppTab } from '@/shared/types';
+-import { usePlugins,PluginIcon } from '@/modules/plugins';
++import { PluginIcon, usePlugins } from '@/modules/plugins';
+ 
+ type WorkspaceTabsProps = {
+   activeTab: AppTab;
+@@ -52,6 +52,45 @@ const TASKS_TAB: BuiltInTab = {
+   icon: ClipboardCheck,
+ };
+ 
++const INFORMATION_PLUGINS = new Set([
++  'agent-monitor',
++  'claude-usage',
++  'codex-usage',
++  'glm-usage',
++  'ponytail-controls',
++  'project-stats',
++  'session-manager',
++  'task-queue',
++  'token-cost-calculator',
++  'workspace-scheduled-prompts',
++]);
++
++/** Used by WorkspaceMain to open enabled information dashboards from the chat composer. */
++export function WorkspaceInformationLinks({ onSelect }: { onSelect: (tab: AppTab) => void }) {
++  const { plugins } = usePlugins();
++  return (
++    <div className="grid gap-1">
++      {plugins.filter((plugin) => plugin.enabled && INFORMATION_PLUGINS.has(plugin.name)).map((plugin) => (
++        <Button
++          key={plugin.name}
++          type="button"
++          size="sm"
++          variant="ghost"
++          onClick={() => onSelect(`plugin:${plugin.name}`)}
++          className="justify-start gap-2"
++        >
++          <PluginIcon
++            pluginName={plugin.name}
++            iconFile={plugin.icon}
++            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
++          />
++          {plugin.displayName}
++        </Button>
++      ))}
++    </div>
++  );
++}
++
+ /** Rendered by WorkspaceHeader to show the built-in workspace tabs plus any enabled plugin tabs. */
+ export default function WorkspaceTabs({
+   activeTab,
+@@ -69,7 +108,7 @@ export default function WorkspaceTabs({
+   ];
+ 
+   const pluginTabs: PluginTab[] = plugins
+-    .filter((p) => p.enabled)
++    .filter((p) => p.enabled && !INFORMATION_PLUGINS.has(p.name))
+     .map((p) => ({
+       kind: 'plugin',
+       id: `plugin:${p.name}` as AppTab,
+@@ -79,6 +118,7 @@ export default function WorkspaceTabs({
+     }));
+ 
+   const tabs: TabDefinition[] = [...builtInTabs, ...pluginTabs];
++  const activeTabVisible = tabs.some((tab) => tab.id === activeTab);
+ 
+   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+     const tabList = event.currentTarget.closest('[role="tablist"]');
+@@ -119,11 +159,11 @@ export default function WorkspaceTabs({
+                 role="tab"
+                 aria-label={displayLabel}
+                 aria-selected={isActive}
+-                tabIndex={isActive ? 0 : -1}
++                tabIndex={isActive || (!activeTabVisible && tab.id === 'chat') ? 0 : -1}
+                 isActive={isActive}
+                 onClick={() => setActiveTab(tab.id)}
+                 onKeyDown={handleTabKeyDown}
+-                className="h-8 max-w-44 px-2.5 py-[5px]"
++                className="h-8 max-w-44 px-2.5 py-1 sm:h-7"
+               >
+                 {tab.kind === 'builtin' ? (
+                   <tab.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={isActive ? 2.2 : 1.8} />
+@@ -134,7 +174,7 @@ export default function WorkspaceTabs({
+                     className="flex h-3.5 w-3.5 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
+                   />
+                 )}
+-                <span className={`${isActive ? 'inline max-w-28' : 'hidden'} truncate sm:max-w-36 lg:inline`}>
++                <span className="hidden max-w-36 truncate sm:inline">
+                   {displayLabel}
+                 </span>
+               </Pill>
+diff --git a/src/modules/project-workspace/WorkspaceTitle.tsx b/src/modules/project-workspace/WorkspaceTitle.tsx
+index f00924e9b1090c4a505860a5a8e70f8b13b485a1..a90b79d9428f3e35f2d64f1159893e3ef0b118e8 100644
+--- a/src/modules/project-workspace/WorkspaceTitle.tsx
++++ b/src/modules/project-workspace/WorkspaceTitle.tsx
+@@ -1,9 +1,11 @@
++import { useEffect, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import { LLMProviderLogo } from '@/shared/ui';
+ import type { AppTab, Project, ProjectSession } from '@/shared/types';
+ import { usePlugins } from '@/modules/plugins';
+-import { getSessionTitle } from '@/shared/utils';
++import { api } from '@/shared/api';
++import { copyTextToClipboard, getSessionTitle } from '@/shared/utils';
+ import { useSessionTitleRename } from '@/modules/project-workspace/hooks/useSessionTitleRename';
+ 
+ type WorkspaceTitleProps = {
+@@ -61,6 +63,27 @@ export default function WorkspaceTitle({
+   const showSessionIcon = activeTab === 'chat' && Boolean(selectedSession);
+   const showChatNewSession = activeTab === 'chat' && !selectedSession;
+   const sessionTitle = selectedSession ? getSessionTitle(selectedSession) : '';
++  const appSessionId = selectedSession?.id ?? null;
++  const announcedProviderId = selectedSession?.providerSessionId;
++  const sessionActivity = selectedSession?.updated_at ?? selectedSession?.lastActivity;
++  const [fetchedId, setFetchedId] = useState<{ appId: string; providerId: string } | null>(null);
++  useEffect(() => {
++    if (!appSessionId || announcedProviderId !== undefined) return;
++    let current = true;
++    api.providerSessionId(appSessionId)
++      .then((response) => (response.ok ? response.json() : null))
++      .then((payload) => {
++        const id = payload?.data?.sessionId;
++        if (current && typeof id === 'string' && id) setFetchedId({ appId: appSessionId, providerId: id });
++      })
++      .catch(() => {});
++    return () => { current = false; };
++  }, [appSessionId, announcedProviderId, sessionActivity]);
++  const providerSessionId = announcedProviderId === undefined
++    ? (fetchedId?.appId === appSessionId ? fetchedId.providerId : null)
++    : announcedProviderId;
++  const isCodex = (selectedSession?.__provider ?? selectedSession?.provider) === 'codex';
++  const displayedSessionId = providerSessionId ?? (isCodex ? appSessionId : null);
+ 
+   const {
+     isEditing: isRenaming,
+@@ -113,7 +136,22 @@ export default function WorkspaceTitle({
+                 {sessionTitle}
+               </h2>
+             )}
+-            <div className="truncate text-[11px] leading-tight text-muted-foreground">{selectedProject.displayName}</div>
++            <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-[11px] leading-tight text-muted-foreground">
++              <span className="max-w-full truncate">{selectedProject.displayName}</span>
++              {displayedSessionId && (
++                <button
++                  type="button"
++                  data-session-id={displayedSessionId}
++                  title={providerSessionId
++                    ? t('mainContent.copySessionId', { defaultValue: 'Copy session ID' })
++                    : t('mainContent.copyDevNowSessionId', { defaultValue: 'Copy DevNow session ID' })}
++                  onClick={() => void copyTextToClipboard(displayedSessionId)}
++                  className="max-w-full select-all break-all text-left font-mono hover:text-foreground"
++                >
++                  · {displayedSessionId}
++                </button>
++              )}
++            </div>
+           </div>
+         ) : showChatNewSession ? (
+           <div className="min-w-0">
+diff --git a/src/modules/project-workspace/context/ProjectsStateContext.tsx b/src/modules/project-workspace/context/ProjectsStateContext.tsx
+index b5849e2e8133d4e4013f8c93d184c3e3227f98b8..b8b05e04d18381d6a6939f101071cb62335a59de 100644
+--- a/src/modules/project-workspace/context/ProjectsStateContext.tsx
++++ b/src/modules/project-workspace/context/ProjectsStateContext.tsx
+@@ -27,7 +27,10 @@ type ProjectMainState = Pick<
+   | 'handleProjectSelect'
+   | 'refreshProjectsSilently'
+   | 'renameSession'
+->;
++> & {
++  /** The session id the route names; null on the project-only route. */
++  routeSessionId: string | null;
++};
+ 
+ type ProjectCommandState = Pick<
+   ProjectsState,
+@@ -99,8 +102,10 @@ export function ProjectsStateProvider({
+       handleProjectSelect: state.handleProjectSelect,
+       refreshProjectsSilently: state.refreshProjectsSilently,
+       renameSession: state.renameSession,
++      routeSessionId: sessionId ?? null,
+     }),
+     [
++      sessionId,
+       state.activeTab,
+       state.externalMessageUpdate,
+       state.handleProjectSelect,
+diff --git a/src/modules/project-workspace/hooks/useProjectsState.ts b/src/modules/project-workspace/hooks/useProjectsState.ts
+index c6bbeb767c265f9433107f2797264788a141c534..065b306423dd09afb5bdf6192eea8d68f4bea0ad 100644
+--- a/src/modules/project-workspace/hooks/useProjectsState.ts
++++ b/src/modules/project-workspace/hooks/useProjectsState.ts
+@@ -860,6 +860,15 @@ export function useProjectsState({
+         return mergeProjectSelectionMetadata(previousProject, upsert.project);
+       });
+ 
++      if (upsert.providerSessionId !== undefined) {
++        setSelectedSession((previousSession) => {
++          if (previousSession?.id !== upsert.sessionId || previousSession.providerSessionId === upsert.providerSessionId) {
++            return previousSession;
++          }
++          return { ...previousSession, providerSessionId: upsert.providerSessionId };
++        });
++      }
++
+       const aliasedSelectedSessionId =
+         typeof upsert.providerSessionId === 'string' && upsert.providerSessionId !== upsert.sessionId
+           ? upsert.providerSessionId
+@@ -871,6 +880,7 @@ export function useProjectsState({
+       const normalizedSelectedSession: ProjectSession = {
+         ...upsert.session,
+         id: upsert.sessionId,
++        providerSessionId: upsert.providerSessionId,
+         __provider: upsert.provider,
+         __projectId: upsert.project?.projectId ?? currentSelectedSession?.__projectId,
+       };

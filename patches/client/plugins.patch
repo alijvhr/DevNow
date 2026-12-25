@@ -1,0 +1,32 @@
+diff --git a/src/modules/plugins/PluginIcon.tsx b/src/modules/plugins/PluginIcon.tsx
+index 1f175f89d5a1f78e80aecb82145720a5a24012a2..915a606a4b9720ea6032088780e69aa851f21e24 100644
+--- a/src/modules/plugins/PluginIcon.tsx
++++ b/src/modules/plugins/PluginIcon.tsx
+@@ -1,5 +1,6 @@
+ import { useState, useEffect } from 'react';
+ import DOMPurify from 'dompurify';
++import { Clock } from 'lucide-react';
+ 
+ import { api } from '@/shared/api';
+ 
+@@ -56,7 +57,8 @@ function sanitizeSvg(svgText: string): string | null {
+ 
+ /** Used by the project-workspace module's tab bar and by this module's PluginSettingsTab to show a plugin's icon. */
+ export default function PluginIcon({ pluginName, iconFile, className }: Props) {
+-  const url = iconFile ? api.plugins.assetUrl(pluginName, iconFile) : '';
++  const isScheduledPrompt = pluginName === 'workspace-scheduled-prompts';
++  const url = iconFile && !isScheduledPrompt ? api.plugins.assetUrl(pluginName, iconFile) : '';
+   const [svg, setSvg] = useState<string | null>(url ? (svgCache.get(url) ?? null) : null);
+ 
+   useEffect(() => {
+@@ -77,6 +79,10 @@ export default function PluginIcon({ pluginName, iconFile, className }: Props) {
+       .catch(() => {});
+   }, [url, pluginName, iconFile]);
+ 
++  if (isScheduledPrompt) {
++    return <span className={className}><Clock aria-hidden="true" /></span>;
++  }
++
+   if (!svg) return <span className={className} />;
+ 
+   return (

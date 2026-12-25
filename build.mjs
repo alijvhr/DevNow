@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { cp, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,17 +16,18 @@ const { version } = upstreamRequire('./package.json');
 assert.equal(version, '1.37.11', 'Review the local source patches before building against another release.');
 const ts = upstreamRequire('typescript');
 
-async function compile(source, destination) {
+/** Compiles one patched server file of `sourceDir` into the runtime; `source` is relative to server/. */
+async function compile(sourceDir, source) {
   const serverRoot = path.join(runtime, 'dist-server', 'server');
-  const target = path.join(serverRoot, destination);
-  const input = await readFile(path.resolve(root, source), 'utf8');
-  const imports = input.replace(/(from\s+['"])@\/([^'"]+)/g, (_, from, specifier) => {
+  const target = path.join(serverRoot, source.replace(/\.ts$/, '.js'));
+  const input = await readFile(path.join(sourceDir, 'server', source), 'utf8');
+  const imports = input.replace(/((?:from|import)\s*\(?\s*['"])@\/([^'"]+)/g, (_, statement, specifier) => {
     const relative = path.relative(path.dirname(target), path.join(serverRoot, specifier));
-    return from + (relative.startsWith('.') ? relative : './' + relative);
+    return statement + (relative.startsWith('.') ? relative : './' + relative);
   });
   const { outputText, diagnostics } = ts.transpileModule(imports, {
     fileName: source,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, allowJs: true },
     reportDiagnostics: true,
   });
   assert.ok(!diagnostics.length, ts.formatDiagnosticsWithColorAndContext(diagnostics, {
@@ -34,6 +35,7 @@ async function compile(source, destination) {
     getCurrentDirectory: () => root,
     getNewLine: () => '\n',
   }));
+  await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, outputText);
 }
 
@@ -141,76 +143,20 @@ else if (installedFrontend.isSymbolicLink()
   await rm(frontend);
   await cp(path.join(upstream, 'dist'), frontend, { recursive: true });
 }
-const providers = 'modules/providers';
-await Promise.all([
-  compile('patches/codex-models.provider.ts', `${providers}/list/codex/codex-models.provider.js`),
-  compile('patches/claude-models.provider.ts', `${providers}/list/claude/claude-models.provider.js`),
-  compile('patches/codex-steering.ts', `${providers}/list/codex/codex-steering.js`),
-  compile('patches/codex-async-questions.ts', `${providers}/list/codex/codex-async-questions.js`),
-  compile('patches/codex-runtime.provider.ts', `${providers}/list/codex/codex-runtime.provider.js`),
-  compile('patches/claude-runtime.provider.ts', `${providers}/list/claude/claude-runtime.provider.js`),
-  compile('patches/shell-websocket.service.ts', 'modules/websocket/services/shell-websocket.service.js'),
-  compile('patches/websocket-server.service.ts', 'modules/websocket/services/websocket-server.service.js'),
-  compile('patches/provider-plugins.routes.ts', 'modules/system/provider-plugins.routes.js'),
-  compile('patches/usage-report.routes.ts', 'modules/system/usage-report.routes.js'),
-  compile('tests/codex-runtime.test.ts', `${providers}/tests/codex-runtime.test.js`),
-  compile('tests/claude-runtime.test.ts', `${providers}/tests/claude-runtime.test.js`),
-  compile('tests/usage-report.test.ts', 'modules/system/tests/usage-report.test.js'),
-  compile('tests/detached-shell.test.ts', 'modules/websocket/tests/detached-shell.test.js'),
-]);
-
-const sourceFiles = [
-  'index.ts',
-  'modules/cli/cli.module.ts',
-  'modules/cli/cli.service.ts',
-  'modules/database/repositories/scheduled-messages.db.ts',
-  'modules/database/repositories/sessions.db.ts',
-  'modules/system/system.module.ts',
-  'modules/projects/projects.routes.ts',
-  'modules/projects/services/project-management.service.ts',
-  'modules/file-tree/file-tree.routes.ts',
-  'modules/file-tree/file-tree.service.ts',
-  'modules/assets/assets.routes.ts',
-  'modules/browser-use/browser-use.service.ts',
-  'modules/plugins/plugin-process.service.ts',
-  'modules/providers/list/codex/codex-app-server.client.ts',
-  'modules/providers/list/codex/codex-sessions.provider.ts',
-  'modules/providers/services/provider-capabilities.service.ts',
-  'modules/providers/services/provider-token-usage.service.ts',
-  'modules/providers/services/sessions.service.ts',
-  'modules/scheduled-messages/scheduled-messages.routes.ts',
-  'modules/websocket/services/chat-websocket.service.ts',
-  'modules/scheduled-messages/services/scheduled-messages.service.ts',
-  'modules/scheduled-messages/tests/scheduled-messages.test.ts',
-  'shared/types.ts',
-  'shared/utils.ts',
-];
+// Patch a copy of the upstream server sources, then compile the files the patches touch.
+const patchDir = path.join(root, 'patches', 'server');
+const patches = (await readdir(patchDir)).filter((name) => name.endsWith('.patch')).map((name) => path.join(patchDir, name));
 const sourceDir = await mkdtemp(path.join(os.tmpdir(), 'devnow-server-source-'));
 try {
-  for (const source of sourceFiles) {
-    const target = path.join(sourceDir, 'server', source);
-    await mkdir(path.dirname(target), { recursive: true });
-    await cp(path.join(upstream, 'server', source), target);
-  }
-  execFileSync('git', [
-    'apply',
-    path.join(root, 'patches', 'open-project.patch'),
-    path.join(root, 'patches', 'workspace-access.patch'),
-    path.join(root, 'patches', 'lazy-file-tree.patch'),
-    path.join(root, 'patches', 'ponytail-environment.patch'),
-    path.join(root, 'patches', 'codex-app-server-steering.patch'),
-    path.join(root, 'patches', 'codex-async-questions.patch'),
-    path.join(root, 'patches', 'background-follow-up.patch'),
-    path.join(root, 'patches', 'devnow-runtime.patch'),
-    path.join(root, 'patches', 'attachment-size.patch'),
-    path.join(root, 'patches', 'scheduled-message-edit.patch'),
-    path.join(root, 'patches', 'codex-token-usage.patch'),
-    path.join(root, 'patches', 'background-steer.patch'),
-    path.join(root, 'patches', 'browser-runtime-reload.patch'),
-  ], { cwd: sourceDir, stdio: 'inherit' });
-  execFileSync('git', ['apply', path.join(root, 'patches', 'provider-plugins.patch')], { cwd: sourceDir, stdio: 'inherit' });
-  await Promise.all(sourceFiles.filter((source) => source !== 'shared/types.ts').map((source) =>
-    compile(path.join(sourceDir, 'server', source), source.replace(/\.ts$/, '.js'))));
+  await cp(path.join(upstream, 'server'), path.join(sourceDir, 'server'), { recursive: true });
+  execFileSync('git', ['apply', ...patches], { cwd: sourceDir, stdio: 'inherit' });
+  const changed = execFileSync('git', ['apply', '--numstat', ...patches], { cwd: sourceDir, encoding: 'utf8' })
+    .trim().split('\n').map((line) => path.relative('server', line.split('\t')[2]));
+  await Promise.all(changed.filter((source) => /\.(?:ts|js)$/.test(source)).map((source) => (
+    existsSync(path.join(sourceDir, 'server', source))
+      ? compile(sourceDir, source)
+      : rm(path.join(runtime, 'dist-server', 'server', source.replace(/\.ts$/, '.js')), { force: true })
+  )));
 } finally {
   await rm(sourceDir, { recursive: true, force: true });
 }

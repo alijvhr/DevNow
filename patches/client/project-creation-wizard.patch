@@ -1,0 +1,125 @@
+diff --git a/src/modules/project-creation-wizard/ProjectCreationWizard.tsx b/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
+index 4420dcd9dc3ae61091e78e32b487093b4fc40db5..a68aaf419bbf84bc6c7dbc68a58f44ae9df724de 100644
+--- a/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
++++ b/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
+@@ -1,5 +1,5 @@
+ import { useCallback, useMemo, useState } from 'react';
+-import { FolderPlus, X } from 'lucide-react';
++import { FolderOpen, X } from 'lucide-react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import ErrorBanner from '@/modules/project-creation-wizard/ErrorBanner';
+@@ -10,11 +10,11 @@ import WizardProgress from '@/modules/project-creation-wizard/WizardProgress';
+ import { useGithubTokens } from '@/modules/project-creation-wizard/hooks/useGithubTokens';
+ import { cloneWorkspaceWithProgress, createProjectRequest } from '@/modules/project-creation-wizard/utils/workspaceApi';
+ import { isCloneWorkflow, shouldShowGithubAuthentication } from '@/modules/project-creation-wizard/utils/pathUtils';
+-import type { TokenMode, WizardFormState, WizardStep } from '@/shared/types';
++import type { Project, TokenMode, WizardFormState, WizardStep } from '@/shared/types';
+ 
+ type ProjectCreationWizardProps = {
+   onClose: () => void;
+-  onProjectCreated?: (project?: Record<string, unknown>) => void;
++  onProjectCreated?: (project?: Project) => void;
+ };
+ 
+ const initialFormState: WizardFormState = {
+@@ -91,7 +91,7 @@ export default function ProjectCreationWizard({
+       const shouldCloneRepository = isCloneWorkflow(formState.githubUrl);
+ 
+       if (shouldCloneRepository) {
+-        const project = await cloneWorkspaceWithProgress(
++        await cloneWorkspaceWithProgress(
+           {
+             workspacePath: formState.workspacePath,
+             githubUrl: formState.githubUrl,
+@@ -104,13 +104,14 @@ export default function ProjectCreationWizard({
+           },
+         );
+ 
+-        onProjectCreated?.(project);
++        onProjectCreated?.();
+         onClose();
+         return;
+       }
+ 
+       const project = await createProjectRequest({
+         path: formState.workspacePath.trim(),
++        openExisting: true,
+       });
+ 
+       onProjectCreated?.(project);
+@@ -137,10 +138,10 @@ export default function ProjectCreationWizard({
+         <div className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700">
+           <div className="flex items-center gap-3">
+             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/50">
+-              <FolderPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
++              <FolderOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+             </div>
+             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+-              {t('projectWizard.title')}
++              {t('projectWizard.openCreateTitle')}
+             </h3>
+           </div>
+           <button
+diff --git a/src/modules/project-creation-wizard/StepReview.tsx b/src/modules/project-creation-wizard/StepReview.tsx
+index 3a1afdf6552223eadaeb12a75e1678befee27663..d7d242d6a05a62d801fb2a0dc9e37c1630cc79e5 100644
+--- a/src/modules/project-creation-wizard/StepReview.tsx
++++ b/src/modules/project-creation-wizard/StepReview.tsx
+@@ -87,7 +87,7 @@ export default function StepReview({
+           <p className="text-sm text-blue-800 dark:text-blue-200">
+             {formState.githubUrl
+               ? t('projectWizard.step3.newWithClone')
+-              : t('projectWizard.step3.newEmpty')}
++              : t('projectWizard.step3.openOrCreate')}
+           </p>
+         )}
+       </div>
+diff --git a/src/modules/project-creation-wizard/WizardFooter.tsx b/src/modules/project-creation-wizard/WizardFooter.tsx
+index a71c2732634272d998f09107b6ae2986ca5360b4..ba55d458f63294c23701ac898d8a79b20c2a9e5a 100644
+--- a/src/modules/project-creation-wizard/WizardFooter.tsx
++++ b/src/modules/project-creation-wizard/WizardFooter.tsx
+@@ -45,12 +45,14 @@ export default function WizardFooter({
+             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+             {isCloneWorkflow
+               ? t('projectWizard.buttons.cloning', { defaultValue: 'Cloning...' })
+-              : t('projectWizard.buttons.creating')}
++              : t('projectWizard.buttons.openingOrCreating')}
+           </>
+         ) : step === 2 ? (
+           <>
+             <Check className="mr-1 h-4 w-4" />
+-            {t('projectWizard.buttons.createProject')}
++            {isCloneWorkflow
++              ? t('projectWizard.buttons.createProject')
++              : t('projectWizard.buttons.openOrCreateProject')}
+           </>
+         ) : (
+           <>
+diff --git a/src/modules/project-creation-wizard/utils/workspaceApi.ts b/src/modules/project-creation-wizard/utils/workspaceApi.ts
+index 18436b93505efcf29495f3efba5bcd06a4636096..884c5d098afeea307ef90cfcd9abec2ec18acceb 100644
+--- a/src/modules/project-creation-wizard/utils/workspaceApi.ts
++++ b/src/modules/project-creation-wizard/utils/workspaceApi.ts
+@@ -1,5 +1,5 @@
+ import { api } from '@/shared/api';
+-import type { FolderSuggestion, GithubTokenCredential, TokenMode } from '@/shared/types';
++import type { FolderSuggestion, GithubTokenCredential, Project, TokenMode } from '@/shared/types';
+ 
+ type CredentialsResponse = {
+   credentials?: GithubTokenCredential[];
+@@ -22,6 +22,7 @@ type CreateFolderResponse = {
+ type CreateProjectPayload = {
+   path: string;
+   customName?: string;
++  openExisting?: boolean;
+ };
+ 
+ type CreateProjectApiError = {
+@@ -32,7 +33,7 @@ type CreateProjectApiError = {
+ 
+ type CreateProjectResponse = {
+   success?: boolean;
+-  project?: Record<string, unknown>;
++  project?: Project;
+   error?: string | CreateProjectApiError;
+   details?: string;
+   message?: string;

@@ -1,0 +1,107 @@
+diff --git a/src/modules/shell/hooks/useShellTerminal.ts b/src/modules/shell/hooks/useShellTerminal.ts
+index 89604736e49437055e5b0a768f073d41c8a33d96..a47416e3147f9aad83d5c91693be1502ddc256be 100644
+--- a/src/modules/shell/hooks/useShellTerminal.ts
++++ b/src/modules/shell/hooks/useShellTerminal.ts
+@@ -5,14 +5,15 @@ import { FitAddon } from '@xterm/addon-fit';
+ import { WebLinksAddon } from '@xterm/addon-web-links';
+ import { WebglAddon } from '@xterm/addon-webgl';
+ import { Terminal } from '@xterm/xterm';
+-import type { ITerminalOptions } from '@xterm/xterm';
++import type { ITerminalOptions, ITheme } from '@xterm/xterm';
+ 
+-import { useTheme } from '@/shared/context/ThemeContext';
++import { useTheme, type ColorTheme } from '@/shared/context/ThemeContext';
+ import type { MobileTerminalSelectionManager, Project } from '@/shared/types';
+ import { copyTextToClipboard } from '@/shared/utils';
+ import { TERMINAL_INIT_DELAY_MS } from '@/shared/constants';
+ import { installMobileTerminalSelection } from '@/modules/shell/utils/mobileTerminalSelection';
+ import { sendSocketMessage } from '@/modules/shell/utils/socket';
++import { readThemeColor } from '@/shared/themeColors';
+ import { ensureXtermFocusStyles } from '@/modules/shell/utils/terminalStyles';
+ 
+ const TERMINAL_RESIZE_DELAY_MS = 50;
+@@ -120,6 +121,40 @@ const LIGHT_TERMINAL_COLORS: TerminalColorOptions = {
+   },
+ };
+ 
++// Non-default color themes take background, foreground, cursor, selection and the
++// six ANSI hues from the CSS variables in index.css; the rest stays as above.
++const ANSI_HUES = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan'] as const;
++
++function getTerminalColors(isDarkMode: boolean, colorTheme: ColorTheme): TerminalColorOptions {
++  const base = isDarkMode ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS;
++  if (colorTheme === 'default') {
++    return base;
++  }
++  const background = readThemeColor('--background') ?? base.theme?.background;
++  const foreground = readThemeColor('--foreground') ?? base.theme?.foreground;
++  const primary = readThemeColor('--primary');
++  const ansi: ITheme = {};
++  for (const hue of ANSI_HUES) {
++    const color = readThemeColor(`--c-${hue}`);
++    if (color) {
++      ansi[hue] = color;
++      ansi[`bright${hue[0].toUpperCase()}${hue.slice(1)}` as 'brightRed'] = color;
++    }
++  }
++  return {
++    ...base,
++    theme: {
++      ...base.theme,
++      ...ansi,
++      background,
++      foreground,
++      cursor: foreground,
++      cursorAccent: background,
++      ...(primary && { selectionBackground: `${primary}66`, selectionForeground: undefined }),
++    },
++  };
++}
++
+ // CLIs running inside the pty (e.g. `claude auth login`'s "press c to copy"
+ // device-flow prompt) write to the clipboard via an OSC 52 escape sequence,
+ // not a browser event — xterm.js ignores OSC 52 unless a clipboard addon is
+@@ -184,12 +219,13 @@ export function useShellTerminal({
+   isRestarting,
+   closeSocket,
+ }: UseShellTerminalOptions): UseShellTerminalResult {
+-  const { isDarkMode } = useTheme();
++  const { isDarkMode, colorTheme } = useTheme();
+   const [isInitialized, setIsInitialized] = useState(false);
+   // Read through a ref when the terminal is created: with the theme in that
+   // effect's dependencies, a toggle would dispose the terminal and close the
+   // socket instead of repainting the session that is running.
+   const isDarkModeRef = useRef(isDarkMode);
++  const colorThemeRef = useRef(colorTheme);
+   const resizeTimeoutRef = useRef<number | null>(null);
+   const mobileSelectionRef = useRef<MobileTerminalSelectionManager | null>(null);
+   const selectedProjectKey = selectedProject?.fullPath || selectedProject?.path || '';
+@@ -231,7 +267,7 @@ export function useShellTerminal({
+ 
+     const nextTerminal = new Terminal({
+       ...TERMINAL_OPTIONS,
+-      ...(isDarkModeRef.current ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS),
++      ...getTerminalColors(isDarkModeRef.current, colorThemeRef.current),
+     });
+     terminalRef.current = nextTerminal;
+ 
+@@ -419,16 +455,17 @@ export function useShellTerminal({
+ 
+   useEffect(() => {
+     isDarkModeRef.current = isDarkMode;
++    colorThemeRef.current = colorTheme;
+ 
+     const currentTerminal = terminalRef.current;
+     if (!currentTerminal) {
+       return;
+     }
+ 
+-    const colors = isDarkMode ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS;
++    const colors = getTerminalColors(isDarkMode, colorTheme);
+     currentTerminal.options.theme = colors.theme;
+     currentTerminal.options.minimumContrastRatio = colors.minimumContrastRatio;
+-  }, [isDarkMode, terminalRef]);
++  }, [isDarkMode, colorTheme, terminalRef]);
+ 
+   return {
+     isInitialized,

@@ -1,0 +1,609 @@
+diff --git a/server/modules/system/provider-plugins.routes.ts b/server/modules/system/provider-plugins.routes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..db06d14231601c24c87fc1d959c7635fbcab477b
+--- /dev/null
++++ b/server/modules/system/provider-plugins.routes.ts
+@@ -0,0 +1,127 @@
++import { execFile } from 'node:child_process';
++import { homedir } from 'node:os';
++import { promisify } from 'node:util';
++import express from 'express';
++
++import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
++import { withAppServer } from '../providers/list/codex/codex-app-server.client.js';
++
++type Plugin = { id: string; name: string; description?: string; installed: boolean; enabled: boolean; scope?: string };
++type Action = 'install' | 'enable' | 'disable';
++const pluginId = /^[a-z0-9][a-z0-9._-]{0,127}@[a-z0-9][a-z0-9._-]{0,127}$/i;
++const scopes = new Set(['user', 'project', 'local']);
++
++async function claude(args: string[]) {
++  const executable = resolveClaudeCodeExecutablePath(process.env.CLAUDE_CLI_PATH) ?? 'claude';
++  const { stdout } = await promisify(execFile)(executable, ['plugin', ...args, '--json'], {
++    cwd: homedir(), timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
++  });
++  return JSON.parse(stdout);
++}
++
++function uniquePlugins(plugins: Plugin[]) {
++  return [...new Map(plugins.filter(({ id }) => typeof id === 'string' && pluginId.test(id))
++    .map((plugin) => [plugin.id, plugin])).values()];
++}
++
++async function claudePlugins(): Promise<Plugin[]> {
++  const { installed, available } = await claude(['list', '--available']);
++  const current: Plugin[] = installed.map(({ id, enabled, scope }: { id: string; enabled: boolean; scope: string }) => ({
++    id, name: id?.split('@')[0], installed: true, enabled, scope,
++  }));
++  return uniquePlugins([
++    ...available.map(({ pluginId: id, name, description }: { pluginId: string; name: string; description?: string }) =>
++      ({ id, name, description, installed: false, enabled: false })),
++    ...current.filter(({ scope }) => scopes.has(scope) && scope !== 'user'),
++    ...current.filter(({ scope }) => scope === 'user'),
++  ]);
++}
++
++type Call = (method: string, params: unknown) => Promise<unknown>;
++type CodexMarketplace = { name: string; path: string | null; plugins: (Plugin & { interface?: { displayName?: string; shortDescription?: string } })[] };
++
++async function codexCatalog(call: Call) {
++  const { marketplaces } = await call('plugin/list', { marketplaceKinds: ['local'] }) as { marketplaces: CodexMarketplace[] };
++  return marketplaces;
++}
++
++function codexPlugins(marketplaces: CodexMarketplace[]): Plugin[] {
++  return uniquePlugins(marketplaces.flatMap(({ plugins }) => plugins.map(({ id, name, installed, enabled, interface: info }) => ({
++    id, name: info?.displayName || name, installed, enabled, description: info?.shortDescription,
++  }))));
++}
++
++async function changeClaude(action: Action, id: string) {
++  const entry = (await claudePlugins()).find((plugin) => plugin.id === id);
++  if (!entry || (action === 'install' ? entry.installed : !entry.installed || entry.scope !== 'user')) return false;
++  if (action === 'install' || entry.enabled !== (action === 'enable')) {
++    const result = await claude([action, id, '--scope', 'user']);
++    if (result?.success === false) throw new Error('Claude Code refused the plugin change.');
++  }
++  return true;
++}
++
++async function changeCodex(action: Action, id: string) {
++  return withAppServer(async ({ call }) => {
++    const marketplaces = await codexCatalog(call);
++    const marketplace = marketplaces.find(({ plugins }) => plugins.some((plugin) => plugin.id === id));
++    const plugin = marketplace?.plugins.find((entry) => entry.id === id);
++    if (!plugin || !marketplace || (action === 'install' ? plugin.installed : !plugin.installed)) return false;
++    if (action === 'install') {
++      await call('plugin/install', { pluginName: plugin.name, marketplacePath: marketplace.path,
++        remoteMarketplaceName: marketplace.path ? undefined : marketplace.name });
++    } else if (plugin.enabled !== (action === 'enable')) {
++      await call('config/batchWrite', { edits: [{
++        keyPath: `plugins.${JSON.stringify(id)}.enabled`,
++        value: action === 'enable',
++        mergeStrategy: 'upsert',
++      }] });
++    }
++    return true;
++  });
++}
++
++// Provider plugins share the CLI user's configuration, even across browser sessions.
++export function createProviderPluginsRouter(): express.Router {
++  const router = express.Router();
++  const pending = new Set<string>();
++  router.get('/:provider', async (request, response) => {
++    const { provider } = request.params;
++    if (provider !== 'claude' && provider !== 'codex') {
++      response.status(404).json({ error: 'Unknown plugin provider.' });
++      return;
++    }
++    try {
++      const plugins = provider === 'claude' ? await claudePlugins()
++        : await withAppServer(async ({ call }) => codexPlugins(await codexCatalog(call)));
++      response.json({ plugins });
++    } catch {
++      response.status(502).json({ error: 'Could not load plugins. Check the provider CLI and its configured marketplaces.' });
++    }
++  });
++  router.post('/:provider', async (request, response) => {
++    const { provider } = request.params;
++    const { action, id } = request.body ?? {};
++    if ((provider !== 'claude' && provider !== 'codex') ||
++      (action !== 'install' && action !== 'enable' && action !== 'disable') ||
++      typeof id !== 'string' || !pluginId.test(id)) {
++      response.status(400).json({ error: 'Choose a supported provider, plugin, and action.' });
++      return;
++    }
++    if (pending.has(provider)) {
++      response.status(409).json({ error: 'A plugin change is already in progress.' });
++      return;
++    }
++    pending.add(provider);
++    try {
++      const changed = await (provider === 'claude' ? changeClaude(action, id) : changeCodex(action, id));
++      if (changed) response.json({ success: true });
++      else response.status(409).json({ error: 'The plugin no longer supports this action. Refresh the list.' });
++    } catch {
++      response.status(502).json({ error: 'The provider could not apply the plugin change. Check its marketplace and configuration.' });
++    } finally {
++      pending.delete(provider);
++    }
++  });
++  return router;
++}
+diff --git a/server/modules/system/system.module.ts b/server/modules/system/system.module.ts
+index 7eee4dd76ae75f0f9d0ba08236252bb2c9abd6d4..0374132ac4853d20e5df5689f1db291546f5d60d 100644
+--- a/server/modules/system/system.module.ts
++++ b/server/modules/system/system.module.ts
+@@ -1,62 +1,17 @@
+-import os from 'node:os';
++import express from 'express';
++import { createProviderPluginsRouter } from './provider-plugins.routes.js';
++import { createUsageReportRouter } from './usage-report.routes.js';
+ 
+-import spawn from 'cross-spawn';
+-import type { Router } from 'express';
+-
+-import { createSystemRouter } from './system.routes.js';
+-import { createSystemUpdateService } from './system.service.js';
+-
+-type SystemModuleOptions = {
+-  appRoot: string;
+-  installMode: 'git' | 'npm';
+-  isPlatform: boolean;
+-};
+-
+-function runShellCommand(
+-  command: string,
+-  workingDirectory: string,
+-  environment: NodeJS.ProcessEnv,
+-  onOutput: (output: string) => void,
+-  onErrorOutput: (errorOutput: string) => void,
+-): Promise<{ exitCode: number | null; output: string; errorOutput: string }> {
+-  return new Promise((resolve, reject) => {
+-    const childProcess = spawn('sh', ['-c', command], {
+-      cwd: workingDirectory,
+-      env: environment,
+-    });
+-    let output = '';
+-    let errorOutput = '';
+-
+-    childProcess.stdout?.on('data', (data: Buffer) => {
+-      const text = data.toString();
+-      output += text;
+-      onOutput(text);
+-    });
+-    childProcess.stderr?.on('data', (data: Buffer) => {
+-      const text = data.toString();
+-      errorOutput += text;
+-      onErrorOutput(text);
+-    });
+-    childProcess.once('error', reject);
+-    childProcess.once('close', (exitCode) => {
+-      resolve({ exitCode, output, errorOutput });
++/** DevNow releases are installed through the project's build and deployment procedure. */
++export function createSystemModule(): express.Router {
++  const router = express.Router();
++  router.use('/provider-plugins', createProviderPluginsRouter());
++  router.use('/usage-report', createUsageReportRouter());
++  router.post('/update', (_request, response) => {
++    response.status(403).json({
++      success: false,
++      error: 'Install a DevNow release from https://github.com/alijvhr/DevNow/releases.',
+     });
+   });
+-}
+-
+-/**
+- * Builds the authenticated system router for the server entrypoint using the
+- * installation details it already resolves for health and startup metadata.
+- */
+-export function createSystemModule(options: SystemModuleOptions): Router {
+-  const systemUpdateService = createSystemUpdateService({
+-    ...options,
+-    homeDirectory: os.homedir(),
+-    environment: process.env,
+-    runShellCommand,
+-    logInfo: (message, detail) => console.log(message, detail ?? ''),
+-    logError: (message, detail) => console.error(message, detail ?? ''),
+-  });
+-
+-  return createSystemRouter(systemUpdateService);
++  return router;
+ }
+diff --git a/server/modules/system/tests/usage-report.test.ts b/server/modules/system/tests/usage-report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3db13fda1ff14def77a09520033045b632fa6787
+--- /dev/null
++++ b/server/modules/system/tests/usage-report.test.ts
+@@ -0,0 +1,95 @@
++import assert from 'node:assert/strict';
++import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
++import os from 'node:os';
++import path from 'node:path';
++import test from 'node:test';
++
++import { normalizeClaudeContextUsage } from '@/modules/providers/list/claude/claude-runtime.provider.js';
++import { estimateCodexContext, parseClaudeTurns, parseCodexTurns } from '@/modules/system/usage-report.routes.js';
++
++const jsonl = (...rows: unknown[]) => rows.map((row) => JSON.stringify(row)).join('\n');
++const usage = (input: number, output: number, read = 0, write = 0) =>
++  ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: write });
++
++test('Claude turns dedupe streamed messages and separate subagents', () => {
++  const report = parseClaudeTurns(jsonl(
++    { type: 'user', timestamp: 't1', message: { content: 'x'.repeat(100) } },
++    { type: 'assistant', message: { id: 'm1', usage: usage(5, 1, 100, 10) } },
++    { type: 'assistant', message: { id: 'm1', usage: usage(5, 40, 100, 10) } },
++    { type: 'user', message: { content: [{ type: 'tool_result' }] } },
++    { type: 'assistant', isSidechain: true, message: { id: 's1', usage: usage(7, 3) } },
++    { type: 'assistant', message: { id: 'm2', usage: usage(0, 0) } },
++    { type: 'user', isMeta: true, message: { content: 'meta' } },
++    { type: 'user', timestamp: 't2', message: { content: [{ type: 'text', text: 'second' }] } },
++    { type: 'assistant', message: { id: 'm3', usage: usage(2, 8, 50) } },
++  ));
++  assert.equal(report.turns.length, 2);
++  assert.equal(report.turns[0].prompt.length, 80);
++  assert.deepEqual(
++    { ...report.turns[0], prompt: '' },
++    { n: 1, at: 't1', prompt: '', input: 5, output: 40, cacheRead: 100, cacheWrite: 10, reasoning: 0, requests: 1, subagent: { input: 7, output: 3, requests: 1 } },
++  );
++  assert.equal(report.turns[1].prompt, 'second');
++  assert.deepEqual(report.totals, { input: 7, output: 48, cacheRead: 150, cacheWrite: 10, reasoning: 0, turns: 2, requests: 2, subagentInput: 7, subagentOutput: 3 });
++});
++
++test('Codex turns count distinct token snapshots per request', () => {
++  const count = (input: number, cached: number, output: number, reasoning: number, total: number) => ({
++    type: 'event_msg', payload: { type: 'token_count', info: {
++      total_token_usage: { total_tokens: total }, model_context_window: 1000,
++      last_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output, reasoning_output_tokens: reasoning },
++    } },
++  });
++  const parsed = parseCodexTurns(jsonl(
++    { type: 'session_meta', payload: { cwd: '/work' } },
++    { type: 'event_msg', payload: { type: 'task_started' } },
++    { type: 'event_msg', payload: { type: 'user_message', message: 'hello' } },
++    count(100, 60, 30, 10, 130), count(100, 60, 30, 10, 130), count(150, 100, 20, 0, 300),
++    { type: 'event_msg', payload: { type: 'task_started' } },
++    count(200, 150, 5, 0, 505),
++  ));
++  assert.deepEqual(parsed.turns.map(({ prompt, input, cacheRead, output, reasoning, requests }) => ({ prompt, input, cacheRead, output, reasoning, requests })), [
++    { prompt: 'hello', input: 90, cacheRead: 160, output: 40, reasoning: 10, requests: 2 },
++    { prompt: '', input: 50, cacheRead: 150, output: 5, reasoning: 0, requests: 1 },
++  ]);
++  assert.equal(parsed.firstRequestInput, 100);
++  assert.equal(parsed.contextWindow, 1000);
++  assert.equal(parsed.cwd, '/work');
++});
++
++test('Codex context estimate reads AGENTS files and skills', async (t) => {
++  const home = await mkdtemp(path.join(os.tmpdir(), 'usage-home-'));
++  t.after(() => rm(home, { recursive: true, force: true }));
++  const repo = path.join(home, 'repo');
++  const nested = path.join(repo, 'pkg');
++  await mkdir(path.join(repo, '.git'), { recursive: true });
++  await mkdir(path.join(home, '.codex', 'skills', 'demo'), { recursive: true });
++  await mkdir(nested, { recursive: true });
++  await writeFile(path.join(home, '.codex', 'AGENTS.md'), 'a'.repeat(40));
++  await writeFile(path.join(repo, 'AGENTS.md'), 'b'.repeat(8));
++  await writeFile(path.join(repo, 'AGENTS.override.md'), 'c'.repeat(16));
++  await writeFile(path.join(nested, 'AGENTS.md'), 'd'.repeat(4));
++  await writeFile(path.join(home, '.codex', 'skills', 'demo', 'SKILL.md'), '---\nname: demo\ndescription: twelve char\n---\nbody ignored');
++  const context = await estimateCodexContext(nested, 100, home);
++  assert.deepEqual(context.memoryFiles.map(({ type, tokens }) => [type, tokens]), [['Global', 10], ['Project', 4], ['Project', 1]]);
++  assert.equal(context.memoryFiles[1].path, path.join(repo, 'AGENTS.override.md'));
++  assert.deepEqual(context.skills.map(({ name }) => name), ['demo']);
++  const [memory, skills, prompt] = context.categories.map(({ tokens }) => tokens);
++  assert.equal(memory, 15);
++  assert.equal(prompt, 100 - 15 - skills);
++  assert.equal(context.source, 'estimate');
++});
++
++test('Claude context normalization groups skills and agents by plugin', () => {
++  const context = normalizeClaudeContextUsage({
++    totalTokens: 50, rawMaxTokens: 1000, model: 'm',
++    categories: [{ id: 'free_space', name: 'Free space', tokens: 950, kind: 'free' }, { name: 'Messages', tokens: 5, kind: 'used' }],
++    memoryFiles: [{ path: '/a/CLAUDE.md', type: 'User', tokens: 9 }],
++    mcpTools: [{ name: 'tool', serverName: 'srv', tokens: 3 }],
++    agents: [{ agentType: 'rev', source: 'plugin', pluginId: 'ecc@market', tokens: 10 }, { agentType: 'own', source: 'user', tokens: 4 }],
++    skills: { skillFrontmatter: [{ name: 's', source: 'plugin', pluginName: 'ecc', tokens: 20 }, { name: 't', source: 'plugin', pluginId: 'other@x', tokens: 1 }] },
++  }, 'sdk-full');
++  assert.deepEqual(context.plugins, [{ name: 'ecc', tokens: 30 }, { name: 'other', tokens: 1 }]);
++  assert.equal(context.categories[1].id, 'Messages');
++  assert.deepEqual([context.total, context.max, context.mcpTools[0].server, context.agents[1].plugin], [50, 1000, 'srv', null]);
++});
+diff --git a/server/modules/system/usage-report.routes.ts b/server/modules/system/usage-report.routes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d238bb9b0e8bad60d53a639dee566ff2695145aa
+--- /dev/null
++++ b/server/modules/system/usage-report.routes.ts
+@@ -0,0 +1,289 @@
++import { existsSync, promises as fs } from 'node:fs';
++import os from 'node:os';
++import path from 'node:path';
++import express from 'express';
++
++import { sessionsDb } from '@/modules/database/index.js';
++import {
++  countClaudeContext, getClaudeContextUsage, type ClaudeContextUsage,
++} from '../providers/list/claude/claude-runtime.provider.js';
++
++type Rec = Record<string, any>;
++type Subagent = { input: number; output: number; requests: number };
++export type UsageTurn = {
++  n: number; at: string | null; prompt: string;
++  input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number; requests: number;
++  subagent: Subagent;
++};
++export type Estimate = Omit<ClaudeContextUsage, 'source'> & { source: 'estimate' };
++export type UsageReport = {
++  provider: 'claude' | 'codex'; estimated: boolean;
++  totals: Omit<UsageTurn, 'n' | 'at' | 'prompt' | 'subagent'> & { turns: number; subagentInput: number; subagentOutput: number };
++  turns: UsageTurn[];
++  context: ClaudeContextUsage | Estimate | null;
++  contextHint: string | null;
++};
++
++const num = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
++const newTurn = (n: number, at: string | null, prompt: string): UsageTurn => ({
++  n, at, prompt: prompt.slice(0, 80), input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, requests: 0,
++  subagent: { input: 0, output: 0, requests: 0 },
++});
++const rows = (text: string) => text.split('\n').flatMap((line) => {
++  try { return line.trim() ? [JSON.parse(line) as Rec] : []; } catch { return []; }
++});
++
++function totalsOf(turns: UsageTurn[]): UsageReport['totals'] {
++  const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, turns: turns.length, requests: 0, subagentInput: 0, subagentOutput: 0 };
++  for (const turn of turns) {
++    for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'reasoning', 'requests'] as const) totals[key] += turn[key];
++    totals.subagentInput += turn.subagent.input;
++    totals.subagentOutput += turn.subagent.output;
++  }
++  return totals;
++}
++
++const promptText = (content: unknown) => (typeof content === 'string' ? content
++  : Array.isArray(content) ? content.find((block) => block?.type === 'text')?.text ?? '' : '');
++
++/**
++ * A real user row opens a turn; assistant usage is counted once per `message.id` (a streamed
++ * message repeats its row, the last one holds the final output). Sidechain rows are subagent
++ * work. Subagent transcripts stored in separate files are not read.
++ */
++export function parseClaudeTurns(text: string): UsageReport {
++  const turns: UsageTurn[] = [];
++  const seen = new Map<string, { turn: UsageTurn; usage: Rec; side: boolean }>();
++  let anonymous = 0;
++  for (const row of rows(text)) {
++    const content = row.message?.content;
++    if (row.type === 'user' && !row.isSidechain && !row.isMeta && !row.isCompactSummary
++      && !(Array.isArray(content) && content.length && content.every((block) => block?.type === 'tool_result'))) {
++      turns.push(newTurn(turns.length + 1, row.timestamp ?? null, promptText(content)));
++    } else if (row.type === 'assistant' && row.message?.usage) {
++      const usage = row.message.usage;
++      if (!num(usage.input_tokens) && !num(usage.output_tokens) && !num(usage.cache_read_input_tokens)
++        && !num(usage.cache_creation_input_tokens)) continue; // <synthetic> rows
++      if (!turns.length) turns.push(newTurn(1, row.timestamp ?? null, ''));
++      const key = row.message.id ?? `row-${anonymous++}`;
++      seen.set(key, { turn: seen.get(key)?.turn ?? turns[turns.length - 1], usage, side: row.isSidechain === true });
++    }
++  }
++  for (const { turn, usage, side } of seen.values()) {
++    if (side) {
++      turn.subagent.input += num(usage.input_tokens);
++      turn.subagent.output += num(usage.output_tokens);
++      turn.subagent.requests += 1;
++      continue;
++    }
++    turn.input += num(usage.input_tokens);
++    turn.output += num(usage.output_tokens);
++    turn.cacheRead += num(usage.cache_read_input_tokens);
++    turn.cacheWrite += num(usage.cache_creation_input_tokens);
++    turn.requests += 1;
++  }
++  return { provider: 'claude', estimated: false, totals: totalsOf(turns), turns, context: null, contextHint: null };
++}
++
++/** `task_started` opens a turn; each distinct `token_count` snapshot's `last_token_usage` is one request. */
++export function parseCodexTurns(text: string) {
++  const turns: UsageTurn[] = [];
++  let firstRequestInput = 0;
++  let contextWindow = 0;
++  let model: string | null = null;
++  let cwd: string | null = null;
++  let previous = '';
++  const current = (at: string | null) => turns[turns.length - 1] ?? (turns.push(newTurn(1, at, '')), turns[0]);
++  for (const row of rows(text)) {
++    const payload = row.payload ?? {};
++    if (row.type === 'session_meta') cwd ??= payload.cwd ?? null;
++    else if (row.type === 'turn_context') model = payload.model ?? model;
++    else if (row.type === 'response_item' && payload.type === 'message' && payload.role === 'user') {
++      // Rollouts without user_message events keep the prompt only here; skip injected <context> blocks.
++      const prompt = String(payload.content?.find((block: Rec) => block?.type === 'input_text' && !/^(<|# AGENTS.md)/.test(block.text.trimStart()))?.text ?? '');
++      const turn = current(row.timestamp ?? null);
++      if (prompt && !turn.prompt) turn.prompt = prompt.slice(0, 80);
++    } else if (row.type !== 'event_msg') continue;
++    else if (payload.type === 'task_started') turns.push(newTurn(turns.length + 1, row.timestamp ?? null, ''));
++    else if (payload.type === 'user_message') {
++      const turn = current(row.timestamp ?? null);
++      if (!turn.prompt) turn.prompt = String(payload.message ?? '').slice(0, 80);
++    } else if (payload.type === 'token_count' && payload.info?.last_token_usage) {
++      const snapshot = JSON.stringify(payload.info.total_token_usage);
++      if (snapshot === previous) continue; // repeated snapshot, not a new request
++      previous = snapshot;
++      const last = payload.info.last_token_usage;
++      const turn = current(row.timestamp ?? null);
++      const cached = num(last.cached_input_tokens);
++      const reasoning = num(last.reasoning_output_tokens);
++      firstRequestInput ||= num(last.input_tokens);
++      contextWindow ||= num(payload.info.model_context_window);
++      turn.input += Math.max(0, num(last.input_tokens) - cached);
++      turn.cacheRead += cached;
++      turn.reasoning += reasoning;
++      turn.output += Math.max(0, num(last.output_tokens) - reasoning); // Codex output_tokens includes reasoning
++      turn.requests += 1;
++    }
++  }
++  return { turns, firstRequestInput, contextWindow, model, cwd };
++}
++
++const tokens = (text: string) => Math.ceil(Buffer.byteLength(text) / 4);
++const readIfFile = (file: string) => fs.readFile(file, 'utf8').catch(() => null);
++
++async function firstInstruction(dir: string) {
++  for (const name of ['AGENTS.override.md', 'AGENTS.md']) {
++    const file = path.join(dir, name);
++    const text = await readIfFile(file);
++    if (text?.trim()) return { path: file, text };
++  }
++  return null;
++}
++
++/** name + description of every SKILL.md under `dir` (what Codex puts in the prompt). */
++async function skillsUnder(dir: string, source: string, plugin: string | null, depth = 4): Promise<ClaudeContextUsage['skills']> {
++  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
++  const found: ClaudeContextUsage['skills'] = [];
++  for (const entry of entries) {
++    const full = path.join(dir, entry.name);
++    if (entry.isDirectory() && depth > 0) found.push(...await skillsUnder(full, source, plugin, depth - 1));
++    else if (entry.name === 'SKILL.md') {
++      const front = (await readIfFile(full))?.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
++      const name = front?.match(/^name:\s*(.+)$/m)?.[1]?.trim().replace(/^["']|["']$/g, '');
++      const description = front?.match(/^description:\s*([\s\S]*?)(?=^\S|$(?![\r\n]))/m)?.[1] ?? '';
++      if (name) found.push({ name, source, plugin, tokens: tokens(name + description) });
++    }
++  }
++  return found;
++}
++
++/**
++ * Codex records no breakdown, so the startup prompt is estimated from files at ~4 bytes per token:
++ * AGENTS files, skill frontmatter and enabled plugin skills; the rest of the first request is system prompt.
++ */
++export async function estimateCodexContext(cwd: string | null, firstRequestInput: number, home = os.homedir()): Promise<Estimate> {
++  let root = cwd;
++  while (root && !existsSync(path.join(root, '.git')) && path.dirname(root) !== root) root = path.dirname(root);
++  if (root && !existsSync(path.join(root, '.git'))) root = null;
++  const dirs: string[] = [];
++  for (let dir = cwd; dir && root; dir = path.dirname(dir)) {
++    dirs.unshift(dir);
++    if (dir === root) break;
++  }
++  if (!root && cwd) dirs.push(cwd);
++  const memory = [{ type: 'Global', file: await firstInstruction(path.join(home, '.codex')) },
++    ...await Promise.all(dirs.map(async (dir) => ({ type: 'Project', file: await firstInstruction(dir) })))]
++    .flatMap(({ type, file }) => (file ? [{ path: file.path, type, tokens: tokens(file.text) }] : []));
++
++  const skills = [
++    ...await skillsUnder(path.join(home, '.codex', 'skills'), 'user', null),
++    ...await skillsUnder(path.join(home, '.agents', 'skills'), 'user', null),
++    ...(root ? [...await skillsUnder(path.join(root, '.codex', 'skills'), 'project', null),
++      ...await skillsUnder(path.join(root, '.agents', 'skills'), 'project', null)] : []),
++  ];
++  const config = await readIfFile(path.join(home, '.codex', 'config.toml')) ?? '';
++  const enabled = [...config.matchAll(/^\[plugins\."([^"@]+)@([^"]+)"\]\s*\n(?:[^\[]*?\n)?enabled\s*=\s*true/gm)];
++  const plugins: Estimate['plugins'] = [];
++  for (const [, name, market] of enabled) {
++    const base = path.join(home, '.codex', 'plugins', 'cache', market, name);
++    const version = (await fs.readdir(base).catch(() => [] as string[])).sort().pop();
++    const own = version ? await skillsUnder(path.join(base, version, 'skills'), 'plugin', name) : [];
++    skills.push(...own);
++    plugins.push({ name, tokens: own.reduce((sum, skill) => sum + skill.tokens, 0) });
++  }
++  const sum = (list: { tokens: number }[]) => list.reduce((total, item) => total + item.tokens, 0);
++  const memoryTokens = sum(memory);
++  const skillTokens = sum(skills);
++  return {
++    source: 'estimate', model: null, total: firstRequestInput, max: 0,
++    categories: [
++      { id: 'memory_files', name: 'Memory files', tokens: memoryTokens, kind: 'used' },
++      { id: 'skills', name: 'Skills', tokens: skillTokens, kind: 'used' },
++      { id: 'system_prompt', name: 'System prompt', tokens: Math.max(0, firstRequestInput - memoryTokens - skillTokens), kind: 'used' },
++    ],
++    memoryFiles: memory, skills, agents: [], mcpTools: [], plugins,
++  };
++}
++
++class HttpError extends Error {
++  constructor(readonly status: number, message: string) { super(message); }
++}
++
++async function findCodexFile(dir: string, id: string): Promise<string | null> {
++  for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
++    const full = path.join(dir, entry.name);
++    if (entry.isDirectory()) {
++      const nested = await findCodexFile(full, id);
++      if (nested) return nested;
++    } else if (entry.name.includes(id) && entry.name.endsWith('.jsonl')) return full;
++  }
++  return null;
++}
++
++function lookup(sessionId: string) {
++  const session = sessionsDb.getSessionById(sessionId);
++  if (!session) throw new HttpError(404, 'Session not found.');
++  if (session.provider !== 'claude' && session.provider !== 'codex') {
++    throw new HttpError(400, 'Usage reports support Claude and Codex sessions only.');
++  }
++  return { session, providerSessionId: session.provider_session_id || sessionId };
++}
++
++async function transcript({ session, providerSessionId }: ReturnType<typeof lookup>) {
++  const home = os.homedir();
++  let file = session.jsonl_path && existsSync(session.jsonl_path) ? session.jsonl_path : null;
++  if (session.provider === 'codex') file ??= await findCodexFile(path.join(home, '.codex', 'sessions'), providerSessionId);
++  else if (!file && session.project_path) {
++    file = path.join(home, '.claude', 'projects', session.project_path.replace(/[^a-zA-Z0-9-]/g, '-'), `${providerSessionId}.jsonl`);
++  }
++  const text = file ? await readIfFile(file) : null;
++  if (text === null) throw new HttpError(404, 'Session transcript not found.');
++  return text;
++}
++
++async function buildReport(sessionId: string): Promise<UsageReport> {
++  const found = lookup(sessionId);
++  const text = await transcript(found);
++  if (found.session.provider === 'claude') {
++    const report = parseClaudeTurns(text);
++    report.context = getClaudeContextUsage(found.providerSessionId);
++    report.contextHint = report.context ? null : 'Send a message or recount to see the startup breakdown.';
++    return report;
++  }
++  const { turns, firstRequestInput, contextWindow, model, cwd } = parseCodexTurns(text);
++  const context = await estimateCodexContext(found.session.project_path || cwd, firstRequestInput);
++  context.max = contextWindow;
++  context.model = model;
++  return { provider: 'codex', estimated: true, totals: totalsOf(turns), turns, context: firstRequestInput ? context : null, contextHint: null };
++}
++
++/** Per-session token report, under /api/system/usage-report. */
++export function createUsageReportRouter(): express.Router {
++  const router = express.Router();
++  const fail = (response: express.Response, error: unknown) => {
++    if (error instanceof HttpError) response.status(error.status).json({ error: error.message });
++    else response.status(500).json({ error: error instanceof Error ? error.message : 'Could not build the usage report.' });
++  };
++  router.get('/:sessionId', async (request, response) => {
++    try {
++      response.json(await buildReport(request.params.sessionId));
++    } catch (error) {
++      fail(response, error);
++    }
++  });
++  router.post('/:sessionId/recount', async (request, response) => {
++    try {
++      const found = lookup(request.params.sessionId);
++      if (found.session.provider !== 'claude') throw new HttpError(400, 'Only Claude sessions can be recounted.');
++      try {
++        await countClaudeContext(found.providerSessionId, request.params.sessionId);
++      } catch (error) {
++        throw new HttpError(409, error instanceof Error ? error.message : 'Recount failed.');
++      }
++      response.json(await buildReport(request.params.sessionId));
++    } catch (error) {
++      fail(response, error);
++    }
++  });
++  return router;
++}

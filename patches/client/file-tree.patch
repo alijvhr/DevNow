@@ -1,0 +1,404 @@
+diff --git a/src/modules/file-tree/FileTree.tsx b/src/modules/file-tree/FileTree.tsx
+index 5b84591dab89f49671f6601796d41d13e07cb959..5610fccb3ae7c5e1ec91dc5ce43469ff74dfaa5d 100644
+--- a/src/modules/file-tree/FileTree.tsx
++++ b/src/modules/file-tree/FileTree.tsx
+@@ -52,33 +52,35 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory
+     }
+   }, [toast]);
+ 
+-  const { files, loading, error, refreshFiles } = useFileTreeData(selectedProject);
+   const { viewMode, changeViewMode } = useFileTreeViewMode();
+   const { expandedDirs, toggleDirectory, expandDirectories, collapseAll } = useExpandedDirectories();
++  const { files, loading, error, refreshFiles } = useFileTreeData(selectedProject, expandedDirs);
++  const projectId = selectedProject?.projectId;
++  useEffect(() => collapseAll(), [collapseAll, projectId]);
+   const { searchQuery, setSearchQuery, filteredFiles } = useFileTreeSearch({
+     files,
+     expandDirectories,
+   });
+ 
+-  // The reveal request already served, so a later tree refresh does not fold
+-  // the folders open again over a collapse the user has since made.
+-  const revealedRef = useRef<DirectoryRevealRequest | null>(null);
++  // Reveal each ancestor as its parent loads, and leave subsequent manual collapses alone.
++  const revealedRef = useRef<{ request: DirectoryRevealRequest; lastPath: string; projectId?: string } | null>(null);
+ 
+   // Expand every ancestor between the project root and the requested folder.
+   // A request that arrives before the tree finds nothing to expand and is
+   // retried when `files` lands.
+   useEffect(() => {
+     const projectRoot = selectedProject?.path || selectedProject?.fullPath;
+-    if (!revealDirectory || !projectRoot || revealedRef.current === revealDirectory) {
++    if (!revealDirectory || !projectRoot) {
+       return;
+     }
+     const paths = directoryRevealPaths(files, projectRoot, revealDirectory.path);
+-    if (paths.length === 0) {
+-      return;
+-    }
+-    revealedRef.current = revealDirectory;
++    const lastPath = paths.at(-1);
++    const revealed = revealedRef.current;
++    if (!lastPath || (revealed?.request === revealDirectory
++      && revealed.lastPath === lastPath && revealed.projectId === projectId)) return;
++    revealedRef.current = { request: revealDirectory, lastPath, projectId };
+     expandDirectories(paths);
+-  }, [revealDirectory, selectedProject?.path, selectedProject?.fullPath, expandDirectories, files]);
++  }, [revealDirectory, projectId, selectedProject?.path, selectedProject?.fullPath, expandDirectories, files]);
+ 
+   // File operations
+   const operations = useFileTreeOperations({
+diff --git a/src/modules/file-tree/FileTreeNode.tsx b/src/modules/file-tree/FileTreeNode.tsx
+index f48b5a785b8af10fe425590a83a15f005a2acb60..62160ec17e325ec4b92f161df4c0ff122653b57f 100644
+--- a/src/modules/file-tree/FileTreeNode.tsx
++++ b/src/modules/file-tree/FileTreeNode.tsx
+@@ -178,44 +178,51 @@ export default function FileTreeNode({
+ 
+   const rowContent = (
+     <div
+-      className={rowClassName}
+-      style={{ paddingLeft: `${level * 16 + 4}px` }}
+-      onClick={() => onItemClick(item)}
++      className="group relative"
+       onDragOver={onItemDragOver ? (event) => onItemDragOver(event, dragTargetPath) : undefined}
+     >
+-      {viewMode === 'detailed' ? (
+-        <>
+-          <div className="col-span-5 flex min-w-0 items-center gap-1.5">
+-            <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+-            <span className={nameClassName}>{item.name}</span>
+-          </div>
+-          <div className="col-span-2 text-sm tabular-nums text-muted-foreground">
+-            {item.type === 'file' ? formatFileSize(item.size) : ''}
+-          </div>
+-          <div className="col-span-3 text-sm text-muted-foreground">{formatRelativeTime(item.modified)}</div>
+-          <div className="col-span-2 font-mono text-sm text-muted-foreground">{item.permissionsRwx || ''}</div>
+-        </>
+-      ) : viewMode === 'compact' ? (
+-        <>
+-          <div className="flex min-w-0 items-center gap-1.5">
++      <button
++        type="button"
++        className={cn(rowClassName, 'w-full text-start')}
++        style={{ paddingLeft: `${level * 16 + 4}px` }}
++        aria-label={item.name}
++        aria-expanded={isDirectory ? isOpen : undefined}
++        onClick={() => onItemClick(item)}
++      >
++        {viewMode === 'detailed' ? (
++          <>
++            <span className="col-span-5 flex min-w-0 items-center gap-1.5">
++              <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
++              <span className={nameClassName}>{item.name}</span>
++            </span>
++            <span className="col-span-2 text-sm tabular-nums text-muted-foreground">
++              {item.type === 'file' ? formatFileSize(item.size) : ''}
++            </span>
++            <span className="col-span-3 text-sm text-muted-foreground">{formatRelativeTime(item.modified)}</span>
++            <span className="col-span-2 font-mono text-sm text-muted-foreground">{item.permissionsRwx || ''}</span>
++          </>
++        ) : viewMode === 'compact' ? (
++          <>
++            <span className="flex min-w-0 items-center gap-1.5">
++              <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
++              <span className={nameClassName}>{item.name}</span>
++            </span>
++            <span className="ml-2 flex flex-shrink-0 items-center gap-3 text-sm text-muted-foreground">
++              {item.type === 'file' && (
++                <>
++                  <span className="tabular-nums">{formatFileSize(item.size)}</span>
++                  <span className="font-mono">{item.permissionsRwx}</span>
++                </>
++              )}
++            </span>
++          </>
++        ) : (
++          <>
+             <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+             <span className={nameClassName}>{item.name}</span>
+-          </div>
+-          <div className="ml-2 flex flex-shrink-0 items-center gap-3 text-sm text-muted-foreground">
+-            {item.type === 'file' && (
+-              <>
+-                <span className="tabular-nums">{formatFileSize(item.size)}</span>
+-                <span className="font-mono">{item.permissionsRwx}</span>
+-              </>
+-            )}
+-          </div>
+-        </>
+-      ) : (
+-        <>
+-          <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+-          <span className={nameClassName}>{item.name}</span>
+-        </>
+-      )}
++          </>
++        )}
++      </button>
+       {uploadHoverButton}
+     </div>
+   );
+@@ -243,6 +250,12 @@ export default function FileTreeNode({
+         rowContent
+       )}
+ 
++      {isOpen && (item.loadError || !item.children) && (
++        <p className={cn('py-1 text-xs', item.loadError ? 'text-destructive' : 'text-muted-foreground')}
++          role="status" style={{ paddingInlineStart: `${level * 16 + 20}px` }}>
++          {item.loadError ?? t('fileTree.loading')}
++        </p>
++      )}
+       {isDirectory && isOpen && hasChildren && (
+         <div className="relative">
+           <span
+diff --git a/src/modules/file-tree/hooks/useFileTreeData.ts b/src/modules/file-tree/hooks/useFileTreeData.ts
+index 2687c3f5b81147464c85c20849571f1b8f90b4d0..8f96b623740facd7a525e216407a267493349b0a 100644
+--- a/src/modules/file-tree/hooks/useFileTreeData.ts
++++ b/src/modules/file-tree/hooks/useFileTreeData.ts
+@@ -1,4 +1,4 @@
+-import { useCallback, useEffect, useRef, useState } from 'react';
++import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ 
+ import { api } from '@/shared/api';
+ import type { Project,FileTreeNode } from '@/shared/types';
+@@ -27,89 +27,91 @@ function readResponseErrorMessage(responseBody: string): string | null {
+   }
+ }
+ 
+-export function useFileTreeData(selectedProject: Project | null): UseFileTreeDataResult {
+-  const [files, setFiles] = useState<FileTreeNode[]>([]);
+-  const [loading, setLoading] = useState(false);
+-  const [error, setError] = useState<string | null>(null);
++type DirectoryListing = { files: FileTreeNode[]; error: string | null };
++const EMPTY_FILES: FileTreeNode[] = [];
++const PROJECT_ROOT = '.';
++
++export function useFileTreeData(
++  selectedProject: Project | null,
++  expandedDirs: Set<string>,
++): UseFileTreeDataResult {
++  const projectId = selectedProject?.projectId;
+   const [refreshKey, setRefreshKey] = useState(0);
+-  const abortControllerRef = useRef<AbortController | null>(null);
++  const scope = JSON.stringify([projectId, refreshKey]);
++  const [cache, setCache] = useState<{ scope: string; listings: Map<string, DirectoryListing> }>();
++  const request = useRef<{ controller: AbortController; requested: Set<string> } | null>(null);
+ 
+   const refreshFiles = useCallback(() => {
+-    setRefreshKey((prev) => prev + 1);
++    setRefreshKey((previous) => previous + 1);
+   }, []);
+ 
+   useEffect(() => {
+-    // File-tree requests use the DB projectId; the backend resolves it to the
+-    // project's absolute path through the projects table.
+-    const projectId = selectedProject?.projectId;
+-
+-    if (!projectId) {
+-      setFiles([]);
+-      setLoading(false);
+-      setError(null);
+-      return;
+-    }
+-
+-    // Abort previous request
+-    if (abortControllerRef.current) {
+-      abortControllerRef.current.abort();
+-    }
+-    abortControllerRef.current = new AbortController();
+-
+-    // Track mount state so aborted or late responses do not enqueue stale state updates.
+-    let isActive = true;
+-
+-    const fetchFiles = async () => {
+-      if (isActive) {
+-        setLoading(true);
+-        setError(null);
+-      }
+-      try {
+-        const response = await api.getFiles(projectId, { signal: abortControllerRef.current!.signal });
+-
+-        if (!response.ok) {
+-          const errorText = await response.text();
+-          console.error('File fetch failed:', response.status, errorText);
+-          if (isActive) {
+-            setFiles([]);
+-            setError(readResponseErrorMessage(errorText) ?? DEFAULT_LOAD_ERROR);
+-          }
+-          return;
+-        }
++    const controller = new AbortController();
++    request.current = { controller, requested: new Set() };
++    return () => controller.abort();
++  }, [scope]);
+ 
+-        const data = (await response.json()) as FileTreeNode[];
+-        if (isActive) {
+-          setFiles(data);
+-        }
+-      } catch (error) {
+-        if ((error as { name?: string }).name === 'AbortError') {
+-          return;
+-        }
++  const listings = cache?.scope === scope ? cache.listings : undefined;
++  const root = listings?.get(PROJECT_ROOT);
+ 
+-        console.error('Error fetching files:', error);
+-        if (isActive) {
+-          setFiles([]);
+-          setError(DEFAULT_LOAD_ERROR);
+-        }
+-      } finally {
+-        if (isActive) {
+-          setLoading(false);
+-        }
++  useEffect(() => {
++    const activeRequest = request.current;
++    if (!projectId || !activeRequest) return;
++    const { controller, requested } = activeRequest;
++
++    const load = async (directory: string) => {
++      if (requested.has(directory)) return;
++      requested.add(directory);
++
++      let result: DirectoryListing;
++      try {
++        const response = await api.getFiles(projectId, { directory, signal: controller.signal });
++        result = response.ok
++          ? { files: await response.json() as FileTreeNode[], error: null }
++          : { files: [], error: readResponseErrorMessage(await response.text()) ?? DEFAULT_LOAD_ERROR };
++      } catch {
++        result = { files: [], error: DEFAULT_LOAD_ERROR };
+       }
++      if (controller.signal.aborted) return;
++      setCache((previous) => {
++        const next = new Map(previous?.scope === scope ? previous.listings : undefined);
++        next.set(directory, result);
++        return { scope, listings: next };
++      });
+     };
+ 
+-    void fetchFiles();
+-
+-    return () => {
+-      isActive = false;
+-      abortControllerRef.current?.abort();
++    const loadExpanded = (nodes: FileTreeNode[]) => {
++      for (const node of nodes) {
++        if (node.type !== 'directory' || !expandedDirs.has(node.path)) continue;
++        const listing = listings?.get(node.path);
++        if (listing) {
++          loadExpanded(listing.files);
++        } else if (node.children) {
++          loadExpanded(node.children);
++        } else {
++          void load(node.path);
++        }
++      }
+     };
+-  }, [selectedProject?.projectId, refreshKey]);
+-
+-  return {
+-    files,
+-    loading,
+-    error,
+-    refreshFiles,
+-  };
++
++    if (root) loadExpanded(root.files);
++    else void load(PROJECT_ROOT);
++  }, [expandedDirs, listings, projectId, root, scope]);
++
++  const files = useMemo(() => {
++    const applyListings = (nodes: FileTreeNode[]): FileTreeNode[] => nodes.map((node) => {
++      if (node.type !== 'directory') return node;
++      const listing = listings?.get(node.path);
++      const children = listing?.files ?? node.children;
++      return {
++        ...node,
++        children: children ? applyListings(children) : undefined,
++        loadError: listing?.error ?? undefined,
++      };
++    });
++
++    return root ? applyListings(root.files) : EMPTY_FILES;
++  }, [listings, root]);
++
++  return { files, loading: Boolean(projectId && !root), error: root?.error ?? null, refreshFiles };
+ }
+diff --git a/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx b/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx
+index d9fe72962d069f2f18e142cee6271e6dd4285673..23860291c150910e696c0064608b18f76054d9da 100644
+--- a/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx
++++ b/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict';
+ 
+-import { render, screen, waitFor } from '@testing-library/react';
++import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+ import { test, vi } from 'vitest';
+ 
+ import type { Project } from '@/shared/types';
+@@ -14,18 +14,19 @@ import type { Project } from '@/shared/types';
+ 
+ const ROOT = '/home/odoo/workspace/personal';
+ 
+-const tree = [
+-  {
+-    type: 'directory',
+-    name: 'decisions',
+-    path: `${ROOT}/decisions`,
+-    children: [{ type: 'file', name: '0001-first.md', path: `${ROOT}/decisions/0001-first.md` }],
+-  },
+-];
++const { requests } = vi.hoisted(() => ({ requests: [] as string[] }));
+ 
+ vi.mock('@/shared/api', () => ({
+   api: {
+-    getFiles: async () => ({ ok: true, json: async () => tree }),
++    getFiles: async (_: string, { directory }: { directory: string }) => {
++      requests.push(directory);
++      const tree = directory === '.'
++        ? [{ type: 'directory', name: 'decisions', path: `${ROOT}/decisions` }]
++        : directory === `${ROOT}/decisions`
++          ? [{ type: 'directory', name: 'archived', path: `${ROOT}/decisions/archived` }]
++          : [{ type: 'file', name: '0001-first.md', path: `${ROOT}/decisions/archived/0001-first.md` }];
++      return { ok: true, json: async () => tree };
++    },
+   },
+ }));
+ 
+@@ -33,17 +34,26 @@ const { default: FileTree } = await import('@/modules/file-tree/FileTree');
+ 
+ const project: Project = { projectId: 'p1', displayName: 'personal', fullPath: ROOT, path: ROOT };
+ 
+-test('a relative directory reference expands that folder in the tree', async () => {
+-  render(<FileTree selectedProject={project} revealDirectory={{ path: 'decisions/' }} />);
++test('a nested reference loads each ancestor once', async () => {
++  requests.length = 0;
++  render(<FileTree selectedProject={project} revealDirectory={{ path: 'decisions/archived/' }} />);
+ 
+-  await waitFor(() => assert.ok(screen.getByText('decisions')));
+-  // Visible only because the folder was expanded for us.
+-  await waitFor(() => assert.ok(screen.getByText('0001-first.md')));
++  await screen.findByText('0001-first.md');
++  assert.deepEqual(requests, ['.', `${ROOT}/decisions`, `${ROOT}/decisions/archived`]);
+ });
+ 
+-test('a folder nobody asked for stays closed', async () => {
++test('a folder only loads when opened, and reopening uses the cached listing', async () => {
++  requests.length = 0;
+   render(<FileTree selectedProject={project} revealDirectory={null} />);
+ 
+-  await waitFor(() => assert.ok(screen.getByText('decisions')));
+-  assert.equal(screen.queryByText('0001-first.md'), null);
++  const decisions = await screen.findByRole('button', { name: 'decisions' });
++  assert.deepEqual(requests, ['.']);
++  fireEvent.click(decisions);
++  await screen.findByText('archived');
++  assert.deepEqual(requests, ['.', `${ROOT}/decisions`]);
++  fireEvent.click(decisions);
++  assert.equal(screen.queryByText('archived'), null);
++  fireEvent.click(decisions);
++  await waitFor(() => assert.ok(screen.getByText('archived')));
++  assert.deepEqual(requests, ['.', `${ROOT}/decisions`]);
+ });

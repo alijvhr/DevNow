@@ -1,0 +1,17 @@
+diff --git a/server/modules/plugins/plugin-process.service.ts b/server/modules/plugins/plugin-process.service.ts
+index 97d1c8712b437926e4848d0542ea5cf82537ec54..2bebce44526d9a344e3a309031ebd4611acd9841 100644
+--- a/server/modules/plugins/plugin-process.service.ts
++++ b/server/modules/plugins/plugin-process.service.ts
+@@ -30,6 +30,12 @@ function buildPluginEnv(name) {
+     PLUGIN_NAME: name,
+   };
+ 
++  if (name === 'ponytail-controls') {
++    for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PONYTAIL_DEFAULT_MODE', 'XDG_CONFIG_HOME']) {
++      if (process.env[key] !== undefined) env[key] = process.env[key];
++    }
++  }
++
+   if (process.platform === 'win32') {
+     const WINDOWS_ESSENTIALS = [
+       'SystemRoot', 'windir', 'SystemDrive',

@@ -1,0 +1,109 @@
+diff --git a/server/modules/database/repositories/scheduled-messages.db.ts b/server/modules/database/repositories/scheduled-messages.db.ts
+index 20fba2cfdecd7f7a7f04e3f7a397728ee1fc2b5c..cb94c538090e5efd22eccfba0a4541bd49f66fa8 100644
+--- a/server/modules/database/repositories/scheduled-messages.db.ts
++++ b/server/modules/database/repositories/scheduled-messages.db.ts
+@@ -30,10 +30,11 @@ export const scheduledMessagesDb = {
+   }): ScheduledMessageRow {
+     const db = getConnection();
+     const id = randomUUID();
++    const createdAt = new Date().toISOString();
+ 
+     db.prepare(
+-      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status)
+-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`
++      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status, created_at, updated_at)
++       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+     ).run(
+       id,
+       input.userId,
+@@ -41,11 +42,29 @@ export const scheduledMessagesDb = {
+       input.content,
+       JSON.stringify(input.options ?? {}),
+       input.scheduledFor.toISOString(),
++      createdAt,
++      createdAt,
+     );
+ 
+     return db.prepare(`SELECT ${COLUMNS} FROM scheduled_messages WHERE id = ?`).get(id) as ScheduledMessageRow;
+   },
+ 
++  updatePending(input: {
++    userId: number;
++    id: string;
++    content: string;
++    scheduledFor: Date;
++  }): ScheduledMessageRow | undefined {
++    return getConnection()
++      .prepare(
++        `UPDATE scheduled_messages
++         SET content = ?, scheduled_for = ?, updated_at = CURRENT_TIMESTAMP
++         WHERE id = ? AND user_id = ? AND status = 'pending'
++         RETURNING ${COLUMNS}`
++      )
++      .get(input.content, input.scheduledFor.toISOString(), input.id, input.userId) as ScheduledMessageRow | undefined;
++  },
++
+   /** Everything still to come or recently resolved, newest schedule first. */
+   listForSession(userId: number, sessionId: string): ScheduledMessageRow[] {
+     return getConnection()
+@@ -99,8 +118,8 @@ export const scheduledMessagesDb = {
+ 
+       for (const row of claimed) {
+         db.prepare(
+-          `UPDATE scheduled_messages SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+-        ).run(row.id);
++          `UPDATE scheduled_messages SET status = 'sent', updated_at = ? WHERE id = ?`
++        ).run(nowIso, row.id);
+       }
+ 
+       return claimed;
+@@ -121,8 +140,8 @@ export const scheduledMessagesDb = {
+         .get(sessionId, now.toISOString()) as ScheduledMessageRow | undefined;
+       if (!row) return null;
+       db.prepare(
+-        `UPDATE scheduled_messages SET status = 'sent', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+-      ).run(row.id);
++        `UPDATE scheduled_messages SET status = 'sent', updated_at = ? WHERE id = ?`
++      ).run(new Date().toISOString(), row.id);
+       return row;
+     })();
+   },
+diff --git a/server/modules/database/repositories/sessions.db.ts b/server/modules/database/repositories/sessions.db.ts
+index 0a06ae373f3ec94677a444ccc09a5935bf575328..35c9bb2a362d28e4d12577de5a557fe8c5fac713 100644
+--- a/server/modules/database/repositories/sessions.db.ts
++++ b/server/modules/database/repositories/sessions.db.ts
+@@ -711,15 +711,21 @@ export const sessionsDb = {
+     `;
+     const rows = db
+       .prepare(
+-        `SELECT sessions.*
++        `SELECT sessions.*, strftime('%Y-%m-%dT%H:%M:%fZ', MAX(
++           julianday(COALESCE(sessions.updated_at, sessions.created_at)),
++           COALESCE((
++             SELECT MAX(julianday(CASE WHEN status = 'sent' THEN updated_at ELSE created_at END))
++             FROM scheduled_messages
++             WHERE scheduled_messages.session_id = sessions.session_id
++           ), 0)
++         )) AS activity
+          FROM sessions
+          LEFT JOIN projects ON projects.project_path = sessions.project_path
+          WHERE ${visibilityClause}
+-         ORDER BY julianday(COALESCE(sessions.updated_at, sessions.created_at)) DESC,
+-                  sessions.session_id DESC
++         ORDER BY activity DESC, sessions.session_id DESC
+          LIMIT ? OFFSET ?`
+       )
+-      .all(limit, offset) as SessionRow[];
++      .all(limit, offset) as Array<SessionRow & { activity: string | null }>;
+     const countRow = db
+       .prepare(
+         `SELECT COUNT(*) AS count
+@@ -730,7 +736,7 @@ export const sessionsDb = {
+       .get() as { count: number } | undefined;
+ 
+     return {
+-      sessions: normalizeSessionRows(rows),
++      sessions: rows.map(({ activity, ...row }) => normalizeSessionRow({ ...row, updated_at: activity ?? row.updated_at })),
+       total: Number(countRow?.count ?? 0),
+     };
+   },

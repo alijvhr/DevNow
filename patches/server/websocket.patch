@@ -1,0 +1,384 @@
+diff --git a/server/modules/websocket/services/chat-websocket.service.ts b/server/modules/websocket/services/chat-websocket.service.ts
+index efaa649831ac76ce6e2d8d8826fbffb7528714af..9f2378495d7fc9a6d1bf23cd05e3913dd92d1992 100644
+--- a/server/modules/websocket/services/chat-websocket.service.ts
++++ b/server/modules/websocket/services/chat-websocket.service.ts
+@@ -624,7 +624,9 @@ async function handleChatSteer(
+   }
+ 
+   const run = chatRunRegistry.getRun(sessionId);
+-  const steered = run?.status === 'running'
++  // A run that reported complete can still hold its process for background
++  // work; that idle process takes the message as its next turn.
++  const steered = run?.status === 'running' || dependencies.runtime.hasBackgroundWork?.(sessionId)
+     ? await dependencies.runtime.steer(provider, sessionId, content, {
+       images: attachments.filter(isImageAttachmentDescriptor),
+       files: attachments.filter((descriptor) => !isImageAttachmentDescriptor(descriptor)),
+@@ -671,7 +673,11 @@ async function handleChatAbort(
+ 
+   const run = chatRunRegistry.getRun(sessionId);
+   if (!run || run.status !== 'running') {
+-    sendProtocolError(ws, 'NO_ACTIVE_RUN', `Session "${sessionId}" has no active run.`, sessionId);
++    // A follow-up turn on a held process outlives its completed run; stop the process itself.
++    const provider = sessionsDb.getSessionById(sessionId)?.provider as LLMProvider | undefined;
++    if (!provider || !(await dependencies.runtime.abort(provider, sessionId))) {
++      sendProtocolError(ws, 'NO_ACTIVE_RUN', `Session "${sessionId}" has no active run.`, sessionId);
++    }
+     return;
+   }
+ 
+diff --git a/server/modules/websocket/services/shell-websocket.service.ts b/server/modules/websocket/services/shell-websocket.service.ts
+index f06516dabe1bc3ad26eb449bef0baa4c6ea32f98..f00046b905160ab2213ccf7206efb5f8f84a2a42 100644
+--- a/server/modules/websocket/services/shell-websocket.service.ts
++++ b/server/modules/websocket/services/shell-websocket.service.ts
+@@ -31,6 +31,10 @@ type PtySessionEntry = {
+   ws: WebSocket | null;
+   buffer: string[];
+   timeoutId: NodeJS.Timeout | null;
++  // When the pty last showed signs of life (ms since the epoch): its latest
++  // output, or the moment its client detached if that came later. A detached
++  // pty is only ended once it has been quiet for the whole timeout.
++  lastActivityAt: number;
+   projectPath: string;
+   sessionId: string | null;
+   // The app theme a Claude CLI in this pty was launched for; null for any other
+@@ -40,6 +44,7 @@ type PtySessionEntry = {
+ };
+ 
+ const ptySessionsMap = new Map<string, PtySessionEntry>();
++// How long a detached pty may go without output before it is ended.
+ const PTY_SESSION_TIMEOUT = 30 * 60 * 1000;
+ const SHELL_URL_PARSE_BUFFER_LIMIT = 32768;
+ const TRAILING_URL_PUNCTUATION_REGEX = /[)\]}>.,;:!?]+$/;
+@@ -535,13 +540,52 @@ function prioritizeUserNpmGlobalBin(env: NodeJS.ProcessEnv): { key: string; valu
+   return { key: pathKey, value };
+ }
+ 
++/**
++ * Arms the timer that ends a detached pty once it has been quiet for
++ * PTY_SESSION_TIMEOUT. Output does not touch the timer: it only moves
++ * `lastActivityAt`, and the timer re-arms itself for the time still left when
++ * it finds the pty was active in the meantime. That keeps the per-chunk cost of
++ * a busy pty at a single timestamp write.
++ */
++function scheduleDetachedPtyCleanup(
++  ptySessionKey: string,
++  session: PtySessionEntry,
++  delayMs: number
++): void {
++  session.timeoutId = setTimeout(() => {
++    // A reconnect may win just as this timer becomes runnable. Re-check the
++    // active socket so a queued cleanup can never kill a reattached PTY.
++    if (ptySessionsMap.get(ptySessionKey) !== session || session.ws !== null) {
++      return;
++    }
++
++    // Capped at the full timeout so a clock that jumped backwards cannot keep
++    // the pty alive for longer than one extra timeout.
++    const remainingMs = Math.min(
++      PTY_SESSION_TIMEOUT - (Date.now() - session.lastActivityAt),
++      PTY_SESSION_TIMEOUT
++    );
++    if (remainingMs > 0) {
++      scheduleDetachedPtyCleanup(ptySessionKey, session, remainingMs);
++      return;
++    }
++
++    console.log(
++      `[INFO] Ending detached shell session after ${PTY_SESSION_TIMEOUT / 60000} minutes without a client or output: project=${session.projectPath} session=${session.sessionId ?? 'default'}`
++    );
++    session.pty.kill();
++    ptySessionsMap.delete(ptySessionKey);
++  }, delayMs);
++}
++
+ /**
+  * Used by this module's websocket gateway to connect the standalone Shell UI
+  * to a retained PTY while keeping process lifecycle ownership on the server.
+  */
+ export function handleShellConnection(
+   ws: WebSocket,
+-  dependencies: ShellWebSocketDependencies
++  dependencies: ShellWebSocketDependencies,
++  userId: string,
+ ): void {
+   console.log('[INFO] Shell websocket connected');
+ 
+@@ -579,11 +623,11 @@ export function handleShellConnection(
+             initialCommand.includes('cursor-agent login') ||
+             initialCommand.includes('auth login'));
+ 
+-        const commandSuffix =
+-          isPlainShell && initialCommand
+-            ? `_cmd_${Buffer.from(initialCommand).toString('base64').slice(0, 16)}`
+-            : '';
+-        ptySessionKey = `${projectPath}_${sessionId ?? 'default'}${commandSuffix}`;
++        ptySessionKey = JSON.stringify([
++          userId, path.resolve(projectPath), sessionId,
++          isPlainShell ? 'plain-shell' : provider,
++          isPlainShell ? initialCommand : '',
++        ]);
+ 
+         if (isLoginCommand || forceRestart) {
+           const oldSession = ptySessionsMap.get(ptySessionKey);
+@@ -682,6 +726,7 @@ export function handleShellConnection(
+           ws,
+           buffer: [],
+           timeoutId: null,
++          lastActivityAt: Date.now(),
+           projectPath,
+           sessionId,
+           claudeColorScheme,
+@@ -697,6 +742,10 @@ export function handleShellConnection(
+             return;
+           }
+ 
++          // Output counts as activity, so a detached pty that is still working
++          // is not ended; see scheduleDetachedPtyCleanup.
++          session.lastActivityAt = Date.now();
++
+           if (session.buffer.length < 5000) {
+             session.buffer.push(chunk);
+           } else {
+@@ -817,14 +866,14 @@ export function handleShellConnection(
+         return;
+       }
+ 
+-      if (data.type === 'input') {
++      if (data.type === 'input' && ptySessionKey && ptySessionsMap.get(ptySessionKey)?.ws === ws) {
+         if (shellProcess) {
+           shellProcess.write(readString(data.data));
+         }
+         return;
+       }
+ 
+-      if (data.type === 'resize') {
++      if (data.type === 'resize' && ptySessionKey && ptySessionsMap.get(ptySessionKey)?.ws === ws) {
+         if (shellProcess) {
+           shellProcess.resize(readNumber(data.cols, 80), readNumber(data.rows, 24));
+         }
+@@ -863,16 +912,11 @@ export function handleShellConnection(
+     if (session.timeoutId) {
+       clearTimeout(session.timeoutId);
+     }
+-    session.timeoutId = setTimeout(() => {
+-      // A reconnect may win just as this timer becomes runnable. Re-check the
+-      // active socket so a queued cleanup can never kill a reattached PTY.
+-      if (ptySessionsMap.get(ptySessionKey as string) !== session || session.ws !== null) {
+-        return;
+-      }
+ 
+-      session.pty.kill();
+-      ptySessionsMap.delete(ptySessionKey as string);
+-    }, PTY_SESSION_TIMEOUT);
++    // The quiet period starts at the detach: output from before it does not
++    // shorten the time a client has to come back.
++    session.lastActivityAt = Date.now();
++    scheduleDetachedPtyCleanup(ptySessionKey, session, PTY_SESSION_TIMEOUT);
+   });
+ 
+   ws.on('error', (error) => {
+diff --git a/server/modules/websocket/services/websocket-server.service.ts b/server/modules/websocket/services/websocket-server.service.ts
+index dc44df148e8d70148bef9d6bcea9f9dc3ae23429..cf95134f582338307f6ca98269101635a10968d2 100644
+--- a/server/modules/websocket/services/websocket-server.service.ts
++++ b/server/modules/websocket/services/websocket-server.service.ts
+@@ -99,7 +99,13 @@ export function createWebSocketServer(
+     const pathname = new URL(url, 'http://localhost').pathname;
+ 
+     if (pathname === '/shell') {
+-      handleShellConnection(ws, dependencies.shell);
++      const user = incomingRequest.user;
++      const userId = user?.id ?? user?.userId ?? user?.username;
++      if (userId == null) {
++        ws.close(1008);
++        return;
++      }
++      handleShellConnection(ws, dependencies.shell, String(userId));
+       return;
+     }
+ 
+diff --git a/server/modules/websocket/tests/detached-shell.test.ts b/server/modules/websocket/tests/detached-shell.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8282a577579532d62f6c1ec0888c6e23d9ac775
+--- /dev/null
++++ b/server/modules/websocket/tests/detached-shell.test.ts
+@@ -0,0 +1,180 @@
++import assert from 'node:assert/strict';
++import { randomUUID } from 'node:crypto';
++import { EventEmitter } from 'node:events';
++import { test, type TestContext } from 'node:test';
++import { WebSocket } from 'ws';
++
++import { handleShellConnection } from '@/modules/websocket/services/shell-websocket.service.js';
++
++function createFakeSocket() {
++  const socket = new EventEmitter() as EventEmitter & {
++    readyState: number;
++    frames: string[];
++    send: (data: string) => void;
++  };
++  socket.readyState = WebSocket.OPEN;
++  socket.frames = [];
++  socket.send = (data: string) => socket.frames.push(data);
++  return socket;
++}
++
++function createFakePty() {
++  let dataListener: ((data: string) => void) | null = null;
++  let exitListener: ((event: { exitCode: number; signal?: number }) => void) | null = null;
++
++  return {
++    killed: false,
++    onData(listener: (data: string) => void) {
++      dataListener = listener;
++      return { dispose: () => undefined };
++    },
++    onExit(listener: (event: { exitCode: number; signal?: number }) => void) {
++      exitListener = listener;
++      return { dispose: () => undefined };
++    },
++    emitData(data: string) {
++      dataListener?.(data);
++    },
++    emitExit() {
++      exitListener?.({ exitCode: 0 });
++    },
++    write() {},
++    resize() {},
++    kill() {
++      this.killed = true;
++    },
++  };
++}
++
++const MINUTE_MS = 60 * 1000;
++
++/**
++ * Starts a plain shell on a fake pty with the clock and timers mocked, so a
++ * test can detach it and step through the 30 minute timeout.
++ */
++function startShellWithMockedClock(t: TestContext) {
++  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
++  const log = t.mock.method(console, 'log', () => undefined);
++
++  const pty = createFakePty();
++  const dependencies = {
++    resolveProviderSessionId: () => null,
++    spawnPty: () => pty as never,
++  };
++  // The mocked clock starts at 0 in every test, so a time-based id would repeat.
++  const initMessage = JSON.stringify({
++    type: 'init',
++    projectPath: process.cwd(),
++    sessionId: `detached-${randomUUID()}`,
++    hasSession: false,
++    provider: 'plain-shell',
++    isPlainShell: true,
++    initialCommand: 'test-command',
++  });
++
++  const attach = () => {
++    const socket = createFakeSocket();
++    handleShellConnection(socket as never, dependencies, 'fixture-user');
++    socket.emit('message', initMessage);
++    return socket;
++  };
++
++  t.after(() => {
++    // Drops the session from the module's registry so tests stay independent.
++    pty.emitExit();
++  });
++
++  return {
++    pty,
++    attach,
++    socket: attach(),
++    tick: (milliseconds: number) => t.mock.timers.tick(milliseconds),
++    cleanupLogs: () =>
++      log.mock.calls
++        .map((call) => String(call.arguments[0]))
++        .filter((line) => line.includes('Ending detached shell session')),
++  };
++}
++
++test('a detached pty that stays quiet is ended after 30 minutes', (t) => {
++  const shell = startShellWithMockedClock(t);
++
++  shell.socket.emit('close');
++  shell.tick(30 * MINUTE_MS - 1);
++  assert.equal(shell.pty.killed, false);
++  assert.deepEqual(shell.cleanupLogs(), []);
++
++  shell.tick(1);
++  assert.equal(shell.pty.killed, true);
++  assert.equal(shell.cleanupLogs().length, 1);
++  assert.match(shell.cleanupLogs()[0], /30 minutes without a client or output/);
++});
++
++test('output from a detached pty restarts its countdown', (t) => {
++  const shell = startShellWithMockedClock(t);
++
++  shell.socket.emit('close');
++  shell.tick(20 * MINUTE_MS);
++  shell.pty.emitData('still working');
++
++  // 40 minutes after the detach, but only 20 after the last output.
++  shell.tick(20 * MINUTE_MS);
++  assert.equal(shell.pty.killed, false);
++
++  shell.tick(10 * MINUTE_MS - 1);
++  assert.equal(shell.pty.killed, false);
++
++  shell.tick(1);
++  assert.equal(shell.pty.killed, true);
++});
++
++test('a detached pty that keeps producing output is not ended', (t) => {
++  const shell = startShellWithMockedClock(t);
++
++  shell.socket.emit('close');
++  for (let step = 0; step < 24; step += 1) {
++    shell.tick(25 * MINUTE_MS);
++    shell.pty.emitData(`progress ${step}`);
++  }
++
++  assert.equal(shell.pty.killed, false);
++
++  // Once it goes quiet it gets the usual 30 minutes and no more.
++  shell.tick(30 * MINUTE_MS);
++  assert.equal(shell.pty.killed, true);
++});
++
++test('output from before the detach does not shorten the timeout', (t) => {
++  const shell = startShellWithMockedClock(t);
++
++  shell.pty.emitData('last output while attached');
++  shell.tick(29 * MINUTE_MS);
++  shell.socket.emit('close');
++
++  shell.tick(30 * MINUTE_MS - 1);
++  assert.equal(shell.pty.killed, false);
++
++  shell.tick(1);
++  assert.equal(shell.pty.killed, true);
++});
++
++test('reattaching cancels the cleanup and replays what the pty printed meanwhile', (t) => {
++  const shell = startShellWithMockedClock(t);
++
++  shell.socket.emit('close');
++  shell.tick(20 * MINUTE_MS);
++  shell.pty.emitData('printed-while-detached');
++
++  const returningSocket = shell.attach();
++  assert.ok(returningSocket.frames.some((frame) => frame.includes('printed-while-detached')));
++
++  shell.tick(24 * 60 * MINUTE_MS);
++  assert.equal(shell.pty.killed, false);
++
++  // A later detach starts a fresh countdown.
++  returningSocket.emit('close');
++  shell.tick(30 * MINUTE_MS - 1);
++  assert.equal(shell.pty.killed, false);
++  shell.tick(1);
++  assert.equal(shell.pty.killed, true);
++});

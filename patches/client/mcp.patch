@@ -1,0 +1,13 @@
+diff --git a/src/modules/mcp/McpServers.tsx b/src/modules/mcp/McpServers.tsx
+index e920820e8e24585f583e61a15c2091fa24f8bd80..a968c570b7b34d9d44da7fa22fb27dd475e26911 100644
+--- a/src/modules/mcp/McpServers.tsx
++++ b/src/modules/mcp/McpServers.tsx
+@@ -243,7 +243,7 @@ export default function McpServers({ selectedProvider, currentProjects }: McpSer
+                     {managed && (
+                       <div className="text-xs text-muted-foreground">
+                         {t('mcpServers.managed.hint', {
+-                          defaultValue: 'Managed by CloudCLI.',
++                          defaultValue: 'Managed by DevNow.',
+                         })}
+                       </div>
+                     )}
