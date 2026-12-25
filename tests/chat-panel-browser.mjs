@@ -1055,6 +1055,17 @@ try {
         const names = Array.from(document.querySelectorAll('[data-testid="project-row"]'), (row) => row.textContent);
         return names.findIndex((name) => name.includes('Chat Panel Test')) < names.findIndex((name) => name.includes('Second Project'));
     });
+    // Clicking a row must not leave its hover icons, and the shifted pin, behind.
+    await secondRow.hover();
+    await byButton('Options for Second Project').click();
+    await page.getByRole('menuitem', { name: 'Pin to top', exact: true }).click();
+    const pinLeft = async () => {
+        await page.mouse.move(desktopViewport.width - 200, 600);
+        return (await secondRow.getByLabel('Pinned', { exact: true }).boundingBox()).x;
+    };
+    const restingPin = await pinLeft();
+    await secondRow.click();
+    assert.equal(await pinLeft(), restingPin);
     console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and menu.');
 
     const questionSession = (await post('/api/providers/sessions', {

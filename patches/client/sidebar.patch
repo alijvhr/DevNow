@@ -2755,7 +2755,7 @@ index b76764f78154e1e636b1525f52a072d3530fff10..cf3ad3f89cb5bab1017fecbdbbe8c79e
            isLoading={false}
            isLoadingMore={false}
 diff --git a/src/modules/sidebar/SidebarProjectItem.tsx b/src/modules/sidebar/SidebarProjectItem.tsx
-index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..e9c42e5f3daca7c9dbd8ce0779d83671d8743375 100644
+index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea64537fd5f 100644
 --- a/src/modules/sidebar/SidebarProjectItem.tsx
 +++ b/src/modules/sidebar/SidebarProjectItem.tsx
 @@ -1,44 +1,44 @@
@@ -2973,7 +2973,7 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..e9c42e5f3daca7c9dbd8ce0779d83671
 +        <div className="group/project relative flex min-w-0 items-center">
 +          <button
 +            type="button"
-+            className={cn(SIDEBAR_ROW, 'pr-12 font-semibold md:pr-2.5 md:group-focus-within/project:pr-[4.5rem] md:group-hover/project:pr-[4.5rem] [@media(hover:none)]:md:pr-[4.5rem]')}
++            className={cn(SIDEBAR_ROW, 'pr-12 font-semibold md:pr-2.5 md:group-has-[:focus-visible]/project:pr-[4.5rem] md:group-hover/project:pr-[4.5rem] [@media(hover:none)]:md:pr-[4.5rem]')}
 +            onClick={() => onToggleProject(projectId)}
 +            aria-expanded={isExpanded}
 +            title={path}
@@ -3253,12 +3253,12 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..e9c42e5f3daca7c9dbd8ce0779d83671
              )}
 +            {isStarred && <Pin className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" aria-label={t('pinned.isPinned', 'Pinned')} />}
 +            <Chevron
-+              className="h-4 w-4 flex-shrink-0 text-muted-foreground md:group-focus-within/project:hidden md:group-hover/project:hidden [@media(hover:none)]:md:hidden"
++              className="h-4 w-4 flex-shrink-0 text-muted-foreground md:group-has-[:focus-visible]/project:hidden md:group-hover/project:hidden [@media(hover:none)]:md:hidden"
 +              aria-hidden="true"
 +            />
 +          </button>
 +
-+          <div className="absolute right-1 flex md:opacity-0 md:focus-within:opacity-100 md:group-hover/project:opacity-100 md:has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
++          <div className="absolute right-1 flex md:opacity-0 md:has-[:focus-visible]:opacity-100 md:group-hover/project:opacity-100 md:has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
 +            <button
 +              type="button"
 +              className={cn(SIDEBAR_ICON_BUTTON, 'max-md:hidden')}
@@ -4357,7 +4357,7 @@ index 0000000000000000000000000000000000000000..89040fbf16329ef6af64e6f2c46c1b1e
 +  );
 +}
 diff --git a/src/modules/sidebar/SidebarSessionItem.tsx b/src/modules/sidebar/SidebarSessionItem.tsx
-index 34769f16f2412c4590fe96a6d0705541b716181b..7ccfc84034e88f5a3c90e990e2de1682534b637e 100644
+index 34769f16f2412c4590fe96a6d0705541b716181b..52f5138895859b389b437f4e4bded16c47e329e9 100644
 --- a/src/modules/sidebar/SidebarSessionItem.tsx
 +++ b/src/modules/sidebar/SidebarSessionItem.tsx
 @@ -1,26 +1,31 @@
@@ -5015,7 +5015,7 @@ index 34769f16f2412c4590fe96a6d0705541b716181b..7ccfc84034e88f5a3c90e990e2de1682
 +        {status ?? (age && (
 +          <span className={cn(
 +            'flex-shrink-0 text-sm font-normal tabular-nums text-muted-foreground md:text-xs',
-+            !isSelecting && 'md:group-focus-within/row:invisible md:group-hover/row:invisible',
++            !isSelecting && 'md:group-has-[:focus-visible]/row:invisible md:group-hover/row:invisible',
 +          )}>
 +            {age}
 +          </span>
@@ -5024,7 +5024,7 @@ index 34769f16f2412c4590fe96a6d0705541b716181b..7ccfc84034e88f5a3c90e990e2de1682
 +
 +      {!isSelecting && (
 +        <SessionOptions
-+          className="absolute right-1 md:opacity-0 md:focus-within:opacity-100 md:group-hover/row:opacity-100 md:has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100"
++          className="absolute right-1 md:opacity-0 md:has-[:focus-visible]:opacity-100 md:group-hover/row:opacity-100 md:has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100"
 +          sessionId={session.id}
 +          sessionName={sessionName}
 +          provider={session.__provider}
