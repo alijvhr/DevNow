@@ -1,8 +1,16 @@
 diff --git a/src/modules/settings/hooks/useSettingsController.ts b/src/modules/settings/hooks/useSettingsController.ts
-index fe43d3940dfbf2ddb70fb1a74099216b9c32eac9..34d858f9fb0ff35725e33ae8c869cfd0862679e5 100644
+index fe43d3940dfbf2ddb70fb1a74099216b9c32eac9..386fbe765ddb99c9698db40421839cb2aed9a588 100644
 --- a/src/modules/settings/hooks/useSettingsController.ts
 +++ b/src/modules/settings/hooks/useSettingsController.ts
-@@ -12,6 +12,7 @@ import {
+@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
+ 
+ import { useTheme } from '@/shared/context/ThemeContext';
+ import { api } from '@/shared/api';
+-import { setNotificationSoundEnabled } from '@/shared/utils';
+ import {
+   readCodeEditorSettings,
+   writeCodeEditorSettings,
+@@ -12,6 +11,7 @@ import {
    writeUserPreferences,
  } from '@/shared/userSettings';
  import { useProviderAuthStatus } from '@/modules/provider-auth';
@@ -10,7 +18,63 @@ index fe43d3940dfbf2ddb70fb1a74099216b9c32eac9..34d858f9fb0ff35725e33ae8c869cfd0
  import type { AgentProvider, ClaudePermissionsState, CodeEditorSettingsState, CodexPermissionMode, CursorPermissionsState, NotificationPreferencesState, ProjectSortOrder, SettingsMainTab } from '@/shared/types';
  
  const DEFAULT_CURSOR_PERMISSIONS: CursorPermissionsState = {
-@@ -157,7 +158,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
+@@ -85,37 +85,31 @@ const createEmptyCursorPermissions = (): CursorPermissionsState => ({
+   ...DEFAULT_CURSOR_PERMISSIONS,
+ });
+ 
+-const createDefaultNotificationPreferences = (): NotificationPreferencesState => ({
+-  channels: {
+-    inApp: true,
+-    webPush: false,
+-    desktop: false,
+-    sound: true,
+-  },
+-  events: {
+-    actionRequired: true,
+-    stop: true,
+-    error: true,
+-  },
+-});
++const createDefaultNotificationPreferences = (): NotificationPreferencesState => {
++  const on = () => ({ inApp: true, webPush: true, sound: true });
++  return {
++    channels: { webPush: false, desktop: false },
++    events: {
++      responseReady: on(),
++      question: on(),
++      approval: on(),
++      scheduledSent: on(),
++      scheduledFailed: on(),
++      backgroundDone: on(),
++      error: on(),
++    },
++  };
++};
+ 
++// The server migrates and validates; this only fills anything a response omits.
+ const normalizeNotificationPreferences = (
+   preferences?: Partial<NotificationPreferencesState> | null,
+ ): NotificationPreferencesState => {
+   const defaults = createDefaultNotificationPreferences();
+ 
+   return {
+-    channels: {
+-      inApp: preferences?.channels?.inApp ?? defaults.channels.inApp,
+-      webPush: preferences?.channels?.webPush ?? defaults.channels.webPush,
+-      desktop: preferences?.channels?.desktop ?? defaults.channels.desktop,
+-      sound: preferences?.channels?.sound ?? defaults.channels.sound,
+-    },
+-    events: {
+-      actionRequired: preferences?.events?.actionRequired ?? defaults.events.actionRequired,
+-      stop: preferences?.events?.stop ?? defaults.events.stop,
+-      error: preferences?.events?.error ?? defaults.events.error,
+-    },
++    channels: { ...defaults.channels, ...preferences?.channels },
++    events: { ...defaults.events, ...preferences?.events },
+   };
+ };
+ 
+@@ -157,7 +151,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
          disallowedTools: savedClaudeSettings.disallowedTools || [],
          skipPermissions: Boolean(savedClaudeSettings.skipPermissions),
        });
@@ -19,8 +83,29 @@ index fe43d3940dfbf2ddb70fb1a74099216b9c32eac9..34d858f9fb0ff35725e33ae8c869cfd0
  
        const savedCursorSettings = readUserPreference<CursorSettingsStorage>('cursorPermissions', {});
        setCursorPermissions({
+@@ -292,10 +286,6 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
+     void refreshProviderAuthStatuses();
+   }, [initialTab, isOpen, loadSettings, refreshProviderAuthStatuses]);
+ 
+-  useEffect(() => {
+-    setNotificationSoundEnabled(notificationPreferences.channels.sound);
+-  }, [notificationPreferences.channels.sound]);
+-
+   // Auto-save permissions and sort order with debounce
+   const autoSaveTimerRef = useRef<number | null>(null);
+   const isInitialLoadRef = useRef(true);
+diff --git a/src/modules/settings/index.ts b/src/modules/settings/index.ts
+index 8c43df8a5a0bb2f1d27fc1e4d2a3d7ef6a3efa32..faa506548d794355fec923b915207e7c77ba853e 100644
+--- a/src/modules/settings/index.ts
++++ b/src/modules/settings/index.ts
+@@ -1 +1,4 @@
+-export { default as Settings } from '@/modules/settings/Settings';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const Settings = lazy(() => import('@/modules/settings/Settings'));
 diff --git a/src/modules/settings/tabs/AboutTab.tsx b/src/modules/settings/tabs/AboutTab.tsx
-index cee02a0e54dcf7eba5e40403f62b4790de4ae265..ac572624fb52c6f27db811d2caf5ddcfedc5627b 100644
+index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730f9d6bf01 100644
 --- a/src/modules/settings/tabs/AboutTab.tsx
 +++ b/src/modules/settings/tabs/AboutTab.tsx
 @@ -1,15 +1,14 @@
@@ -52,7 +137,7 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..ac572624fb52c6f27db811d2caf5ddcf
  
    return (
      <div className="space-y-6">
-@@ -46,7 +45,7 @@ export default function AboutTab() {
+@@ -46,13 +45,13 @@ export default function AboutTab() {
                className="text-base font-semibold text-foreground"
                style={{ fontFamily: CLOUDCLI_WORDMARK_FONT_FAMILY }}
              >
@@ -61,6 +146,22 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..ac572624fb52c6f27db811d2caf5ddcf
              </span>
              <a
                href={releasesUrl}
+               target="_blank"
+               rel="noopener noreferrer"
+-              className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
++              className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+             >
+               v{currentVersion}
+             </a>
+@@ -61,7 +60,7 @@ export default function AboutTab() {
+                 href={releasesUrl}
+                 target="_blank"
+                 rel="noopener noreferrer"
+-                className="flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600 transition-colors hover:bg-green-500/20 dark:text-green-400"
++                className="flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-600 transition-colors hover:bg-green-500/20 dark:text-green-400"
+               >
+                 {t('apiKeys.version.updateAvailable', { version: latestVersion })}
+                 <ExternalLink className="h-2.5 w-2.5" />
 @@ -76,7 +75,7 @@ export default function AboutTab() {
  
        {/* Star on GitHub button */}
@@ -174,6 +275,246 @@ index 203cd72efc7e352523e4721e049d07bde8313a3f..88039c9728b425cc1b62ac842e933e8e
              </select>
            </SettingsRow>
          </SettingsCard>
+diff --git a/src/modules/settings/tabs/NotificationWebhookCard.tsx b/src/modules/settings/tabs/NotificationWebhookCard.tsx
+index 8eff9dfb48c1b2cef67006ec3f71f23533d0bfae..9cfb91ac774e281cdc60f6774da75eb670d9fc21 100644
+--- a/src/modules/settings/tabs/NotificationWebhookCard.tsx
++++ b/src/modules/settings/tabs/NotificationWebhookCard.tsx
+@@ -71,7 +71,7 @@ export default function NotificationWebhookCard() {
+     <div className="space-y-4 rounded-lg border border-border bg-card p-4" data-testid="notification-webhook-card">
+       <div className="space-y-1">
+         <div className="flex items-center gap-2">
+-          <Webhook className="h-4 w-4 text-blue-600" />
++          <Webhook className="h-4 w-4 text-primary" />
+           <h4 className="font-medium text-foreground">{t('notifications.webhook.title')}</h4>
+         </div>
+         <p className="text-sm text-muted-foreground">{t('notifications.webhook.description')}</p>
+diff --git a/src/modules/settings/tabs/NotificationsSettingsTab.tsx b/src/modules/settings/tabs/NotificationsSettingsTab.tsx
+index c076e0a310fb3bc621c81d51c3a5ff1b334e7f06..89ef6b81844087c16eeaec254d4eecccfbdc989a 100644
+--- a/src/modules/settings/tabs/NotificationsSettingsTab.tsx
++++ b/src/modules/settings/tabs/NotificationsSettingsTab.tsx
+@@ -1,10 +1,27 @@
+-import { Bell, BellOff, BellRing, Loader2, Play, Volume2 } from 'lucide-react';
++import { Bell, BellOff, BellRing, Loader2, Play } from 'lucide-react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import NotificationWebhookCard from '@/modules/settings/tabs/NotificationWebhookCard';
++import { api } from '@/shared/api';
+ import { Button } from '@/shared/ui';
+-import { playChatCompletionSound } from '@/shared/utils';
+-import type { NotificationPreferencesState } from '@/shared/types';
++import { playNotificationSound } from '@/shared/utils';
++import type { NotificationEventChannels, NotificationEventKey, NotificationPreferencesState } from '@/shared/types';
++
++const EVENTS: Array<[NotificationEventKey, string]> = [
++  ['responseReady', 'Response ready'],
++  ['question', 'Question for you'],
++  ['approval', 'Approval needed'],
++  ['scheduledSent', 'Scheduled message sent'],
++  ['scheduledFailed', 'Scheduled message failed'],
++  ['backgroundDone', 'Background work finished'],
++  ['error', 'Run failed'],
++];
++
++const CHANNELS: Array<[keyof NotificationEventChannels, string]> = [
++  ['inApp', 'In app'],
++  ['webPush', 'Push'],
++  ['sound', 'Sound'],
++];
+ 
+ type NotificationsSettingsTabProps = {
+   notificationPreferences: NotificationPreferencesState;
+@@ -49,7 +66,7 @@ export default function NotificationsSettingsTab({
+     <div className="space-y-6 md:space-y-8">
+       <div className="space-y-4">
+         <div className="flex items-center gap-3">
+-          <Bell className="h-5 w-5 text-blue-600" />
++          <Bell className="h-5 w-5 text-primary" />
+           <h3 className="text-lg font-medium text-foreground">{t('notifications.title')}</h3>
+         </div>
+         <p className="text-sm text-muted-foreground">{t('notifications.description')}</p>
+@@ -79,7 +96,7 @@ export default function NotificationsSettingsTab({
+                   className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors ${
+                     desktopNotifications?.enabled
+                       ? 'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50'
+-                      : 'bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'
++                      : 'bg-primary text-primary-foreground hover:bg-primary/90'
+                   }`}
+                 >
+                   {desktopNotifications?.enabled ? (
+@@ -125,7 +142,7 @@ export default function NotificationsSettingsTab({
+                 className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                   isPushSubscribed
+                     ? 'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50'
+-                    : 'bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'
++                    : 'bg-primary text-primary-foreground hover:bg-primary/90'
+                 }`}
+               >
+                 {isPushLoading ? (
+@@ -151,113 +168,63 @@ export default function NotificationsSettingsTab({
+         </div>
+       )}
+ 
+-      <div className="space-y-4 rounded-lg border border-border bg-card p-4">
+-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+-          <div className="space-y-1">
+-            <div className="flex items-center gap-2">
+-              <Volume2 className="h-4 w-4 text-blue-600" />
+-              <h4 className="font-medium text-foreground">
+-                {t('notifications.sound.title', { defaultValue: 'Sound' })}
+-              </h4>
+-            </div>
+-            <p className="text-sm text-muted-foreground">
+-              {t('notifications.sound.description', {
+-                defaultValue: 'Play a short tone when a chat run finishes.',
+-              })}
+-            </p>
+-          </div>
+-
+-          <label className="flex shrink-0 items-center gap-2 text-sm text-foreground">
+-            <input
+-              type="checkbox"
+-              checked={notificationPreferences.channels.sound}
+-              onChange={(event) =>
+-                onNotificationPreferencesChange({
+-                  ...notificationPreferences,
+-                  channels: {
+-                    ...notificationPreferences.channels,
+-                    sound: event.target.checked,
+-                  },
+-                })
+-              }
+-              className="h-4 w-4"
+-            />
+-            {t('notifications.sound.enabled', { defaultValue: 'Enabled' })}
+-          </label>
+-        </div>
++      <div className="rounded-lg border border-border bg-card p-3 sm:p-4">
++        <table className="w-full table-fixed text-sm text-foreground">
++          <caption className="pb-2 text-left font-medium">
++            {t('notifications.events.title', { defaultValue: 'What to notify you about' })}
++          </caption>
++          <thead>
++            <tr className="border-b border-border">
++              <td />
++              {CHANNELS.map(([channel, fallback]) => (
++                <th key={channel} id={`notify-col-${channel}`} scope="col" className="w-16 py-2 text-center text-xs font-medium text-muted-foreground sm:w-24">
++                  {t(`notifications.channels.${channel}`, { defaultValue: fallback })}
++                </th>
++              ))}
++            </tr>
++          </thead>
++          <tbody>
++            {EVENTS.map(([eventKey, fallback]) => (
++              <tr key={eventKey} className="border-b border-border last:border-0">
++                <th id={`notify-row-${eventKey}`} scope="row" className="break-words py-1 pr-2 text-left font-normal">
++                  {t(`notifications.events.${eventKey}`, { defaultValue: fallback })}
++                </th>
++                {CHANNELS.map(([channel]) => (
++                  <td key={channel}>
++                    <label className="flex min-h-11 cursor-pointer items-center justify-center sm:min-h-9">
++                      <input
++                        type="checkbox"
++                        aria-labelledby={`notify-row-${eventKey} notify-col-${channel}`}
++                        checked={notificationPreferences.events[eventKey][channel]}
++                        onChange={(event) => onNotificationPreferencesChange({
++                          ...notificationPreferences,
++                          events: {
++                            ...notificationPreferences.events,
++                            [eventKey]: { ...notificationPreferences.events[eventKey], [channel]: event.target.checked },
++                          },
++                        })}
++                        className="h-5 w-5"
++                      />
++                    </label>
++                  </td>
++                ))}
++              </tr>
++            ))}
++          </tbody>
++        </table>
++      </div>
+ 
+-        <Button
+-          type="button"
+-          variant="outline"
+-          size="sm"
+-          onClick={() => {
+-            void playChatCompletionSound({ force: true });
+-          }}
+-        >
++      <div className="flex flex-wrap gap-2">
++        <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => { void api.settings.sendTestNotification(); }}>
++          <BellRing className="h-4 w-4" />
++          {t('notifications.sendTest', { defaultValue: 'Send test notification' })}
++        </Button>
++        <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => { void playNotificationSound(); }}>
+           <Play className="h-4 w-4" />
+           {t('notifications.sound.test', { defaultValue: 'Test sound' })}
+         </Button>
+       </div>
+ 
+-      <div className="space-y-4 rounded-lg border border-border bg-card p-4">
+-        <h4 className="font-medium text-foreground">{t('notifications.events.title')}</h4>
+-        <div className="space-y-3">
+-          <label className="flex items-center gap-2 text-sm text-foreground">
+-            <input
+-              type="checkbox"
+-              checked={notificationPreferences.events.actionRequired}
+-              onChange={(event) =>
+-                onNotificationPreferencesChange({
+-                  ...notificationPreferences,
+-                  events: {
+-                    ...notificationPreferences.events,
+-                    actionRequired: event.target.checked,
+-                  },
+-                })
+-              }
+-              className="h-4 w-4"
+-            />
+-            {t('notifications.events.actionRequired')}
+-          </label>
+-
+-          <label className="flex items-center gap-2 text-sm text-foreground">
+-            <input
+-              type="checkbox"
+-              checked={notificationPreferences.events.stop}
+-              onChange={(event) =>
+-                onNotificationPreferencesChange({
+-                  ...notificationPreferences,
+-                  events: {
+-                    ...notificationPreferences.events,
+-                    stop: event.target.checked,
+-                  },
+-                })
+-              }
+-              className="h-4 w-4"
+-            />
+-            {t('notifications.events.stop')}
+-          </label>
+-
+-          <label className="flex items-center gap-2 text-sm text-foreground">
+-            <input
+-              type="checkbox"
+-              checked={notificationPreferences.events.error}
+-              onChange={(event) =>
+-                onNotificationPreferencesChange({
+-                  ...notificationPreferences,
+-                  events: {
+-                    ...notificationPreferences.events,
+-                    error: event.target.checked,
+-                  },
+-                })
+-              }
+-              className="h-4 w-4"
+-            />
+-            {t('notifications.events.error')}
+-          </label>
+-        </div>
+-      </div>
+-
+       <NotificationWebhookCard />
+     </div>
+   );
 diff --git a/src/modules/settings/tabs/agents-settings/AgentsSettingsTab.tsx b/src/modules/settings/tabs/agents-settings/AgentsSettingsTab.tsx
 index e9d2afb7879138994dcd84cf4068e5c3b4ca5f07..254bfde0d24257bf2c915312c218b3daf13c236b 100644
 --- a/src/modules/settings/tabs/agents-settings/AgentsSettingsTab.tsx
@@ -221,6 +562,80 @@ index dead09f3ffb984a64f720db69598605f106d6de7..2e4f449c85fd94a08e788ba6dc89a249
              {category === 'skills' && t('tabs.skills', {
                defaultValue: selectedAgent === 'opencode' ? 'Shared Skills' : 'Skills',
              })}
+diff --git a/src/modules/settings/tabs/agents-settings/sections/AgentSelectorSection.tsx b/src/modules/settings/tabs/agents-settings/sections/AgentSelectorSection.tsx
+index 079a067f19f869d4c48e4ddb3433e785c66bad7a..b2380154fc9928f2f52f4dca4da5df8c26389fa3 100644
+--- a/src/modules/settings/tabs/agents-settings/sections/AgentSelectorSection.tsx
++++ b/src/modules/settings/tabs/agents-settings/sections/AgentSelectorSection.tsx
+@@ -27,7 +27,7 @@ export default function AgentSelectorSection({
+       <PillBar className="w-full md:w-auto">
+         {agents.map((agent) => {
+           const dotColor =
+-            agent === 'claude' ? 'bg-blue-500' :
++            agent === 'claude' ? 'bg-primary' :
+             agent === 'cursor' ? 'bg-purple-500' :
+             agent === 'opencode' ? 'bg-zinc-500' : 'bg-foreground/60';
+ 
+diff --git a/src/modules/settings/tabs/agents-settings/sections/content/AccountContent.tsx b/src/modules/settings/tabs/agents-settings/sections/content/AccountContent.tsx
+index 8b5d7cde6dc69524887f93bdd3875cc623b1a9ac..9df97a2699ceeefcd59547e736651e9729fc8014 100644
+--- a/src/modules/settings/tabs/agents-settings/sections/content/AccountContent.tsx
++++ b/src/modules/settings/tabs/agents-settings/sections/content/AccountContent.tsx
+@@ -24,11 +24,11 @@ type AgentVisualConfig = {
+ const agentConfig: Record<AgentProvider, AgentVisualConfig> = {
+   claude: {
+     name: 'Claude',
+-    bgClass: 'bg-blue-50 dark:bg-blue-900/20',
+-    borderClass: 'border-blue-200 dark:border-blue-800',
+-    textClass: 'text-blue-900 dark:text-blue-100',
+-    subtextClass: 'text-blue-700 dark:text-blue-300',
+-    buttonClass: 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800',
++    bgClass: 'bg-selected',
++    borderClass: 'border-primary/40',
++    textClass: 'text-primary',
++    subtextClass: 'text-primary',
++    buttonClass: 'bg-primary hover:bg-primary/90 active:bg-primary',
+   },
+   cursor: {
+     name: 'Cursor',
+diff --git a/src/modules/settings/tabs/agents-settings/sections/content/ClaudeSettingsFileRules.tsx b/src/modules/settings/tabs/agents-settings/sections/content/ClaudeSettingsFileRules.tsx
+index ca31027e1ebd0972b4d6d88b9aee8851510d3986..80d1ff634747df39b80f0a3e56a110594da2afcb 100644
+--- a/src/modules/settings/tabs/agents-settings/sections/content/ClaudeSettingsFileRules.tsx
++++ b/src/modules/settings/tabs/agents-settings/sections/content/ClaudeSettingsFileRules.tsx
+@@ -64,7 +64,7 @@ export default function ClaudeSettingsFileRules() {
+   return (
+     <div className="space-y-4" data-testid="claude-settings-file-rules">
+       <div className="flex items-center gap-3">
+-        <FileText className="h-5 w-5 text-blue-500" />
++        <FileText className="h-5 w-5 text-primary" />
+         <h3 className="text-lg font-medium text-foreground">{t('permissions.settingsFiles.title')}</h3>
+       </div>
+       <p className="text-sm text-muted-foreground">{t('permissions.settingsFiles.description')}</p>
+diff --git a/src/modules/settings/tabs/agents-settings/sections/content/PermissionsContent.tsx b/src/modules/settings/tabs/agents-settings/sections/content/PermissionsContent.tsx
+index c7627546db7dd4cc9e393d30513e26c34c896f54..8c456d5e0c8d2f3991421e6c5152ae5c7fd376a3 100644
+--- a/src/modules/settings/tabs/agents-settings/sections/content/PermissionsContent.tsx
++++ b/src/modules/settings/tabs/agents-settings/sections/content/PermissionsContent.tsx
+@@ -246,15 +246,15 @@ function ClaudePermissions({
+         </div>
+       </div>
+ 
+-      <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
+-        <h4 className="mb-2 font-medium text-blue-900 dark:text-blue-100">
++      <div className="rounded-lg border border-primary/40 bg-selected p-4">
++        <h4 className="mb-2 font-medium text-primary">
+           {t('permissions.toolExamples.title')}
+         </h4>
+-        <ul className="space-y-1 text-sm text-blue-800 dark:text-blue-200">
+-          <li><code className="rounded bg-blue-100 px-1 dark:bg-blue-800">"Bash(git log:*)"</code> {t('permissions.toolExamples.bashGitLog')}</li>
+-          <li><code className="rounded bg-blue-100 px-1 dark:bg-blue-800">"Bash(git diff:*)"</code> {t('permissions.toolExamples.bashGitDiff')}</li>
+-          <li><code className="rounded bg-blue-100 px-1 dark:bg-blue-800">"Write"</code> {t('permissions.toolExamples.write')}</li>
+-          <li><code className="rounded bg-blue-100 px-1 dark:bg-blue-800">"Bash(rm:*)"</code> {t('permissions.toolExamples.bashRm')}</li>
++        <ul className="space-y-1 text-sm text-primary">
++          <li><code className="rounded bg-selected px-1">"Bash(git log:*)"</code> {t('permissions.toolExamples.bashGitLog')}</li>
++          <li><code className="rounded bg-selected px-1">"Bash(git diff:*)"</code> {t('permissions.toolExamples.bashGitDiff')}</li>
++          <li><code className="rounded bg-selected px-1">"Write"</code> {t('permissions.toolExamples.write')}</li>
++          <li><code className="rounded bg-selected px-1">"Bash(rm:*)"</code> {t('permissions.toolExamples.bashRm')}</li>
+         </ul>
+       </div>
+ 
 diff --git a/src/modules/settings/tabs/agents-settings/sections/content/ProviderPlugins.tsx b/src/modules/settings/tabs/agents-settings/sections/content/ProviderPlugins.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..18b576601d4179a8ebbc2f81b85b984fcc66766e
@@ -336,6 +751,69 @@ index 0000000000000000000000000000000000000000..18b576601d4179a8ebbc2f81b85b984f
 +    </section>
 +  );
 +}
+diff --git a/src/modules/settings/tabs/tasks-settings/TasksSettingsTab.tsx b/src/modules/settings/tabs/tasks-settings/TasksSettingsTab.tsx
+index 7ce8e33ae79f28ae03fadf6e6bb447e7f8dac6e0..dbf1d6bd257f02f9c373eeae3eae216f4fc702c0 100644
+--- a/src/modules/settings/tabs/tasks-settings/TasksSettingsTab.tsx
++++ b/src/modules/settings/tabs/tasks-settings/TasksSettingsTab.tsx
+@@ -52,7 +52,7 @@ export default function TasksSettingsTab() {
+                           href="https://github.com/eyaltoledano/claude-task-master"
+                           target="_blank"
+                           rel="noopener noreferrer"
+-                          className="inline-flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
++                          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-primary"
+                         >
+                           <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+                             <path fillRule="evenodd" d="M10 0C4.477 0 0 4.484 0 10.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0110 4.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.203 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.942.359.31.678.921.678 1.856 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0020 10.017C20 4.484 15.522 0 10 0z" clipRule="evenodd" />
+diff --git a/src/modules/settings/tests/notificationsSettingsTab.test.tsx b/src/modules/settings/tests/notificationsSettingsTab.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..d802011cb7f92ad0ea66de980e3d5634e6a63e71
+--- /dev/null
++++ b/src/modules/settings/tests/notificationsSettingsTab.test.tsx
+@@ -0,0 +1,44 @@
++import assert from 'node:assert/strict';
++
++import { cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { afterEach, test, vi } from 'vitest';
++
++import NotificationsSettingsTab from '@/modules/settings/tabs/NotificationsSettingsTab';
++
++vi.mock('react-i18next', () => ({
++  useTranslation: () => ({ t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key }),
++}));
++vi.mock('@/modules/settings/tabs/NotificationWebhookCard', () => ({ default: () => null }));
++vi.mock('@/shared/api', () => ({ api: { settings: { sendTestNotification: vi.fn() } } }));
++
++afterEach(cleanup);
++
++const row = { inApp: true, webPush: true, sound: true };
++
++test('each box is labelled by its row and column and changes only its own cell', () => {
++  const onChange = vi.fn();
++  const preferences = {
++    channels: { webPush: false, desktop: false },
++    events: {
++      responseReady: row, question: row, approval: row, scheduledSent: row,
++      scheduledFailed: row, backgroundDone: row, error: row,
++    },
++  };
++  render(
++    <NotificationsSettingsTab
++      notificationPreferences={preferences}
++      onNotificationPreferencesChange={onChange}
++      pushPermission="default"
++      isPushSubscribed={false}
++      isPushLoading={false}
++      onEnablePush={() => {}}
++      onDisablePush={() => {}}
++    />,
++  );
++
++  assert.equal(screen.getAllByRole('checkbox').length, 21);
++  fireEvent.click(screen.getByRole('checkbox', { name: 'Approval needed Sound' }));
++
++  assert.deepEqual(onChange.mock.calls[0][0].events.approval, { inApp: true, webPush: true, sound: false });
++  assert.deepEqual(onChange.mock.calls[0][0].events.question, row);
++});
 diff --git a/src/modules/settings/tests/providerCliVersion.test.tsx b/src/modules/settings/tests/providerCliVersion.test.tsx
 index 17b876eee1c13207ae84258082f5c4d9938ff18b..0f9633df5e1222aebedd5d011897d9edbe910ee0 100644
 --- a/src/modules/settings/tests/providerCliVersion.test.tsx

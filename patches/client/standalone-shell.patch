@@ -1,0 +1,10 @@
+diff --git a/src/modules/standalone-shell/index.ts b/src/modules/standalone-shell/index.ts
+index e0d2e387ca5c6851b664af6a3af6a88d262da4b5..188087123fbd30ed4887812900db9ca32d8974f9 100644
+--- a/src/modules/standalone-shell/index.ts
++++ b/src/modules/standalone-shell/index.ts
+@@ -1 +1,4 @@
+-export { default as StandaloneShell } from '@/modules/standalone-shell/StandaloneShell';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const StandaloneShell = lazy(() => import('@/modules/standalone-shell/StandaloneShell'));

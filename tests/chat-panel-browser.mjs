@@ -38,8 +38,8 @@ try {
     }
     await symlink(path.join(local, 'runtime', 'node_modules'), path.join(app, 'node_modules'));
     await symlink(built, path.join(app, 'dist'));
-    execFileSync(process.execPath, [path.join(local, 'install-ponytail.mjs')], { env: { PATH: process.env.PATH, HOME: home } });
-    execFileSync(process.execPath, [path.join(local, 'install-ponytail.mjs')], { env: { PATH: process.env.PATH, HOME: home } });
+    execFileSync(process.execPath, [path.join(local, 'install-plugins.mjs'), '--ponytail-only'], { env: { PATH: process.env.PATH, HOME: home } });
+    execFileSync(process.execPath, [path.join(local, 'install-plugins.mjs'), '--ponytail-only'], { env: { PATH: process.env.PATH, HOME: home } });
 
     const listener = createServer();
     await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
@@ -99,20 +99,17 @@ try {
     const page = await browser.newPage({ serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light' });
     await page.clock.setFixedTime(new Date('2026-12-01T16:10:00Z'));
     await page.addInitScript((value) => localStorage.setItem('auth-token', value), token);
-    await page.addInitScript(() => localStorage.setItem('quickSettingsPanel', JSON.stringify({ pinned: true, tab: 'settings' })));
-    await page.addInitScript(() => localStorage.setItem('CLOUDCLI_GITHUB_STARS', JSON.stringify({ count: 9000, timestamp: Date.now() })));
+    // Nothing may leave the app's own origin but the (routed) GitHub release check.
+    const releaseCheck = 'https://api.github.com/repos/alijvhr/DevNow/releases/latest';
+    const foreignRequests = [];
+    const appBugs = [];
+    page.on('request', (request) => {
+        const url = request.url();
+        if (!url.startsWith(origin + '/') && !/^(data|blob):/.test(url) && url !== releaseCheck) foreignRequests.push(url);
+    });
     await page.route(origin + '/health', (route) => route.fulfill({
         json: { status: 'ok', version: '0.0.0', installMode: 'npm' },
     }));
-    await page.route('https://api.github.com/repos/alijvhr/DevNow', (route) => route.fulfill({
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        json: { stargazers_count: 7 },
-    }));
-    let upstreamReleaseChecks = 0;
-    await page.route('https://api.github.com/repos/siteboon/claudecodeui/releases/latest', (route) => {
-        upstreamReleaseChecks += 1;
-        return route.abort();
-    });
     await page.route('https://api.github.com/repos/alijvhr/DevNow/releases/latest', (route) => route.fulfill({
         headers: { 'Access-Control-Allow-Origin': '*' },
         json: { tag_name: 'v0.0.0' },
@@ -167,12 +164,15 @@ try {
     } }));
     await page.route('**/api/plugins/claude-usage/rpc/live', (route) => {
         return route.fulfill({ json: {
-            limits: [{ kind: 'session', percent: 35 }, { kind: 'weekly_all', percent: 70 }],
+            limits: [{ kind: 'session', percent: 35 }, { kind: 'weekly_all', percent: 84 }],
         } });
     });
     let olderPromptPageRequested = false;
     let codexSubagentFinished = false;
-    await page.route(`**/api/providers/sessions/${sessions.codex}/messages**`, (route) => {
+    // The pane may fill itself with the oldest page early, which would leave no older tasks to load; hold it back.
+    let releaseOldestPage;
+    const oldestPageReleased = new Promise((resolve) => { releaseOldestPage = resolve; });
+    await page.route(`**/api/providers/sessions/${sessions.codex}/messages**`, async (route) => {
         const query = new URL(route.request().url()).searchParams;
         const complete = !query.has('limit');
         const offset = Number(query.get('offset'));
@@ -213,9 +213,10 @@ try {
         const pages = [latest, [oldPrompt, oldReply, latestPrompt], [firstPrompt, older]];
         const pageIndex = offset === 0 ? 0 : offset === latest.length ? 1 : 2;
         if (!complete && pageIndex === 1) olderPromptPageRequested = true;
+        if (!complete && pageIndex === 2) await oldestPageReleased;
         return route.fulfill({ json: {
             success: true,
-            data: { total: 9, hasMore: !complete && pageIndex < 2,
+            data: { total: 9, hasMore: !complete && pageIndex < 2, tokenUsage: { used: 9000, context: 3000, total: 10000 },
                 messages: complete ? [...pages].reverse().flat() : pages[pageIndex] },
         } });
     });
@@ -249,14 +250,44 @@ try {
         ],
     } }));
 
-    const devnowReleaseCheck = page.waitForRequest('https://api.github.com/repos/alijvhr/DevNow/releases/latest');
+    const byButton = (name) => page.getByRole('button', { name, exact: true });
+    const addLabel = 'Add files, commands and more';
+    const addMenu = page.getByRole('menu', { name: addLabel, exact: true });
+    const openAddMenu = () => byButton(addLabel).click();
+    const chooseAdd = async (name, role = 'menuitem') => {
+        await openAddMenu();
+        await addMenu.getByRole(role, { name, exact: true }).click();
+    };
+    const chatOptions = byButton('Chat options and tools');
+    const chooseChatOption = async (name, role = 'menuitem') => {
+        await chatOptions.click();
+        await page.getByRole(role, { name, exact: true }).click();
+    };
+    // The level is read once each time the menu opens.
+    const expectPonytailLevel = async (name) => {
+        await openAddMenu();
+        await addMenu.getByRole('menuitemradio', { name, exact: true, checked: true }).waitFor();
+        await page.keyboard.press('Escape');
+        await addMenu.waitFor({ state: 'hidden' });
+    };
+    const usageButton = page.getByRole('button', { name: /of context used\. Show context and limits$/ });
+    const usageReport = page.getByRole('region', { name: 'Token usage report', exact: true });
+    const meter = (name) => usageReport.getByRole('progressbar', { name, exact: true });
+    const copiedSessionId = async () => {
+        await page.evaluate(() => {
+            window.copiedSessionId = null;
+            navigator.clipboard.writeText = async (text) => { window.copiedSessionId = text; };
+        });
+        await chooseChatOption('Copy session ID');
+        return page.evaluate(() => window.copiedSessionId);
+    };
+
+    const devnowReleaseCheck = page.waitForRequest(releaseCheck);
     const pendingCodexId = page.waitForResponse(origin + `/api/providers/sessions/${sessions.codex}/provider-id`);
     await page.goto(origin + '/session/' + sessions.codex);
     await devnowReleaseCheck;
     assert.equal((await pendingCodexId).status(), 409);
-    assert.equal(upstreamReleaseChecks, 0);
-    await page.getByRole('button', { name: 'ultra', pressed: true, exact: true }).waitFor();
-    await page.locator(`header button[data-session-id="${sessions.codex}"]`).waitFor();
+    await expectPonytailLevel('Ultra');
     const nativeCodexId = '01a00000-0000-7000-8000-000000000001';
     const fixtureDatabase = new DatabaseSync(path.join(home, 'auth.db'));
     fixtureDatabase.exec('PRAGMA busy_timeout = 5000');
@@ -270,59 +301,55 @@ try {
         kind: 'session_upserted', provider: 'codex', sessionId: sessions.codex, providerSessionId: nativeCodexId,
         session: { id: sessions.codex, summary: 'Test codex' }, project: null,
     }));
-    const codexTitleId = page.locator(`header button[data-session-id="${nativeCodexId}"]`);
-    await codexTitleId.waitFor();
-    await page.evaluate(() => {
-        navigator.clipboard.writeText = async (text) => { window.copiedSessionId = text; };
+    assert.equal(await copiedSessionId(), nativeCodexId);
+
+    // The context button opens the limits; the token report is fetched only once its details are opened.
+    const usageRequests = [];
+    await page.route(`**/api/system/usage-report/${sessions.codex}`, (route) => {
+        usageRequests.push(route.request().url());
+        return route.fulfill({ json: {
+            provider: 'codex', estimated: true, contextHint: null,
+            totals: { input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, turns: 1, requests: 2, subagentInput: 0, subagentOutput: 0 },
+            turns: [{ n: 1, at: null, prompt: 'Check the migration', input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, requests: 2, subagent: { input: 0, output: 0, requests: 0 } }],
+            context: { source: 'estimate', model: 'gpt', total: 3000, max: 10000, categories: [{ id: 'system', name: 'System prompt', tokens: 3000, kind: 'used' }],
+                memoryFiles: [{ path: '/work/AGENTS.md', type: 'Project', tokens: 100 }], skills: [], agents: [], mcpTools: [], plugins: [] },
+        } });
     });
-    await codexTitleId.click();
-    assert.equal(await page.evaluate(() => window.copiedSessionId), nativeCodexId);
-    const info = page.getByRole('button', { name: 'Chat information', exact: true });
-    const informationPanel = page.getByRole('region', { name: 'Chat information', exact: true });
-    const exportButton = page.getByRole('button', { name: 'Export conversation', exact: true });
-    const openInformation = async () => {
-        await info.click();
-        await informationPanel.waitFor();
-    };
-    assert.equal(await informationPanel.count(), 0);
-    // The info button sits beside the schedule button in the composer toolbar.
-    assert.ok(await info.evaluate((element) => element.previousElementSibling?.getAttribute('aria-label') === 'Schedule this message'));
-    assert.equal(await page.getByRole('button', { name: 'Show usage', exact: true }).count(), 0);
-    await exportButton.waitFor();
-    const codexFive = page.getByRole('progressbar', { name: 'Codex 5h usage' });
-    await codexFive.waitFor({ timeout: 20_000 });
-    assert.equal(await codexFive.getAttribute('aria-valuenow'), '25');
-    const weekly = page.getByRole('progressbar', { name: 'Codex Weekly usage' });
-    assert.equal(await weekly.getAttribute('aria-valuenow'), '60');
-    assert.equal(await weekly.getAttribute('aria-valuetext'), '60% used. Resets in 3d 4h, Friday 8:10pm.');
-    await page.locator('time').filter({ hasText: /^3d 4h, Friday 8:10pm$/ }).waitFor();
-    await openInformation();
-    assert.equal(await informationPanel.getByRole('progressbar').count(), 0);
-    assert.equal(await informationPanel.getByRole('button', { name: /Agent tasks|Show token usage|Export conversation/ }).count(), 0);
-    await page.keyboard.press('Escape');
-    await informationPanel.waitFor({ state: 'hidden' });
-    assert.equal(await info.getAttribute('aria-expanded'), 'false');
-    await page.getByRole('button', { name: 'Show token usage', exact: true }).click();
-    const tokenUsage = page.getByRole('region', { name: 'Token usage report', exact: true });
-    await tokenUsage.waitFor();
+    await usageButton.click();
+    await meter('5-hour limit').waitFor({ timeout: 20_000 });
+    await meter('Context').waitFor();
+    assert.equal(await meter('5-hour limit').getAttribute('aria-valuenow'), '25');
+    assert.equal(await meter('Weekly limit').getAttribute('aria-valuenow'), '60');
+    await usageReport.getByText('Resets in 3d 4h, Friday 8:10pm', { exact: true }).waitFor();
+    assert.doesNotMatch(await usageButton.innerText(), /limit/);
+    assert.equal(await usageButton.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(usageRequests.length, 0);
+    await usageReport.getByText('Token details', { exact: true }).click();
+    await usageReport.getByRole('definition').filter({ hasText: '12.3k' }).waitFor();
+    await usageReport.getByText('Estimated', { exact: true }).waitFor();
+    await usageReport.getByText('System prompt').waitFor();
+    assert.equal(await usageReport.getByText('Recount exactly').count(), 0);
+    const box = await usageReport.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width);
+    const before = usageRequests.length;
+    await page.evaluate((id) => window.dispatchEvent(new CustomEvent('devnow:context-usage', { detail: id })), sessions.codex);
+    await delay(300);
+    assert.equal(usageRequests.length, before + 1);
     await page.keyboard.press('Escape');
-    await tokenUsage.waitFor({ state: 'hidden' });
+    await usageReport.waitFor({ state: 'hidden' });
+    await page.unroute(`**/api/system/usage-report/${sessions.codex}`);
 
     const chatTab = page.getByRole('tab', { name: 'Chat', exact: true });
     for (const [name, label] of informationPlugins) {
         assert.equal(await page.getByRole('tab', { name: label, exact: true }).count(), 0);
-        await openInformation();
-        await informationPanel.getByRole('button', { name: label, exact: true }).click();
+        await chooseChatOption(label, 'menuitemradio');
         if (fixturePlugins.has(name)) await page.getByText(`${name}: ${sessions.codex}`, { exact: true }).waitFor();
-        else await page.locator('[role="tab"][aria-label="Chat"][aria-selected="false"]').waitFor();
+        else await page.locator('[role="tab"][aria-selected="false"]').filter({ hasText: /^Chat$/ }).waitFor();
         assert.equal(await chatTab.getAttribute('tabindex'), '0');
         await chatTab.click();
-        await informationPanel.waitFor({ state: 'hidden' });
     }
     await page.getByRole('heading', { name: 'DevNow', exact: true }).waitFor();
-    // The star badge no longer takes space in the sidebar header; it stays in Settings > About.
-    assert.equal(await page.getByRole('link', { name: /^Star\b/ }).count(), 0);
     assert.doesNotMatch(await page.title(), /CloudCLI/);
 
     const pane = page.locator('.chat-messages-pane');
@@ -346,51 +373,12 @@ try {
     assert.ok(olderPromptPageRequested);
     assert.equal(await pane.getByText('Check the migration', { exact: true }).count(), 1);
 
-    await openInformation();
-    await informationPanel.getByRole('button', { name: 'Scheduled Prompt', exact: true }).locator('svg.lucide-clock').waitFor();
-    await page.keyboard.press('Escape');
-    // The context counter opens the token usage report, refetched on a context_usage status.
-    const usageRequests = [];
-    await page.route(`**/api/system/usage-report/${sessions.codex}`, (route) => {
-        usageRequests.push(route.request().url());
-        return route.fulfill({ json: {
-            provider: 'codex', estimated: true, contextHint: null,
-            totals: { input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, turns: 1, requests: 2, subagentInput: 0, subagentOutput: 0 },
-            turns: [{ n: 1, at: null, prompt: 'Check the migration', input: 12345, output: 678, cacheRead: 0, cacheWrite: 0, reasoning: 0, requests: 2, subagent: { input: 0, output: 0, requests: 0 } }],
-            context: { source: 'estimate', model: 'gpt', total: 3000, max: 10000, categories: [{ id: 'system', name: 'System prompt', tokens: 3000, kind: 'used' }],
-                memoryFiles: [{ path: '/work/AGENTS.md', type: 'Project', tokens: 100 }], skills: [], agents: [], mcpTools: [], plugins: [] },
-        } });
-    });
-    const usageButton = page.getByRole('button', { name: 'Show token usage', exact: true }).last();
-    const usageReport = page.getByRole('region', { name: 'Token usage report', exact: true });
-    await usageButton.click();
-    await usageReport.getByRole('definition').filter({ hasText: '12.3k' }).waitFor();
-    assert.equal(await usageButton.getAttribute('aria-expanded'), 'true');
-    await usageReport.getByText('Estimated', { exact: true }).waitFor();
-    await usageReport.getByText('System prompt').waitFor();
-    assert.equal(await usageReport.getByText('Recount exactly').count(), 0);
-    const box = await usageReport.boundingBox();
-    assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width);
-    const before = usageRequests.length;
-    await page.evaluate((id) => window.dispatchEvent(new CustomEvent('devnow:context-usage', { detail: id })), sessions.codex);
-    await delay(300);
-    assert.equal(usageRequests.length, before + 1);
-    await page.keyboard.press('Escape');
-    assert.equal(await usageReport.isVisible(), false);
-    await page.unroute(`**/api/system/usage-report/${sessions.codex}`);
-    assert.equal(await page.locator('a[title="Join Community"], a[href="https://discord.gg/buxwujPNRE"]').count(), 0);
-    const restartWarning = 'Update installed — restart the server to apply';
-    assert.equal(await page.getByText(restartWarning, { exact: true }).count(), 0);
-    await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-    assert.equal(await page.getByRole('link', { name: 'Join Community', exact: true }).count(), 0);
-    assert.equal(await page.getByLabel(restartWarning, { exact: true }).count(), 0);
-    await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+    await byButton('Hide sidebar').click();
+    await byButton('Show sidebar').click();
 
-    const quickSettingsHandle = page.getByRole('button', { name: /^(Open|Close) settings panel$/i });
-    assert.equal(await quickSettingsHandle.count(), 0);
-    assert.equal(await page.getByRole('heading', { name: 'Quick Settings', exact: true }).count(), 0);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await byButton('Settings').click();
+    await page.getByRole('menuitem', { name: 'All settings', exact: true }).click();
+    await byButton('Appearance').click();
     const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
     assert.equal(await theme.inputValue(), 'system');
     await theme.selectOption('dark');
@@ -403,12 +391,12 @@ try {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.waitForFunction(() => !document.documentElement.classList.contains('dark'));
     await page.keyboard.press('Escape');
-    console.log('DevNow branding, repository stars, usage weekday, theme switching, and Quick Settings removal verified in Chromium.');
+    console.log('DevNow branding, context and limits, information tools, and theme switching verified in Chromium.');
 
-    const idleTasks = page.getByRole('button', { name: 'Agent tasks (0)', exact: true });
+    const taskButton = page.getByRole('button', { name: /^\d+ agent tasks?$/ });
     const codexTasksStrip = page.getByRole('status', { name: 'Background tasks', exact: true });
     await codexTasksStrip.waitFor();
-    await page.getByRole('button', { name: 'Agent tasks (1)', exact: true }).click();
+    await byButton('1 agent task').click();
     const popup = page.getByRole('dialog', { name: 'Subagents and background tasks' });
     await popup.getByText('Test migration agent', { exact: true }).waitFor();
     // This completion is only recorded in history; the socket emits no event.
@@ -428,16 +416,19 @@ try {
     await agentDialog.getByRole('button', { name: 'Back to tasks' }).click();
     await popup.getByRole('button', { name: 'Load older tasks', exact: true }).click();
     await popup.getByText('Earlier research agent', { exact: true }).waitFor();
+    releaseOldestPage();
     await popup.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await popup.count(), 0);
-    await idleTasks.waitFor();
-    assert.equal(await idleTasks.getByRole('img', { name: 'Active tasks' }).count(), 0);
-    await exportButton.click();
+    await taskButton.waitFor({ state: 'detached' });
+    await chooseChatOption('Export chat');
+    const exportDialog = page.getByRole('dialog');
+    for (const format of [/^Web page/, /^JSON/]) await exportDialog.getByRole('button', { name: format }).waitFor();
     const download = page.waitForEvent('download');
-    await page.getByRole('menuitem', { name: /^Markdown/ }).click();
+    await exportDialog.getByRole('button', { name: /^Markdown/ }).click();
     assert.match((await download).suggestedFilename(), /\.md$/);
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Audit', exact: true }).click();
+    if (await exportDialog.count()) await page.keyboard.press('Escape');
+    await exportDialog.waitFor({ state: 'hidden' });
+    await chooseAdd('Audit project');
     for (let attempt = 0; attempt < 50 && !outbound.length; attempt += 1) await delay(100);
     assert.deepEqual(outbound.map(({ sessionId, content }) => ({ sessionId, content })), [
         { sessionId: sessions.codex, content: '$ponytail-audit' },
@@ -531,8 +522,20 @@ try {
 
     const desktopViewport = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await quickSettingsHandle.count(), 0);
-    assert.ok(await codexTitleId.evaluate((button) => button.scrollWidth <= button.clientWidth));
+    const tabBoxes = await Promise.all(['Chat', 'Terminal', 'Files', 'Changes']
+        .map((name) => page.getByRole('tab', { name, exact: true }).boundingBox()));
+    const optionsBox = await chatOptions.boundingBox();
+    assert.ok(tabBoxes.every((tab) => tab.y === tabBoxes[0].y && tab.y >= optionsBox.y + optionsBox.height && tab.x + tab.width <= 390),
+        JSON.stringify(tabBoxes));
+    await byButton('Open menu').click();
+    const chatList = page.getByRole('navigation', { name: 'Chats and projects' });
+    await chatList.waitFor();
+    assert.equal(Math.round((await chatList.boundingBox()).width), 390);
+    const bottomNewChat = chatList.getByRole('button', { name: 'New chat', exact: true }).filter({ visible: true });
+    assert.equal(await bottomNewChat.count(), 1);
+    assert.ok((await bottomNewChat.boundingBox()).y > 700);
+    await byButton('Hide sidebar').click();
+    await chatList.waitFor({ state: 'hidden' });
     await scrollIntoTurn('2026-12-01T14:10:00Z', 200);
     await waitForPromptAtTop('Research the migration.');
     await jumpToLatest.click();
@@ -540,7 +543,6 @@ try {
     await page.setViewportSize(desktopViewport);
     // A small scroll up from the end of an opened chat holds while a reply streams.
     await page.goto(origin + '/session/' + sessions.codex);
-    await codexTitleId.waitFor();
     const gapToEnd = () => pane.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
     await page.waitForFunction(() => {
         const viewport = document.querySelector('.chat-messages-pane');
@@ -558,7 +560,7 @@ try {
     await pane.getByText('Streamed while reading 10.', { exact: true }).waitFor();
     await delay(300);
     assert.ok(await gapToEnd() >= 15, 'The streamed reply pulled the view back to the end.');
-    console.log('Sticky prompt handoff across four turns, chat information and export, sidebar, and Scheduled Prompt icon verified in Chromium.');
+    console.log('Sticky prompt handoff across four turns, export, sidebar, and the phone layout verified in Chromium.');
 
     const sendCodexToolEvent = (event) => chatSocket.send(JSON.stringify({
         sessionId: sessions.codex, provider: 'codex', timestamp: new Date().toISOString(), ...event,
@@ -594,21 +596,16 @@ try {
     console.log('Chromium verified that Codex tool progress and completion update a single transcript row.');
 
     await page.goto(origin + '/session/' + sessions.claude);
-    await page.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
-    // The header shows the provider's session id, so other sessions can reference this one.
-    await page.locator('[data-session-id="native-test-claude"]').filter({ hasText: 'native-test-claude' }).waitFor();
-    await info.focus();
-    await page.keyboard.press('Enter');
-    await informationPanel.waitFor();
+    await expectPonytailLevel('Full');
+    assert.equal(await copiedSessionId(), 'native-test-claude');
+    await usageButton.filter({ hasText: 'Weekly limit 84%' }).waitFor({ timeout: 20_000 });
+    await usageButton.click();
+    assert.equal(await meter('5-hour limit').getAttribute('aria-valuenow'), '35');
+    assert.equal(await meter('Weekly limit').getAttribute('aria-valuenow'), '84');
     await page.keyboard.press('Escape');
-    await informationPanel.waitFor({ state: 'hidden' });
-    const claudeFive = page.getByRole('progressbar', { name: 'Claude 5h usage' });
-    await claudeFive.waitFor({ timeout: 20_000 });
-    assert.equal(await claudeFive.getAttribute('aria-valuenow'), '35');
-    assert.equal(await page.getByRole('progressbar', { name: 'Claude Weekly usage' }).getAttribute('aria-valuenow'), '70');
-    assert.equal(await codexFive.count(), 0);
-    const activeTasks = page.getByRole('button', { name: /Agent tasks \(1\)/ });
-    await activeTasks.getByRole('img', { name: 'Active tasks' }).waitFor();
+    await usageReport.waitFor({ state: 'hidden' });
+    const activeTasks = byButton('1 agent task');
+    await activeTasks.waitFor();
     await page.getByRole('status', { name: 'Background tasks', exact: true })
         .getByText('Run test suite', { exact: true }).waitFor();
     // During background work Steer sends into the held process instead of replacing it.
@@ -631,7 +628,7 @@ try {
     await popup.getByRole('region', { name: 'Background tasks', exact: true }).waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await popup.waitFor({ state: 'hidden' });
-    await idleTasks.waitFor();
+    await taskButton.waitFor({ state: 'detached' });
     const draft = page.locator('form .cm-content[contenteditable=true]').first();
     for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme });
@@ -710,34 +707,37 @@ try {
     assert.equal(await header.innerText(), '```js');
     await page.keyboard.press('Control+A');
     await page.keyboard.insertText('Keep this draft');
-    await page.setViewportSize({ width: 320, height: 720 });
-    const mobileBar = page.locator('[data-chat-controls]');
-    const mobileUsage = mobileBar.getByRole('button', { name: 'Usage', exact: true });
-    const mobilePonytail = mobileBar.getByRole('button', { name: /^Ponytail\s*full$/i });
-    await mobilePonytail.waitFor();
-    const controlBoxes = await Promise.all([mobileUsage, mobilePonytail, idleTasks].map((control) => control.boundingBox()));
-    assert.ok(controlBoxes.every((box) => box && Math.abs(box.y + box.height / 2 - controlBoxes[0].y - controlBoxes[0].height / 2) <= 1 && box.x + box.width <= 320));
-    assert.ok((await mobileBar.boundingBox()).height <= 40);
-    assert.equal(await claudeFive.isVisible(), false);
-    await mobileUsage.click();
-    await page.getByRole('dialog', { name: 'Subscription usage' }).getByRole('progressbar', { name: 'Claude 5h usage' }).waitFor();
+    // Every composer control keeps a usable size on a phone, also while a limit warning shows.
+    for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 720 });
+        await usageButton.filter({ hasText: 'Weekly limit 84%' }).waitFor();
+        const controls = [byButton(addLabel), byButton('Select model and reasoning effort'), page.getByRole('button', { name: /^Ask first/ }), usageButton, byButton('Send')];
+        const boxes = await Promise.all(controls.map((control) => control.boundingBox()));
+        if (!boxes.every((box, index) => box && box.width >= 36 && box.x >= 0 && box.x + box.width <= width
+            && (index === 0 || box.x >= boxes[index - 1].x + boxes[index - 1].width - 1))) {
+            appBugs.push(`${width}px composer row squeezed or overlapping (widths add, model, permission, usage, send): ${boxes.map((box) => box && Math.round(box.width))}`);
+        }
+    }
+    // The menu steps run at 390px so that they do not depend on the 320px layout.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await usageButton.click();
+    await meter('5-hour limit').waitFor();
     await page.keyboard.press('Escape');
-    await idleTasks.click();
+    await chooseChatOption('Agent tasks');
     await popup.getByText('No active tasks.', { exact: true }).waitFor();
     await popup.getByRole('button', { name: 'Close', exact: true }).click();
-    await mobilePonytail.click();
-    const mobileCommands = page.getByRole('dialog', { name: 'Ponytail' });
-    await mobileCommands.getByRole('button', { name: 'full', pressed: true, exact: true }).waitFor();
-    await mobileCommands.getByRole('button', { name: 'Review', exact: true }).waitFor();
-    await mobileCommands.getByRole('button', { name: 'Audit', exact: true }).waitFor();
-    await mobileCommands.getByRole('button', { name: /^lite$/i }).click();
-    await mobileCommands.waitFor({ state: 'hidden' });
+    await openAddMenu();
+    await addMenu.getByRole('menuitemradio', { name: 'Full', exact: true, checked: true }).waitFor();
+    await addMenu.getByRole('menuitem', { name: 'Review changes', exact: true }).waitFor();
+    await addMenu.getByRole('menuitem', { name: 'Audit project', exact: true }).waitFor();
+    await addMenu.getByRole('menuitemradio', { name: 'Lite', exact: true }).click();
+    await addMenu.waitFor({ state: 'hidden' });
     for (let attempt = 0; attempt < 50 && outbound.length < 2; attempt += 1) await delay(100);
     assert.equal(outbound.at(-1)?.content, '/ponytail:ponytail lite');
     assert.equal(outbound.at(-1)?.sessionId, sessions.claude);
     assert.equal(await draft.innerText(), 'Keep this draft');
     await page.setViewportSize(desktopViewport);
-    await page.getByRole('button', { name: 'lite', pressed: true, exact: true }).waitFor();
+    await expectPonytailLevel('Lite');
     // A reload right after typing, before the save debounce, keeps the draft.
     await draft.click();
     await page.keyboard.press('End');
@@ -745,7 +745,30 @@ try {
     await page.reload();
     await page.waitForFunction(() => document.querySelector('form .cm-content')?.innerText === 'Keep this draft now');
     await rm(claudeMode);
-    await page.getByRole('button', { name: 'off', pressed: true, exact: true }).waitFor();
+    await expectPonytailLevel('Off');
+
+    // A chat that waits on the user is flagged everywhere and one tap away.
+    const sendWaiting = (waiting) => chatSocket.send(JSON.stringify({ kind: 'waiting_sessions_changed', waiting }));
+    const waitingHeader = page.getByTestId('needs-you-header');
+    sendWaiting([{ sessionId: sessions.codex, kind: 'approval', since: Date.now(), label: 'Bash' }]);
+    await waitingHeader.waitFor();
+    await page.getByTestId('active-now').getByText('Needs you', { exact: true }).waitFor();
+    await byButton('Hide sidebar').click();
+    await page.getByTestId('needs-you-rail').filter({ hasText: '1' }).waitFor();
+    await byButton('Show sidebar').click();
+    await waitingHeader.click();
+    await page.waitForURL(origin + '/session/' + sessions.codex);
+    sendWaiting([]);
+    await page.getByTestId('needs-you').first().waitFor({ state: 'detached' });
+    assert.equal(await waitingHeader.count(), 0);
+
+    chatSocket.send(JSON.stringify({
+        kind: 'notification', id: 'done', event: 'responseReady', title: 'Claude chat finished', body: 'Response ready',
+        sessionId: sessions.claude, provider: 'claude', toast: true, sound: false, createdAt: new Date().toISOString(),
+    }));
+    await page.getByRole('button', { name: /^Claude chat finished/ }).click();
+    await page.waitForURL(origin + '/session/' + sessions.claude);
+    console.log('Chromium verified the waiting badge and the notification toast.');
     console.log('Chat panel verified in Chromium for both providers, including task isolation and native command routing.');
 
     const largeFolder = path.join(project, 'src', 'large');
@@ -794,9 +817,7 @@ try {
     await writeFile(ordinaryFile, 'not a directory');
 
     for (const [directory, outcome] of [[existing, 'opened'], [existing, 'opened'], [project, 'opened'], [created, 'created']]) {
-        const openProject = page.getByRole('button', { name: 'Open/Create Project', exact: true });
-        assert.equal(await openProject.locator('svg.lucide-folder-open').count(), 1);
-        await openProject.click();
+        await byButton('Add project').click();
         await page.getByPlaceholder('/path/to/project/workspace').fill(directory);
         await page.getByRole('button', { name: 'Next', exact: true }).click();
         const submit = page.getByRole('button', { name: 'Open or Create Project', exact: true });
@@ -866,26 +887,28 @@ try {
     const schedulingTime = new Date();
     await page.clock.setFixedTime(schedulingTime);
     const outboundBeforeScheduling = outbound.length;
-    const newChat = page.getByRole('button', { name: 'New Session', exact: true });
-    const scheduleButton = page.getByRole('button', { name: 'Schedule this message', exact: true });
-    const scheduleMenu = page.getByRole('menu', { name: 'Schedule this message', exact: true });
+    const newChat = byButton('New chat').first();
+    const listOption = async (name) => {
+        await byButton('List options').click();
+        await page.getByRole('menuitemradio', { name, exact: true }).click();
+    };
     const nextSchedule = () => page.waitForResponse((response) =>
         new URL(response.url()).pathname === '/api/scheduled-messages' && response.request().method() === 'POST');
-    const scheduleInFifteen = () => scheduleMenu.getByRole('menuitemradio', { name: /In 15 minutes/ }).click();
+    const scheduleInFifteen = () => addMenu.getByRole('menuitem', { name: /In 15 minutes/ }).click();
     const cancelScheduled = page.getByRole('button', { name: 'Cancel scheduled message', exact: true });
     const scheduledCard = (text) => cancelScheduled.locator('..').filter({ hasText: text });
-    const projectsTab = page.getByRole('button', { name: 'Projects', exact: true });
-    const conversationsTab = page.getByRole('button', { name: 'Conversations', exact: true });
+    // An empty editor shows its placeholder, so read the source.
+    const draftText = () => page.locator('form textarea[aria-hidden="true"]').inputValue();
     const startScheduling = async (text, showConversations = false) => {
-        await projectsTab.click();
+        await listOption('Group by project');
         await newChat.click();
         await page.waitForURL(origin + '/');
         if (showConversations) {
-            await conversationsTab.click();
+            await listOption('Most recent first');
             await page.getByTestId('recent-conversations-list').getByRole('link').first().waitFor();
         }
         await markdownDraft.fill(text);
-        await scheduleButton.click();
+        await chooseAdd(/^Send later/);
     };
     const confirmScheduled = async (response, text, when) => {
         assert.equal(response.status(), 201);
@@ -895,8 +918,8 @@ try {
         assert.equal(data.status, 'pending');
         await page.waitForURL(origin + '/session/' + data.sessionId);
         await scheduledCard(text).waitFor();
-        await scheduleMenu.waitFor({ state: 'hidden' });
-        assert.ok(await scheduleButton.isDisabled(), 'The saved draft should clear from the composer.');
+        await addMenu.waitFor({ state: 'hidden' });
+        assert.equal((await draftText()).trim(), '', 'The saved draft should clear from the composer.');
         return data;
     };
     const dueInFifteen = new Date(schedulingTime.getTime() + 15 * 60_000).toISOString();
@@ -971,26 +994,25 @@ try {
     const { sessionId: retrySessionId } = failure.request().postDataJSON();
     assert.notEqual(retrySessionId, firstScheduled.sessionId);
     await page.waitForURL(origin + '/session/' + retrySessionId);
-    await scheduleMenu.getByRole('alert').filter({ hasText: 'Could not schedule this message' }).waitFor();
+    await addMenu.getByRole('alert').filter({ hasText: 'Could not schedule this message' }).waitFor();
     await page.waitForFunction((text) => document.querySelector('form .cm-content')?.textContent === text, retryDraft);
     await page.unroute(scheduleEndpoint);
     const pickedTime = new Date(schedulingTime.getTime() + 60 * 60_000).toISOString().slice(0, 16);
-    await scheduleMenu.getByLabel('Or pick a time').fill(pickedTime);
+    await addMenu.getByLabel('Or pick a time').fill(pickedTime);
     const retrySchedule = nextSchedule();
-    await scheduleMenu.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await addMenu.getByRole('button', { name: 'Schedule', exact: true }).click();
     const retried = await confirmScheduled(await retrySchedule, retryDraft, new Date(pickedTime + 'Z').toISOString());
     assert.equal(retried.sessionId, retrySessionId);
     assert.equal(outbound.length, outboundBeforeScheduling);
     console.log('Chromium verified scheduling a first message, editing its text and time, retrying failed saves, and reloading and cancelling it.');
 
-    await projectsTab.click();
+    await listOption('Group by project');
     await newChat.click();
     await page.waitForURL(origin + '/');
     const freshDraft = 'Keep this draft when Ponytail starts a new chat';
     await markdownDraft.fill(freshDraft);
-    const ponytailCommand = page.getByRole('group', { name: 'Ponytail actions' }).getByRole('button', { name: 'lite', exact: true });
     const newPonytailSession = page.waitForURL(/\/session\//);
-    await ponytailCommand.click();
+    await chooseAdd('Lite', 'menuitemradio');
     await newPonytailSession;
     await page.waitForFunction((text) => document.querySelector('form .cm-content')?.textContent === text, freshDraft);
     for (let attempt = 0; attempt < 50 && outbound.length === outboundBeforeScheduling; attempt += 1) await delay(100);
@@ -1002,32 +1024,38 @@ try {
     await mkdir(otherProject);
     await post('/api/projects/create-project', { path: otherProject, customName: 'Second Project' }, token);
     await page.reload();
-    await projectsTab.click();
-    const firstGrip = page.getByRole('button', { name: 'Reorder Chat Panel Test', exact: true });
-    const secondGrip = page.getByRole('button', { name: 'Reorder Second Project', exact: true });
-    const grips = page.getByRole('button', { name: /^Reorder / });
-    await firstGrip.waitFor();
-    await secondGrip.waitFor();
-    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
+    await listOption('Group by project');
+    const rows = page.getByTestId('project-row');
+    const firstRow = rows.filter({ hasText: 'Chat Panel Test' });
+    const secondRow = rows.filter({ hasText: 'Second Project' });
+    await secondRow.waitFor();
+    // Projects created by the wizard above are listed too; only the relative order of these two matters.
+    const order = async () => (await rows.allInnerTexts()).map((text) => /Chat Panel Test|Second Project/.exec(text)?.[0]).filter(Boolean);
+    assert.deepEqual(await order(), ['Chat Panel Test', 'Second Project']);
     const orderSaved = () => page.waitForResponse((response) =>
         response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/user/preferences');
     const savedDrop = orderSaved();
-    await secondGrip.hover();
+    await secondRow.hover();
     await page.mouse.down();
-    await firstGrip.hover();
+    await firstRow.hover();
     // Chromium can require a second move over the drop target to issue dragover.
-    await firstGrip.hover({ position: { x: 8, y: 8 } });
+    await firstRow.hover({ position: { x: 8, y: 8 } });
     await page.mouse.up();
     assert.ok((await savedDrop).ok());
-    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Second Project');
+    assert.deepEqual(await order(), ['Second Project', 'Chat Panel Test']);
     await page.reload();
-    await secondGrip.waitFor();
-    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Second Project');
-    const savedKey = orderSaved();
-    await secondGrip.press('ArrowDown');
-    assert.ok((await savedKey).ok());
-    assert.equal(await grips.first().getAttribute('aria-label'), 'Reorder Chat Panel Test');
-    console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and keyboard.');
+    await secondRow.waitFor();
+    assert.deepEqual(await order(), ['Second Project', 'Chat Panel Test']);
+    const savedMove = orderSaved();
+    await secondRow.hover();
+    await byButton('Options for Second Project').click();
+    await page.getByRole('menuitem', { name: 'Move down', exact: true }).click();
+    assert.ok((await savedMove).ok());
+    await page.waitForFunction(() => {
+        const names = Array.from(document.querySelectorAll('[data-testid="project-row"]'), (row) => row.textContent);
+        return names.findIndex((name) => name.includes('Chat Panel Test')) < names.findIndex((name) => name.includes('Second Project'));
+    });
+    console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and menu.');
 
     const questionSession = (await post('/api/providers/sessions', {
         provider: 'codex', projectPath: project, initialMessage: 'Async question fixture',
@@ -1074,7 +1102,7 @@ try {
     assert.ok(!questionHistory.messages.some(({ toolId }) => toolId === 'question-fixture'));
     assert.equal(questionHistory.pendingCodexQuestions[0].toolId, 'question-fixture');
     await page.reload();
-    const answerChoice = page.getByRole('button', { name: /Europe/ });
+    const answerChoice = page.getByRole('radio', { name: /Europe/ });
     await answerChoice.waitFor();
     assert.equal(await pane.getByText('Skipped', { exact: true }).count(), 0);
     await answerChoice.click();
@@ -1107,7 +1135,7 @@ try {
         kind: 'tool_use', id: 'live-question', toolId: 'live-question', toolName: 'AskUserQuestion', status: 'completed',
         toolInput: { itemId: 'live-question', questions: [{ question: 'Name the region', options: [], index: 0 }] },
     });
-    await page.getByRole('button', { name: /Other/ }).click();
+    await page.getByRole('radio', { name: /Other/ }).click();
     await page.getByPlaceholder(/answer/i).fill('Pacific');
     await page.getByRole('button', { name: /^Submit/ }).click();
     for (let attempt = 0; !asyncQuestionSteer && attempt < 30; attempt += 1) await delay(100);
@@ -1127,6 +1155,8 @@ try {
     await page.getByRole('button', { name: 'Later' }).click();
     await page.getByText('DevNow 9.9.9 is available').waitFor({ state: 'detached' });
     console.log('Chromium verified the new-version notice.');
+    assert.deepEqual(foreignRequests, []);
+    assert.deepEqual(appBugs, []);
 
 } finally {
     await browser?.close();

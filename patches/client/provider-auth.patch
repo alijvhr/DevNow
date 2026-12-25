@@ -1,0 +1,20 @@
+diff --git a/src/modules/provider-auth/ProviderLoginModal.tsx b/src/modules/provider-auth/ProviderLoginModal.tsx
+index 7d8186f16d036f975a19759a1b0c79273f39cb0b..b08a44ac374ff1516ee02e1a6edf9a3cd6ecee1e 100644
+--- a/src/modules/provider-auth/ProviderLoginModal.tsx
++++ b/src/modules/provider-auth/ProviderLoginModal.tsx
+@@ -1,3 +1,4 @@
++import { Suspense } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { X } from 'lucide-react';
+ 
+@@ -110,7 +111,9 @@ export default function ProviderLoginModal({
+         </div>
+ 
+         <div className="flex-1 overflow-hidden">
+-          <StandaloneShell project={DEFAULT_PROJECT_FOR_EMPTY_SHELL} command={command} onComplete={handleComplete} minimal={true} />
++          <Suspense fallback={null}>
++            <StandaloneShell project={DEFAULT_PROJECT_FOR_EMPTY_SHELL} command={command} onComplete={handleComplete} minimal={true} />
++          </Suspense>
+         </div>
+       </div>
+     </div>

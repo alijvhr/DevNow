@@ -1,0 +1,1383 @@
+diff --git a/src/modules/quick-settings-panel/QuickSettingsCommandsTab.tsx b/src/modules/quick-settings-panel/QuickSettingsCommandsTab.tsx
+deleted file mode 100644
+index 82f67410d13ec4c6b48cbbb187d5df82569994c0..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsCommandsTab.tsx
++++ /dev/null
+@@ -1,128 +0,0 @@
+-import { useMemo, useState } from 'react';
+-import { Search } from 'lucide-react';
+-import { useTranslation } from 'react-i18next';
+-
+-import type { SlashCommand } from '@/shared/types';
+-import { isSkillCommand } from '@/shared/utils';
+-
+-type CommandGroupKey = 'builtIn' | 'custom' | 'skills';
+-
+-type CommandGroup = {
+-  key: CommandGroupKey;
+-  labelKey: string;
+-  commands: SlashCommand[];
+-};
+-
+-// Rendering order of the headings, as specified for the Commands tab. (The
+-// composer menu groups by namespace instead, so the two orders differ.)
+-const GROUP_ORDER: { key: CommandGroupKey; labelKey: string }[] = [
+-  { key: 'builtIn', labelKey: 'quickSettings.commands.groups.builtIn' },
+-  { key: 'custom', labelKey: 'quickSettings.commands.groups.custom' },
+-  { key: 'skills', labelKey: 'quickSettings.commands.groups.skills' },
+-];
+-
+-const groupKeyFor = (command: SlashCommand): CommandGroupKey => {
+-  if (isSkillCommand(command)) return 'skills';
+-  if (command.type === 'custom') return 'custom';
+-  return 'builtIn';
+-};
+-
+-const matchesQuery = (command: SlashCommand, normalizedQuery: string): boolean => (
+-  command.name.toLowerCase().includes(normalizedQuery)
+-  || (command.description?.toLowerCase().includes(normalizedQuery) ?? false)
+-);
+-
+-type QuickSettingsCommandsTabProps = {
+-  hasProject: boolean;
+-  commands: SlashCommand[];
+-  isLoading: boolean;
+-  hasError: boolean;
+-  onInsertCommand: (command: SlashCommand) => void;
+-};
+-
+-/** Rendered by QuickSettingsPanelView as the Commands tab: a searchable, grouped list of the project's slash commands. */
+-export default function QuickSettingsCommandsTab({
+-  hasProject,
+-  commands,
+-  isLoading,
+-  hasError,
+-  onInsertCommand,
+-}: QuickSettingsCommandsTabProps) {
+-  const { t } = useTranslation('settings');
+-  // The search box text; local because it only narrows this list. It lives as
+-  // long as the tab does, so a filter survives closing and reopening the panel.
+-  const [query, setQuery] = useState('');
+-
+-  const groups = useMemo<CommandGroup[]>(() => {
+-    const normalizedQuery = query.trim().toLowerCase().replace(/^\//, '');
+-    const visible = normalizedQuery
+-      ? commands.filter((command) => matchesQuery(command, normalizedQuery))
+-      : commands;
+-
+-    return GROUP_ORDER
+-      .map(({ key, labelKey }) => ({
+-        key,
+-        labelKey,
+-        commands: visible.filter((command) => groupKeyFor(command) === key),
+-      }))
+-      .filter((group) => group.commands.length > 0);
+-  }, [commands, query]);
+-
+-  const renderStatus = (message: string) => (
+-    <p className="px-1 py-6 text-center text-sm text-muted-foreground">{message}</p>
+-  );
+-
+-  const renderBody = () => {
+-    if (!hasProject) return renderStatus(t('quickSettings.commands.noProject'));
+-    if (isLoading) return renderStatus(t('quickSettings.commands.loading'));
+-    if (hasError) return renderStatus(t('quickSettings.commands.loadError'));
+-    if (commands.length === 0) return renderStatus(t('quickSettings.commands.empty'));
+-    if (groups.length === 0) return renderStatus(t('quickSettings.commands.noMatches'));
+-
+-    return groups.map((group) => (
+-      <div key={group.key} className="space-y-0.5">
+-        <h4 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+-          {t(group.labelKey)}
+-        </h4>
+-        {group.commands.map((command, index) => (
+-          <button
+-            // A project and a user command can share a name (the server does
+-            // not dedupe them), so the position disambiguates the key.
+-            key={`${group.key}-${index}-${command.name}`}
+-            type="button"
+-            onClick={() => onInsertCommand(command)}
+-            title={t('quickSettings.commands.insertTitle', { command: command.name })}
+-            className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+-          >
+-            <span className="font-mono text-sm text-foreground">{command.name}</span>
+-            {command.description && (
+-              <span className="line-clamp-2 text-xs text-muted-foreground">{command.description}</span>
+-            )}
+-          </button>
+-        ))}
+-      </div>
+-    ));
+-  };
+-
+-  return (
+-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+-      <div className="border-b border-border p-3">
+-        <label className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-2 py-1.5 focus-within:border-primary">
+-          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+-          <input
+-            type="search"
+-            value={query}
+-            onChange={(event) => setQuery(event.target.value)}
+-            placeholder={t('quickSettings.commands.searchPlaceholder')}
+-            aria-label={t('quickSettings.commands.searchPlaceholder')}
+-            disabled={!hasProject}
+-            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+-          />
+-        </label>
+-      </div>
+-      <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-3">
+-        {renderBody()}
+-      </div>
+-    </div>
+-  );
+-}
+diff --git a/src/modules/quick-settings-panel/QuickSettingsContent.tsx b/src/modules/quick-settings-panel/QuickSettingsContent.tsx
+deleted file mode 100644
+index 15e6a4de249196e6fdff25e0cd8e7e109e15798d..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsContent.tsx
++++ /dev/null
+@@ -1,110 +0,0 @@
+-import {
+-  Brain,
+-  Eye,
+-  Languages,
+-  Mic,
+-  Moon,
+-  Sun,
+-  type LucideIcon,
+-} from 'lucide-react';
+-import { useTranslation } from 'react-i18next';
+-
+-import { DarkModeToggle } from '@/shared/ui';
+-import { LanguageSelector } from '@/modules/i18n';
+-import { SETTING_ROW_CLASS } from '@/shared/constants';
+-import type { PreferenceToggleKey, QuickSettingsPreferences } from '@/shared/types';
+-import QuickSettingsSection from '@/modules/quick-settings-panel/QuickSettingsSection';
+-import QuickSettingsToggleRow from '@/modules/quick-settings-panel/QuickSettingsToggleRow';
+-
+-/** Declarative description of one quick settings toggle row - its preference key, translation key and icon - so the rows can be rendered from a list instead of hand-written. */
+-type PreferenceToggleItem = {
+-  key: PreferenceToggleKey;
+-  labelKey: string;
+-  icon: LucideIcon;
+-};
+-
+-const TOOL_DISPLAY_TOGGLES: PreferenceToggleItem[] = [
+-  {
+-    key: 'showRawParameters',
+-    labelKey: 'quickSettings.showRawParameters',
+-    icon: Eye,
+-  },
+-  {
+-    key: 'showThinking',
+-    labelKey: 'quickSettings.showThinking',
+-    icon: Brain,
+-  },
+-];
+-
+-const INPUT_SETTING_TOGGLES: PreferenceToggleItem[] = [
+-  {
+-    key: 'sendByCtrlEnter',
+-    labelKey: 'quickSettings.sendByCtrlEnter',
+-    icon: Languages,
+-  },
+-  {
+-    key: 'voiceEnabled',
+-    labelKey: 'quickSettings.voiceEnabled',
+-    icon: Mic,
+-  },
+-];
+-
+-type QuickSettingsContentProps = {
+-  isDarkMode: boolean;
+-  preferences: QuickSettingsPreferences;
+-  onPreferenceChange: (key: PreferenceToggleKey, value: boolean) => void;
+-};
+-
+-/** Rendered by QuickSettingsPanelView to show the drawer's appearance, tool display and input preference rows. */
+-export default function QuickSettingsContent({
+-  isDarkMode,
+-  preferences,
+-  onPreferenceChange,
+-}: QuickSettingsContentProps) {
+-  const { t } = useTranslation('settings');
+-  const inputSettingToggles = preferences.voiceEnabled
+-    ? INPUT_SETTING_TOGGLES
+-    : INPUT_SETTING_TOGGLES.filter(({ key }) => key !== 'voiceEnabled');
+-
+-  const renderToggleRows = (items: PreferenceToggleItem[]) => (
+-    items.map(({ key, labelKey, icon }) => (
+-      <QuickSettingsToggleRow
+-        key={key}
+-        label={t(labelKey)}
+-        icon={icon}
+-        checked={preferences[key]}
+-        onCheckedChange={(value) => onPreferenceChange(key, value)}
+-      />
+-    ))
+-  );
+-
+-  return (
+-    <div className="flex-1 space-y-6 overflow-y-auto overflow-x-hidden bg-background p-4">
+-      <QuickSettingsSection title={t('quickSettings.sections.appearance')}>
+-        <div className={SETTING_ROW_CLASS}>
+-          <span className="flex items-center gap-2 text-sm text-foreground">
+-            {isDarkMode ? (
+-              <Moon className="h-4 w-4 text-muted-foreground" />
+-            ) : (
+-              <Sun className="h-4 w-4 text-muted-foreground" />
+-            )}
+-            {t('quickSettings.darkMode')}
+-          </span>
+-          <DarkModeToggle />
+-        </div>
+-        <LanguageSelector compact />
+-      </QuickSettingsSection>
+-
+-      <QuickSettingsSection title={t('quickSettings.sections.toolDisplay')}>
+-        {renderToggleRows(TOOL_DISPLAY_TOGGLES)}
+-      </QuickSettingsSection>
+-
+-      <QuickSettingsSection title={t('quickSettings.sections.inputSettings')}>
+-        {renderToggleRows(inputSettingToggles)}
+-        <p className="ml-3 text-xs text-muted-foreground">
+-          {t('quickSettings.sendByCtrlEnterDescription')}
+-        </p>
+-      </QuickSettingsSection>
+-    </div>
+-  );
+-}
+diff --git a/src/modules/quick-settings-panel/QuickSettingsHandle.tsx b/src/modules/quick-settings-panel/QuickSettingsHandle.tsx
+deleted file mode 100644
+index 3e785766feb86893cf6b7563b6e740f708d262dc..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsHandle.tsx
++++ /dev/null
+@@ -1,76 +0,0 @@
+-import type {
+-  MouseEvent as ReactMouseEvent,
+-  TouchEvent as ReactTouchEvent,
+-} from 'react';
+-import {
+-  ChevronLeft,
+-  ChevronRight,
+-  GripVertical,
+-} from 'lucide-react';
+-import { useTranslation } from 'react-i18next';
+-
+-import type { QuickSettingsHandleStyle } from '@/shared/types';
+-
+-type QuickSettingsHandleProps = {
+-  isOpen: boolean;
+-  isDragging: boolean;
+-  style: QuickSettingsHandleStyle;
+-  onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+-  onMouseDown: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+-  onTouchStart: (event: ReactTouchEvent<HTMLButtonElement>) => void;
+-};
+-
+-/** Rendered by QuickSettingsPanelView as the draggable edge handle that opens and closes the drawer. */
+-export default function QuickSettingsHandle({
+-  isOpen,
+-  isDragging,
+-  style,
+-  onClick,
+-  onMouseDown,
+-  onTouchStart,
+-}: QuickSettingsHandleProps) {
+-  const { t } = useTranslation('settings');
+-
+-  const placementClass = isOpen ? 'right-64' : 'right-0';
+-  const borderClass = isDragging
+-    ? 'border-blue-500 dark:border-blue-400'
+-    : 'border-gray-200 dark:border-gray-700';
+-  const transitionClass = isDragging
+-    ? ''
+-    : 'transition-all duration-150 ease-out';
+-  const cursorClass = isDragging ? 'cursor-grabbing' : 'cursor-pointer';
+-  const ariaLabel = isDragging
+-    ? t('quickSettings.dragHandle.dragging')
+-    : isOpen
+-      ? t('quickSettings.dragHandle.closePanel')
+-      : t('quickSettings.dragHandle.openPanel');
+-  const title = isDragging
+-    ? t('quickSettings.dragHandle.draggingStatus')
+-    : t('quickSettings.dragHandle.toggleAndMove');
+-
+-  return (
+-    <button
+-      type="button"
+-      onClick={onClick}
+-      onMouseDown={onMouseDown}
+-      onTouchStart={onTouchStart}
+-      className={`fixed ${placementClass} z-50 ${transitionClass} border bg-white dark:bg-gray-800 ${borderClass} rounded-l-md p-2 shadow-lg transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 ${cursorClass} touch-none`}
+-      style={{
+-        ...style,
+-        touchAction: 'none',
+-        WebkitTouchCallout: 'none',
+-        WebkitUserSelect: 'none',
+-      }}
+-      aria-label={ariaLabel}
+-      title={title}
+-    >
+-      {isDragging ? (
+-        <GripVertical className="h-5 w-5 text-blue-500 dark:text-blue-400" />
+-      ) : isOpen ? (
+-        <ChevronRight className="h-5 w-5 text-gray-600 dark:text-gray-400" />
+-      ) : (
+-        <ChevronLeft className="h-5 w-5 text-gray-600 dark:text-gray-400" />
+-      )}
+-    </button>
+-  );
+-}
+diff --git a/src/modules/quick-settings-panel/QuickSettingsPanelHeader.tsx b/src/modules/quick-settings-panel/QuickSettingsPanelHeader.tsx
+deleted file mode 100644
+index 8c769d506e75591e3c7757db3f6ebe1a708aac80..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsPanelHeader.tsx
++++ /dev/null
+@@ -1,56 +0,0 @@
+-import { Pin, PinOff, Settings2, X } from 'lucide-react';
+-import { useTranslation } from 'react-i18next';
+-
+-type QuickSettingsPanelHeaderProps = {
+-  isPinned: boolean;
+-  // False on mobile, where the panel is always an overlay and the pin is hidden.
+-  canPin: boolean;
+-  onTogglePin: () => void;
+-  onClose: () => void;
+-};
+-
+-/** Rendered by QuickSettingsPanelView as the drawer's title bar with the pin toggle and, while it is an overlay, a close button. */
+-export default function QuickSettingsPanelHeader({
+-  isPinned,
+-  canPin,
+-  onTogglePin,
+-  onClose,
+-}: QuickSettingsPanelHeaderProps) {
+-  const { t } = useTranslation('settings');
+-  const pinLabel = isPinned ? t('quickSettings.unpin') : t('quickSettings.pin');
+-
+-  return (
+-    <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 p-4">
+-      <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+-        <Settings2 className="h-5 w-5 text-muted-foreground" />
+-        {t('quickSettings.title')}
+-      </h3>
+-      <div className="flex items-center gap-1">
+-        {canPin && (
+-          <button
+-            type="button"
+-            onClick={onTogglePin}
+-            aria-pressed={isPinned}
+-            aria-label={pinLabel}
+-            title={pinLabel}
+-            className={`rounded-md p-1.5 transition-colors hover:bg-accent ${isPinned ? 'text-foreground' : 'text-muted-foreground'}`}
+-          >
+-            {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+-          </button>
+-        )}
+-        {/* A docked panel is collapsed with the edge handle or unpinned, so the close button is overlay-only. */}
+-        {!isPinned && (
+-          <button
+-            type="button"
+-            onClick={onClose}
+-            aria-label={t('quickSettings.close')}
+-            title={t('quickSettings.close')}
+-            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+-          >
+-            <X className="h-4 w-4" />
+-          </button>
+-        )}
+-      </div>
+-    </div>
+-  );
+-}
+diff --git a/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx b/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx
+deleted file mode 100644
+index 7eed5597f0c069bc346bb8408727b414e277250c..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsPanelView.tsx
++++ /dev/null
+@@ -1,203 +0,0 @@
+-import { memo, useCallback, useEffect, useMemo } from 'react';
+-import type { MouseEvent as ReactMouseEvent } from 'react';
+-
+-import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
+-import { useProjectSlashCommands } from '@/shared/hooks/useProjectSlashCommands';
+-import { useSelectedProvider } from '@/shared/hooks/useSelectedProvider';
+-import { useUiPreferences, useSetUiPreference } from '@/shared/context/UiPreferencesContext';
+-import { useTheme } from '@/shared/context/ThemeContext';
+-import { useQuickSettingsDrag } from '@/modules/quick-settings-panel/hooks/useQuickSettingsDrag';
+-import { useQuickSettingsPanelState } from '@/modules/quick-settings-panel/hooks/useQuickSettingsPanelState';
+-import type {
+-  PreferenceToggleKey,
+-  Project,
+-  QuickSettingsPreferences,
+-  SlashCommand,
+-} from '@/shared/types';
+-import { getQuickSettingsTabId, getQuickSettingsTabPanelId } from '@/shared/utils';
+-import QuickSettingsCommandsTab from '@/modules/quick-settings-panel/QuickSettingsCommandsTab';
+-import QuickSettingsContent from '@/modules/quick-settings-panel/QuickSettingsContent';
+-import QuickSettingsHandle from '@/modules/quick-settings-panel/QuickSettingsHandle';
+-import QuickSettingsPanelHeader from '@/modules/quick-settings-panel/QuickSettingsPanelHeader';
+-import QuickSettingsTabs from '@/modules/quick-settings-panel/QuickSettingsTabs';
+-
+-type QuickSettingsPanelViewProps = {
+-  selectedProject: Project | null;
+-  // Receives a command picked on the Commands tab; the caller decides where
+-  // it goes (the project workspace hands it to the chat composer).
+-  onInsertCommand?: (command: SlashCommand) => void;
+-};
+-
+-/** Exported as QuickSettingsPanel and rendered by the project-workspace module as its quick settings drawer — an overlay by default, docked into the workspace row when pinned. */
+-function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSettingsPanelViewProps) {
+-  const { isMobile } = useDeviceSettings({ trackPWA: false });
+-  const canPin = !isMobile;
+-  const {
+-    isOpen,
+-    isPinned,
+-    activeTab,
+-    close,
+-    toggle,
+-    selectTab,
+-    togglePin,
+-  } = useQuickSettingsPanelState({ canPin });
+-  const { isDarkMode } = useTheme();
+-  const preferences = useUiPreferences();
+-  const setPreference = useSetUiPreference();
+-  const provider = useSelectedProvider();
+-  const {
+-    commands,
+-    isLoading: isLoadingCommands,
+-    error: commandsError,
+-  } = useProjectSlashCommands(selectedProject, provider, {
+-    // The composer already loads this list on every project switch; only pay
+-    // for a second request while the Commands tab is actually showing.
+-    enabled: isOpen && activeTab === 'commands',
+-  });
+-  const {
+-    isDragging,
+-    handleStyle,
+-    startDrag,
+-    consumeSuppressedClick,
+-  } = useQuickSettingsDrag({ isMobile });
+-
+-  const quickSettingsPreferences = useMemo<QuickSettingsPreferences>(() => ({
+-    showRawParameters: preferences.showRawParameters,
+-    showThinking: preferences.showThinking,
+-    sendByCtrlEnter: preferences.sendByCtrlEnter,
+-    voiceEnabled: preferences.voiceEnabled,
+-  }), [
+-    preferences.sendByCtrlEnter,
+-    preferences.showRawParameters,
+-    preferences.showThinking,
+-    preferences.voiceEnabled,
+-  ]);
+-
+-  const handlePreferenceChange = useCallback(
+-    (key: PreferenceToggleKey, value: boolean) => {
+-      setPreference(key, value);
+-    },
+-    [setPreference],
+-  );
+-
+-  const handleToggleFromHandle = useCallback(
+-    (event: ReactMouseEvent<HTMLButtonElement>) => {
+-      // A drag releases a click event as well; this guard prevents accidental toggles.
+-      if (consumeSuppressedClick()) {
+-        event.preventDefault();
+-        return;
+-      }
+-
+-      toggle();
+-    },
+-    [consumeSuppressedClick, toggle],
+-  );
+-
+-  const handleInsertCommand = useCallback(
+-    (command: SlashCommand) => {
+-      onInsertCommand?.(command);
+-      // An overlay is in the way of the composer it just filled; a docked panel
+-      // is part of the layout and stays.
+-      if (!isPinned) {
+-        close();
+-      }
+-    },
+-    [close, isPinned, onInsertCommand],
+-  );
+-
+-  // Escape dismisses an open overlay. The overlay is the topmost layer, so it
+-  // must see the key before the handlers underneath it — the chat's
+-  // capture-phase abort-on-Escape and the editor's close-on-Escape — and
+-  // consume it; window capture runs ahead of both. Keys another layer already
+-  // consumed (e.g. the composer's own `/` menu closing) are left alone.
+-  useEffect(() => {
+-    if (!isOpen || isPinned) {
+-      return undefined;
+-    }
+-
+-    const handleKeyDown = (event: KeyboardEvent) => {
+-      if (event.key !== 'Escape' || event.defaultPrevented) {
+-        return;
+-      }
+-      event.preventDefault();
+-      event.stopPropagation();
+-      close();
+-    };
+-
+-    window.addEventListener('keydown', handleKeyDown, { capture: true });
+-    return () => {
+-      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+-    };
+-  }, [close, isOpen, isPinned]);
+-
+-  const panelBody = (
+-    <div className="flex h-full flex-col">
+-      <QuickSettingsPanelHeader
+-        isPinned={isPinned}
+-        canPin={canPin}
+-        onTogglePin={togglePin}
+-        onClose={close}
+-      />
+-      <QuickSettingsTabs activeTab={activeTab} onSelectTab={selectTab} />
+-      <div
+-        role="tabpanel"
+-        id={getQuickSettingsTabPanelId(activeTab)}
+-        aria-labelledby={getQuickSettingsTabId(activeTab)}
+-        className="flex min-h-0 flex-1 flex-col"
+-      >
+-        {activeTab === 'settings' ? (
+-          <QuickSettingsContent
+-            isDarkMode={isDarkMode}
+-            preferences={quickSettingsPreferences}
+-            onPreferenceChange={handlePreferenceChange}
+-          />
+-        ) : (
+-          <QuickSettingsCommandsTab
+-            hasProject={selectedProject !== null}
+-            commands={commands}
+-            isLoading={isLoadingCommands}
+-            hasError={commandsError}
+-            onInsertCommand={handleInsertCommand}
+-          />
+-        )}
+-      </div>
+-    </div>
+-  );
+-
+-  return (
+-    <>
+-      <QuickSettingsHandle
+-        isOpen={isOpen}
+-        isDragging={isDragging}
+-        style={handleStyle}
+-        onClick={handleToggleFromHandle}
+-        onMouseDown={startDrag}
+-        onTouchStart={startDrag}
+-      />
+-
+-      {/* Docked: a layout column while open, gone while collapsed via the handle (the pin is kept). */}
+-      {isPinned ? (
+-        isOpen && (
+-          <div className="relative h-full w-64 flex-shrink-0 border-l border-border bg-background">
+-            {panelBody}
+-          </div>
+-        )
+-      ) : (
+-        <div
+-          className={`fixed right-0 top-0 z-[9999] h-full w-64 transform border-l border-border bg-background shadow-xl transition-transform duration-150 ease-out ${isOpen ? 'translate-x-0' : 'translate-x-full'} ${isMobile ? 'h-screen' : ''}`}
+-        >
+-          {panelBody}
+-        </div>
+-      )}
+-
+-      {isOpen && !isPinned && (
+-        <div
+-          className="fixed inset-0 z-[9998] bg-background/80 backdrop-blur-sm transition-opacity duration-150 ease-out"
+-          onClick={close}
+-        />
+-      )}
+-    </>
+-  );
+-}
+-
+-export default memo(QuickSettingsPanelView);
+diff --git a/src/modules/quick-settings-panel/QuickSettingsSection.tsx b/src/modules/quick-settings-panel/QuickSettingsSection.tsx
+deleted file mode 100644
+index 5bb27b9847e67e63bdae0197eb7a0b74121e162b..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsSection.tsx
++++ /dev/null
+@@ -1,23 +0,0 @@
+-import type { ReactNode } from 'react';
+-
+-type QuickSettingsSectionProps = {
+-  title: string;
+-  children: ReactNode;
+-  className?: string;
+-};
+-
+-/** Rendered by QuickSettingsContent to group related preference rows under a heading. */
+-export default function QuickSettingsSection({
+-  title,
+-  children,
+-  className = '',
+-}: QuickSettingsSectionProps) {
+-  return (
+-    <div className={`space-y-2 ${className}`}>
+-      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+-        {title}
+-      </h4>
+-      {children}
+-    </div>
+-  );
+-}
+diff --git a/src/modules/quick-settings-panel/QuickSettingsTabs.tsx b/src/modules/quick-settings-panel/QuickSettingsTabs.tsx
+deleted file mode 100644
+index 6fd54458813d56b2353cfdf478c57862ff4263b8..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsTabs.tsx
++++ /dev/null
+@@ -1,72 +0,0 @@
+-import type { KeyboardEvent } from 'react';
+-import { Settings2, Terminal, type LucideIcon } from 'lucide-react';
+-import { useTranslation } from 'react-i18next';
+-
+-import type { QuickSettingsTab } from '@/shared/types';
+-import { getQuickSettingsTabId, getQuickSettingsTabPanelId } from '@/shared/utils';
+-
+-type TabDefinition = {
+-  id: QuickSettingsTab;
+-  labelKey: string;
+-  icon: LucideIcon;
+-};
+-
+-const TABS: TabDefinition[] = [
+-  { id: 'settings', labelKey: 'quickSettings.tabs.settings', icon: Settings2 },
+-  { id: 'commands', labelKey: 'quickSettings.tabs.commands', icon: Terminal },
+-];
+-
+-type QuickSettingsTabsProps = {
+-  activeTab: QuickSettingsTab;
+-  onSelectTab: (tab: QuickSettingsTab) => void;
+-};
+-
+-/** Rendered by QuickSettingsPanelView under the header to switch between the Settings and Commands areas. */
+-export default function QuickSettingsTabs({ activeTab, onSelectTab }: QuickSettingsTabsProps) {
+-  const { t } = useTranslation('settings');
+-
+-  // Arrow keys move between tabs as a tablist expects; the active tab is the
+-  // only one in the tab order, so focus follows the selection.
+-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+-    const currentIndex = TABS.findIndex((tab) => tab.id === activeTab);
+-    let nextIndex: number;
+-    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % TABS.length;
+-    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+-    else return;
+-
+-    event.preventDefault();
+-    const nextTab = TABS[nextIndex].id;
+-    onSelectTab(nextTab);
+-    document.getElementById(getQuickSettingsTabId(nextTab))?.focus();
+-  };
+-
+-  return (
+-    <div role="tablist" aria-label={t('quickSettings.title')} className="flex border-b border-border">
+-      {TABS.map(({ id, labelKey, icon: Icon }) => {
+-        const isActive = id === activeTab;
+-        return (
+-          <button
+-            key={id}
+-            type="button"
+-            role="tab"
+-            id={getQuickSettingsTabId(id)}
+-            aria-selected={isActive}
+-            // Only the active tab's panel is in the DOM.
+-            aria-controls={isActive ? getQuickSettingsTabPanelId(id) : undefined}
+-            tabIndex={isActive ? 0 : -1}
+-            onClick={() => onSelectTab(id)}
+-            onKeyDown={handleKeyDown}
+-            className={`-mb-px flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+-              isActive
+-                ? 'border-primary text-foreground'
+-                : 'border-transparent text-muted-foreground hover:text-foreground'
+-            }`}
+-          >
+-            <Icon className="h-4 w-4" />
+-            {t(labelKey)}
+-          </button>
+-        );
+-      })}
+-    </div>
+-  );
+-}
+diff --git a/src/modules/quick-settings-panel/QuickSettingsToggleRow.tsx b/src/modules/quick-settings-panel/QuickSettingsToggleRow.tsx
+deleted file mode 100644
+index da2ea79feb6f56d398b9c115fb0ec9f9b0f44714..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/QuickSettingsToggleRow.tsx
++++ /dev/null
+@@ -1,41 +0,0 @@
+-import { memo } from 'react';
+-import type { LucideIcon } from 'lucide-react';
+-
+-import { SETTING_ROW_CLASS } from '@/shared/constants';
+-
+-const TOGGLE_ROW_CLASS = `${SETTING_ROW_CLASS} cursor-pointer`;
+-
+-const CHECKBOX_CLASS =
+-  'h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 dark:text-blue-500 focus:ring-blue-500 focus:ring-2 dark:focus:ring-blue-400 bg-gray-100 dark:bg-gray-800 checked:bg-blue-600 dark:checked:bg-blue-600';
+-
+-type QuickSettingsToggleRowProps = {
+-  label: string;
+-  icon: LucideIcon;
+-  checked: boolean;
+-  onCheckedChange: (checked: boolean) => void;
+-};
+-
+-/** Rendered by QuickSettingsContent as one labelled checkbox row for a boolean preference. */
+-function QuickSettingsToggleRow({
+-  label,
+-  icon: Icon,
+-  checked,
+-  onCheckedChange,
+-}: QuickSettingsToggleRowProps) {
+-  return (
+-    <label className={TOGGLE_ROW_CLASS}>
+-      <span className="flex items-center gap-2 text-sm text-foreground">
+-        <Icon className="h-4 w-4 text-muted-foreground" />
+-        {label}
+-      </span>
+-      <input
+-        type="checkbox"
+-        checked={checked}
+-        onChange={(event) => onCheckedChange(event.target.checked)}
+-        className={CHECKBOX_CLASS}
+-      />
+-    </label>
+-  );
+-}
+-
+-export default memo(QuickSettingsToggleRow);
+diff --git a/src/modules/quick-settings-panel/hooks/useQuickSettingsDrag.ts b/src/modules/quick-settings-panel/hooks/useQuickSettingsDrag.ts
+deleted file mode 100644
+index 1f59a13fce9f63c823f85c24402b5a080ced57be..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/hooks/useQuickSettingsDrag.ts
++++ /dev/null
+@@ -1,239 +0,0 @@
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+-import type { MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent } from 'react';
+-
+-import type { QuickSettingsHandleStyle } from '@/shared/types';
+-
+-const HANDLE_POSITION_STORAGE_KEY = 'quickSettingsHandlePosition';
+-
+-const DEFAULT_HANDLE_POSITION = 50;
+-const HANDLE_POSITION_MIN = 10;
+-const HANDLE_POSITION_MAX = 90;
+-const DRAG_THRESHOLD_PX = 5;
+-
+-type UseQuickSettingsDragProps = {
+-  isMobile: boolean;
+-};
+-
+-type StartDragEvent = ReactMouseEvent<HTMLButtonElement> | ReactTouchEvent<HTMLButtonElement>;
+-type MoveDragEvent = MouseEvent | TouchEvent;
+-type EventWithClientY = StartDragEvent | MoveDragEvent;
+-
+-const clampPosition = (value: number): number => (
+-  Math.max(HANDLE_POSITION_MIN, Math.min(HANDLE_POSITION_MAX, value))
+-);
+-
+-const readHandlePosition = (): number => {
+-  if (typeof window === 'undefined') {
+-    return DEFAULT_HANDLE_POSITION;
+-  }
+-
+-  const saved = localStorage.getItem(HANDLE_POSITION_STORAGE_KEY);
+-  if (!saved) {
+-    return DEFAULT_HANDLE_POSITION;
+-  }
+-
+-  try {
+-    const parsed = JSON.parse(saved) as { y?: unknown };
+-    if (typeof parsed.y === 'number' && Number.isFinite(parsed.y)) {
+-      return clampPosition(parsed.y);
+-    }
+-  } catch {
+-    localStorage.removeItem(HANDLE_POSITION_STORAGE_KEY);
+-    return DEFAULT_HANDLE_POSITION;
+-  }
+-
+-  return DEFAULT_HANDLE_POSITION;
+-};
+-
+-const isTouchEvent = (event: { type: string }): boolean => event.type.includes('touch');
+-
+-const getClientY = (event: EventWithClientY): number | null => {
+-  if ('touches' in event) {
+-    return event.touches[0]?.clientY ?? null;
+-  }
+-
+-  return 'clientY' in event && typeof event.clientY === 'number'
+-    ? event.clientY
+-    : null;
+-};
+-
+-export function useQuickSettingsDrag({ isMobile }: UseQuickSettingsDragProps) {
+-  const [handlePosition, setHandlePosition] = useState<number>(readHandlePosition);
+-  const [isPointerDown, setIsPointerDown] = useState(false);
+-  const [isDragging, setIsDragging] = useState(false);
+-
+-  const dragStartYRef = useRef<number | null>(null);
+-  const dragStartPositionRef = useRef(DEFAULT_HANDLE_POSITION);
+-  const didDragRef = useRef(false);
+-  const suppressNextClickRef = useRef(false);
+-  const bodyStylesAppliedRef = useRef(false);
+-
+-  const clearBodyDragStyles = useCallback(() => {
+-    if (!bodyStylesAppliedRef.current) {
+-      return;
+-    }
+-
+-    document.body.style.cursor = '';
+-    document.body.style.userSelect = '';
+-    document.body.style.overflow = '';
+-    document.body.style.position = '';
+-    document.body.style.width = '';
+-    bodyStylesAppliedRef.current = false;
+-  }, []);
+-
+-  const applyBodyDragStyles = useCallback((isTouchDragging: boolean) => {
+-    if (bodyStylesAppliedRef.current) {
+-      return;
+-    }
+-
+-    document.body.style.cursor = 'grabbing';
+-    document.body.style.userSelect = 'none';
+-
+-    // Touch drag should lock body scroll so the handle movement stays smooth.
+-    if (isTouchDragging) {
+-      document.body.style.overflow = 'hidden';
+-      document.body.style.position = 'fixed';
+-      document.body.style.width = '100%';
+-    }
+-
+-    bodyStylesAppliedRef.current = true;
+-  }, []);
+-
+-  const endDrag = useCallback(() => {
+-    if (!isPointerDown && dragStartYRef.current === null) {
+-      return;
+-    }
+-
+-    suppressNextClickRef.current = didDragRef.current;
+-    didDragRef.current = false;
+-    dragStartYRef.current = null;
+-    setIsPointerDown(false);
+-    setIsDragging(false);
+-    clearBodyDragStyles();
+-  }, [clearBodyDragStyles, isPointerDown]);
+-
+-  const handleMove = useCallback(
+-    (event: MoveDragEvent) => {
+-      if (!isPointerDown || dragStartYRef.current === null) {
+-        return;
+-      }
+-
+-      const clientY = getClientY(event);
+-      if (clientY === null) {
+-        return;
+-      }
+-
+-      const rawDelta = clientY - dragStartYRef.current;
+-      const movedPastThreshold = Math.abs(rawDelta) > DRAG_THRESHOLD_PX;
+-
+-      if (!didDragRef.current && movedPastThreshold) {
+-        didDragRef.current = true;
+-        setIsDragging(true);
+-        applyBodyDragStyles(isTouchEvent(event));
+-      }
+-
+-      if (!didDragRef.current) {
+-        return;
+-      }
+-
+-      if (isTouchEvent(event)) {
+-        event.preventDefault();
+-      }
+-
+-      const viewportHeight = Math.max(window.innerHeight, 1);
+-      const normalizedDelta = (rawDelta / viewportHeight) * 100;
+-      const positionDelta = isMobile ? -normalizedDelta : normalizedDelta;
+-      setHandlePosition(clampPosition(dragStartPositionRef.current + positionDelta));
+-    },
+-    [applyBodyDragStyles, isMobile, isPointerDown],
+-  );
+-
+-  const startDrag = useCallback((event: StartDragEvent) => {
+-    event.stopPropagation();
+-
+-    const clientY = getClientY(event);
+-    if (clientY === null) {
+-      return;
+-    }
+-
+-    dragStartYRef.current = clientY;
+-    dragStartPositionRef.current = handlePosition;
+-    didDragRef.current = false;
+-    setIsDragging(false);
+-    setIsPointerDown(true);
+-  }, [handlePosition]);
+-
+-  // Persist drag-handle position so users keep their preferred quick-access location.
+-  useEffect(() => {
+-    localStorage.setItem(
+-      HANDLE_POSITION_STORAGE_KEY,
+-      JSON.stringify({ y: handlePosition }),
+-    );
+-  }, [handlePosition]);
+-
+-  useEffect(() => {
+-    if (!isPointerDown) {
+-      return undefined;
+-    }
+-
+-    const handleMouseMove = (event: MouseEvent) => {
+-      handleMove(event);
+-    };
+-    const handleMouseUp = () => {
+-      endDrag();
+-    };
+-    const handleTouchMove = (event: TouchEvent) => {
+-      handleMove(event);
+-    };
+-    const handleTouchEnd = () => {
+-      endDrag();
+-    };
+-
+-    document.addEventListener('mousemove', handleMouseMove);
+-    document.addEventListener('mouseup', handleMouseUp);
+-    document.addEventListener('touchmove', handleTouchMove, { passive: false });
+-    document.addEventListener('touchend', handleTouchEnd);
+-
+-    return () => {
+-      document.removeEventListener('mousemove', handleMouseMove);
+-      document.removeEventListener('mouseup', handleMouseUp);
+-      document.removeEventListener('touchmove', handleTouchMove);
+-      document.removeEventListener('touchend', handleTouchEnd);
+-    };
+-  }, [endDrag, handleMove, isPointerDown]);
+-
+-  useEffect(() => (
+-    () => {
+-      clearBodyDragStyles();
+-    }
+-  ), [clearBodyDragStyles]);
+-
+-  const consumeSuppressedClick = useCallback((): boolean => {
+-    if (!suppressNextClickRef.current) {
+-      return false;
+-    }
+-
+-    suppressNextClickRef.current = false;
+-    return true;
+-  }, []);
+-
+-  const handleStyle = useMemo<QuickSettingsHandleStyle>(() => {
+-    if (!isMobile || typeof window === 'undefined') {
+-      return {
+-        top: `${handlePosition}%`,
+-        transform: 'translateY(-50%)',
+-      };
+-    }
+-
+-    return {
+-      bottom: `${(window.innerHeight * handlePosition) / 100}px`,
+-    };
+-  }, [handlePosition, isMobile]);
+-
+-  return {
+-    isDragging,
+-    handleStyle,
+-    startDrag,
+-    consumeSuppressedClick,
+-  };
+-}
+diff --git a/src/modules/quick-settings-panel/hooks/useQuickSettingsPanelState.ts b/src/modules/quick-settings-panel/hooks/useQuickSettingsPanelState.ts
+deleted file mode 100644
+index 4c4e9b2c077f74f11d2ce436f0408f8187fb039b..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/hooks/useQuickSettingsPanelState.ts
++++ /dev/null
+@@ -1,181 +0,0 @@
+-import { useCallback, useEffect, useMemo, useReducer } from 'react';
+-
+-import type { QuickSettingsTab } from '@/shared/types';
+-
+-const PANEL_STATE_STORAGE_KEY = 'quickSettingsPanel';
+-
+-const QUICK_SETTINGS_TABS: QuickSettingsTab[] = ['settings', 'commands'];
+-
+-/** The part of the panel state that survives a reload. */
+-type StoredQuickSettingsPanelState = {
+-  pinned: boolean;
+-  tab: QuickSettingsTab;
+-};
+-
+-/** Full panel state: the persisted pin/tab choice plus whether it is currently showing. */
+-export type QuickSettingsPanelState = StoredQuickSettingsPanelState & {
+-  isOpen: boolean;
+-};
+-
+-/**
+- * `canPin` is false on mobile, where docking makes no sense. It travels with
+- * every action whose outcome depends on whether the panel is docked, so a pin
+- * stored on desktop is ignored (not erased) while the viewport is narrow.
+- */
+-type QuickSettingsPanelAction =
+-  | { type: 'close'; canPin: boolean }
+-  | { type: 'toggle' }
+-  | { type: 'selectTab'; tab: QuickSettingsTab }
+-  | { type: 'togglePin'; canPin: boolean }
+-  | { type: 'leaveDesktop' };
+-
+-const DEFAULT_STORED_STATE: StoredQuickSettingsPanelState = {
+-  pinned: false,
+-  tab: 'settings',
+-};
+-
+-const isQuickSettingsTab = (value: unknown): value is QuickSettingsTab => (
+-  QUICK_SETTINGS_TABS.includes(value as QuickSettingsTab)
+-);
+-
+-// Docked = pinned somewhere pinning is possible. A docked panel is part of the
+-// layout: the backdrop and Escape (`close`) cannot dismiss it; only the edge
+-// handle (`toggle`) collapses it, and the pin survives that so the next toggle
+-// docks it again.
+-const isDocked = (state: QuickSettingsPanelState, canPin: boolean): boolean => (
+-  state.pinned && canPin
+-);
+-
+-/**
+- * Reads the persisted pin/tab choice. Anything unreadable — missing key,
+- * corrupt JSON, a tab name this build does not know — falls back field by
+- * field to the defaults so a stale entry can never leave the panel unusable.
+- */
+-export function readStoredQuickSettingsPanelState(): StoredQuickSettingsPanelState {
+-  if (typeof window === 'undefined') {
+-    return DEFAULT_STORED_STATE;
+-  }
+-
+-  let raw: string | null = null;
+-  try {
+-    raw = window.localStorage.getItem(PANEL_STATE_STORAGE_KEY);
+-  } catch {
+-    return DEFAULT_STORED_STATE;
+-  }
+-  if (!raw) {
+-    return DEFAULT_STORED_STATE;
+-  }
+-
+-  try {
+-    const parsed = JSON.parse(raw) as { pinned?: unknown; tab?: unknown } | null;
+-    if (!parsed || typeof parsed !== 'object') {
+-      return DEFAULT_STORED_STATE;
+-    }
+-    return {
+-      pinned: parsed.pinned === true,
+-      tab: isQuickSettingsTab(parsed.tab) ? parsed.tab : DEFAULT_STORED_STATE.tab,
+-    };
+-  } catch {
+-    return DEFAULT_STORED_STATE;
+-  }
+-}
+-
+-const writeStoredQuickSettingsPanelState = (state: StoredQuickSettingsPanelState) => {
+-  try {
+-    window.localStorage.setItem(PANEL_STATE_STORAGE_KEY, JSON.stringify(state));
+-  } catch {
+-    // Storage may be full or disabled; the panel still works for this session.
+-  }
+-};
+-
+-/** Pure transition function, exported so the tests can drive it without React. */
+-export function quickSettingsPanelReducer(
+-  state: QuickSettingsPanelState,
+-  action: QuickSettingsPanelAction,
+-): QuickSettingsPanelState {
+-  switch (action.type) {
+-    case 'close':
+-      if (isDocked(state, action.canPin) || !state.isOpen) {
+-        return state;
+-      }
+-      return { ...state, isOpen: false };
+-    case 'toggle':
+-      return { ...state, isOpen: !state.isOpen };
+-    case 'selectTab':
+-      return state.tab === action.tab ? state : { ...state, tab: action.tab };
+-    case 'togglePin':
+-      if (!action.canPin) {
+-        return state;
+-      }
+-      // Pinning always shows the panel (docked); unpinning leaves it open as
+-      // an overlay so the content does not jump away under the cursor.
+-      return { ...state, pinned: !state.pinned, isOpen: true };
+-    case 'leaveDesktop':
+-      // The docked column cannot exist on a narrow viewport, and turning it
+-      // into a full-screen overlay uninvited would cover the app; hide it and
+-      // let the handle bring it back. The pin is kept for the next desktop visit.
+-      if (!state.pinned || !state.isOpen) {
+-        return state;
+-      }
+-      return { ...state, isOpen: false };
+-    default:
+-      return state;
+-  }
+-}
+-
+-/**
+- * Builds the initial state from storage: a pinned panel starts open (docked)
+- * so a reload restores the layout the user left, an unpinned one starts closed.
+- */
+-const initializeQuickSettingsPanelState = (canPin: boolean): QuickSettingsPanelState => {
+-  const stored = readStoredQuickSettingsPanelState();
+-  return { ...stored, isOpen: stored.pinned && canPin };
+-};
+-
+-type UseQuickSettingsPanelStateOptions = {
+-  // False on mobile: pinning is ignored there and a stored pin is not applied.
+-  canPin: boolean;
+-};
+-
+-/** Used by QuickSettingsPanelView to own the open/pinned/tab state of the drawer and persist the pin and tab choice. */
+-export function useQuickSettingsPanelState({ canPin }: UseQuickSettingsPanelStateOptions) {
+-  // Whether the panel is showing, whether it is docked and which tab it shows,
+-  // kept together because the transitions depend on each other (a docked panel
+-  // ignores close; pinning opens it). `pinned` and `tab` are persisted;
+-  // `isOpen` is transient and derived from `pinned` on load.
+-  const [state, dispatch] = useReducer(
+-    quickSettingsPanelReducer,
+-    canPin,
+-    initializeQuickSettingsPanelState,
+-  );
+-
+-  // Persist only the pin/tab choice; open/closed is intentionally not stored.
+-  useEffect(() => {
+-    writeStoredQuickSettingsPanelState({ pinned: state.pinned, tab: state.tab });
+-  }, [state.pinned, state.tab]);
+-
+-  // Crossing into the mobile breakpoint while docked: collapse rather than
+-  // pop up as an overlay. On mount this is a no-op (a pin never starts open there).
+-  useEffect(() => {
+-    if (!canPin) {
+-      dispatch({ type: 'leaveDesktop' });
+-    }
+-  }, [canPin]);
+-
+-  const close = useCallback(() => dispatch({ type: 'close', canPin }), [canPin]);
+-  const toggle = useCallback(() => dispatch({ type: 'toggle' }), []);
+-  const selectTab = useCallback((tab: QuickSettingsTab) => dispatch({ type: 'selectTab', tab }), []);
+-  const togglePin = useCallback(() => dispatch({ type: 'togglePin', canPin }), [canPin]);
+-
+-  return useMemo(() => ({
+-    isOpen: state.isOpen,
+-    // A stored pin is only honoured where docking is possible; on mobile the
+-    // panel behaves as an unpinned overlay regardless of what is stored.
+-    isPinned: state.pinned && canPin,
+-    activeTab: state.tab,
+-    close,
+-    toggle,
+-    selectTab,
+-    togglePin,
+-  }), [canPin, close, selectTab, state.isOpen, state.pinned, state.tab, toggle, togglePin]);
+-}
+diff --git a/src/modules/quick-settings-panel/index.ts b/src/modules/quick-settings-panel/index.ts
+deleted file mode 100644
+index 1cd0070e09762fcdcac5505b6987ee20d516b6a2..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/index.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-export { default as QuickSettingsPanel } from '@/modules/quick-settings-panel/QuickSettingsPanelView';
+diff --git a/src/modules/quick-settings-panel/tests/quickSettingsPanelState.test.ts b/src/modules/quick-settings-panel/tests/quickSettingsPanelState.test.ts
+deleted file mode 100644
+index eb4b0a684916b4ac508df064a0deaed7f6e16401..0000000000000000000000000000000000000000
+--- a/src/modules/quick-settings-panel/tests/quickSettingsPanelState.test.ts
++++ /dev/null
+@@ -1,181 +0,0 @@
+-import assert from 'node:assert/strict';
+-
+-import { act, renderHook } from '@testing-library/react';
+-import { beforeEach, test } from 'vitest';
+-
+-import {
+-  quickSettingsPanelReducer,
+-  readStoredQuickSettingsPanelState,
+-  useQuickSettingsPanelState,
+-} from '@/modules/quick-settings-panel/hooks/useQuickSettingsPanelState';
+-import type { QuickSettingsPanelState } from '@/modules/quick-settings-panel/hooks/useQuickSettingsPanelState';
+-
+-/**
+- * The panel used to keep `isOpen` in a bare useState, so it forgot everything
+- * on reload. The pin and tab choice now persist under `quickSettingsPanel`;
+- * these tests cover the parsing of that entry and the transitions that decide
+- * when a docked panel may be hidden.
+- */
+-
+-const STORAGE_KEY = 'quickSettingsPanel';
+-
+-const closedUnpinned: QuickSettingsPanelState = { isOpen: false, pinned: false, tab: 'settings' };
+-const openUnpinned: QuickSettingsPanelState = { isOpen: true, pinned: false, tab: 'settings' };
+-const docked: QuickSettingsPanelState = { isOpen: true, pinned: true, tab: 'commands' };
+-
+-beforeEach(() => {
+-  localStorage.clear();
+-});
+-
+-test('no stored entry yields the defaults', () => {
+-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'settings' });
+-});
+-
+-test('a stored pin and tab are read back', () => {
+-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands' }));
+-
+-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: true, tab: 'commands' });
+-});
+-
+-test('corrupt JSON falls back to the defaults', () => {
+-  localStorage.setItem(STORAGE_KEY, '{not json');
+-
+-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'settings' });
+-});
+-
+-test('a non-object entry falls back to the defaults', () => {
+-  localStorage.setItem(STORAGE_KEY, 'null');
+-
+-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'settings' });
+-});
+-
+-test('an unknown tab is ignored while a valid pin is kept', () => {
+-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'plugins' }));
+-
+-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: true, tab: 'settings' });
+-});
+-
+-test('a non-boolean pin is treated as unpinned', () => {
+-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: 'yes', tab: 'commands' }));
+-
+-  assert.deepEqual(readStoredQuickSettingsPanelState(), { pinned: false, tab: 'commands' });
+-});
+-
+-test('toggle opens and closes an unpinned panel', () => {
+-  const opened = quickSettingsPanelReducer(closedUnpinned, { type: 'toggle' });
+-  assert.equal(opened.isOpen, true);
+-
+-  const closed = quickSettingsPanelReducer(opened, { type: 'toggle' });
+-  assert.equal(closed.isOpen, false);
+-});
+-
+-test('close hides an open unpinned panel and is a no-op when already closed', () => {
+-  assert.equal(quickSettingsPanelReducer(openUnpinned, { type: 'close', canPin: true }).isOpen, false);
+-  assert.equal(quickSettingsPanelReducer(closedUnpinned, { type: 'close', canPin: true }), closedUnpinned);
+-});
+-
+-test('pinning opens the panel and unpinning keeps it open as an overlay', () => {
+-  const pinned = quickSettingsPanelReducer(closedUnpinned, { type: 'togglePin', canPin: true });
+-  assert.deepEqual(pinned, { isOpen: true, pinned: true, tab: 'settings' });
+-
+-  const unpinned = quickSettingsPanelReducer(pinned, { type: 'togglePin', canPin: true });
+-  assert.deepEqual(unpinned, { isOpen: true, pinned: false, tab: 'settings' });
+-});
+-
+-test('close cannot hide a docked panel', () => {
+-  assert.equal(quickSettingsPanelReducer(docked, { type: 'close', canPin: true }), docked);
+-});
+-
+-test('the handle collapses a docked panel without discarding the pin', () => {
+-  const hidden = quickSettingsPanelReducer(docked, { type: 'toggle' });
+-  assert.deepEqual(hidden, { isOpen: false, pinned: true, tab: 'commands' });
+-  assert.deepEqual(quickSettingsPanelReducer(hidden, { type: 'toggle' }), docked);
+-});
+-
+-test('selecting a tab changes only the tab', () => {
+-  const onCommands = quickSettingsPanelReducer(openUnpinned, { type: 'selectTab', tab: 'commands' });
+-  assert.deepEqual(onCommands, { ...openUnpinned, tab: 'commands' });
+-  assert.equal(quickSettingsPanelReducer(onCommands, { type: 'selectTab', tab: 'commands' }), onCommands);
+-});
+-
+-test('mobile ignores a pin request', () => {
+-  assert.equal(quickSettingsPanelReducer(closedUnpinned, { type: 'togglePin', canPin: false }), closedUnpinned);
+-});
+-
+-test('a pin stored on desktop does not trap the panel open on mobile', () => {
+-  // The stored pin is kept (it applies again on desktop) but the panel behaves
+-  // as an unpinned overlay: toggle and close both work.
+-  const stored: QuickSettingsPanelState = { isOpen: true, pinned: true, tab: 'settings' };
+-  assert.equal(quickSettingsPanelReducer(stored, { type: 'close', canPin: false }).isOpen, false);
+-  const toggled = quickSettingsPanelReducer(stored, { type: 'toggle' });
+-  assert.deepEqual(toggled, { isOpen: false, pinned: true, tab: 'settings' });
+-});
+-
+-test('leaving the desktop breakpoint collapses a docked panel but leaves an overlay alone', () => {
+-  assert.deepEqual(quickSettingsPanelReducer(docked, { type: 'leaveDesktop' }), { ...docked, isOpen: false });
+-  assert.equal(quickSettingsPanelReducer(openUnpinned, { type: 'leaveDesktop' }), openUnpinned);
+-  assert.equal(quickSettingsPanelReducer(closedUnpinned, { type: 'leaveDesktop' }), closedUnpinned);
+-});
+-
+-test('the hook starts a pinned panel open and docked on desktop', () => {
+-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands' }));
+-
+-  const { result } = renderHook(() => useQuickSettingsPanelState({ canPin: true }));
+-
+-  assert.equal(result.current.isOpen, true);
+-  assert.equal(result.current.isPinned, true);
+-  assert.equal(result.current.activeTab, 'commands');
+-});
+-
+-test('the hook starts a pinned panel closed and unpinned on mobile without erasing the pin', () => {
+-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'commands' }));
+-
+-  const { result } = renderHook(() => useQuickSettingsPanelState({ canPin: false }));
+-
+-  assert.equal(result.current.isOpen, false);
+-  assert.equal(result.current.isPinned, false);
+-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: true, tab: 'commands' });
+-});
+-
+-test('the hook keeps a docked panel and its handle in step across a viewport change', () => {
+-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinned: true, tab: 'settings' }));
+-
+-  const { result, rerender } = renderHook(
+-    ({ canPin }: { canPin: boolean }) => useQuickSettingsPanelState({ canPin }),
+-    { initialProps: { canPin: true } },
+-  );
+-  assert.equal(result.current.isOpen, true);
+-  assert.equal(result.current.isPinned, true);
+-
+-  // Narrowing hides the panel instead of turning it into an overlay.
+-  rerender({ canPin: false });
+-  assert.equal(result.current.isOpen, false);
+-  assert.equal(result.current.isPinned, false);
+-
+-  // Widening again: still pinned, still hidden, so the handle reads "open" and
+-  // the next toggle docks it.
+-  rerender({ canPin: true });
+-  assert.equal(result.current.isOpen, false);
+-  assert.equal(result.current.isPinned, true);
+-  act(() => {
+-    result.current.toggle();
+-  });
+-  assert.equal(result.current.isOpen, true);
+-  assert.equal(result.current.isPinned, true);
+-});
+-
+-test('the hook persists pin and tab changes but not open/closed', () => {
+-  const { result } = renderHook(() => useQuickSettingsPanelState({ canPin: true }));
+-
+-  act(() => {
+-    result.current.toggle();
+-  });
+-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: false, tab: 'settings' });
+-
+-  act(() => {
+-    result.current.selectTab('commands');
+-    result.current.togglePin();
+-  });
+-  assert.equal(result.current.isPinned, true);
+-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ''), { pinned: true, tab: 'commands' });
+-});

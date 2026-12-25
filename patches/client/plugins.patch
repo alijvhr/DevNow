@@ -30,3 +30,80 @@ index 1f175f89d5a1f78e80aecb82145720a5a24012a2..915a606a4b9720ea6032088780e69aa8
    if (!svg) return <span className={className} />;
  
    return (
+diff --git a/src/modules/plugins/PluginSettingsTab.tsx b/src/modules/plugins/PluginSettingsTab.tsx
+index d5af862959f7fcef85aa65908150ee731f827f1d..c7428fb9ec8d356c0f681956aeb245b8a47f744f 100644
+--- a/src/modules/plugins/PluginSettingsTab.tsx
++++ b/src/modules/plugins/PluginSettingsTab.tsx
+@@ -197,7 +197,7 @@ function ServerDot({ running, t }: { running: boolean; t: any }) {
+         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+         <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+       </span>
+-      <span className="font-mono text-[10px] uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
++      <span className="font-mono text-xs uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+         {t('pluginSettings.runningStatus')}
+       </span>
+     </span>
+@@ -260,10 +260,10 @@ function PluginCard({
+                 <span className="text-sm font-semibold leading-none text-foreground">
+                   {plugin.displayName}
+                 </span>
+-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
++                <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                   v{plugin.version}
+                 </span>
+-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
++                <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                   {plugin.slot}
+                 </span>
+                 <ServerDot running={!!plugin.serverRunning} t={t} />
+@@ -405,9 +405,9 @@ function PluginRecommendationCard({
+   const { t } = useTranslation('settings');
+   const Icon = recommendation.icon;
+   const isOfficial = recommendation.source === 'official';
+-  const accentClass = isOfficial ? 'bg-blue-500/30' : 'bg-amber-500/40';
+-  const hoverClass = isOfficial ? 'hover:border-blue-400 dark:hover:border-blue-500' : 'hover:border-amber-400 dark:hover:border-amber-500';
+-  const iconClass = isOfficial ? 'text-blue-500' : 'text-amber-500';
++  const accentClass = isOfficial ? 'bg-primary/30' : 'bg-amber-500/40';
++  const hoverClass = isOfficial ? 'hover:border-primary' : 'hover:border-amber-400 dark:hover:border-amber-500';
++  const iconClass = isOfficial ? 'text-primary' : 'text-amber-500';
+ 
+   return (
+     <div className={`relative flex overflow-hidden rounded-lg border border-dashed border-border bg-card transition-all duration-200 ${hoverClass}`}>
+@@ -423,7 +423,7 @@ function PluginRecommendationCard({
+                 <span className="text-sm font-semibold leading-none text-foreground">
+                   {t(`pluginSettings.${recommendation.translationKey}.name`)}
+                 </span>
+-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
++                <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                   {t('pluginSettings.tab')}
+                 </span>
+               </div>
+diff --git a/src/modules/plugins/PluginTabContent.tsx b/src/modules/plugins/PluginTabContent.tsx
+index dd3ad2cc11ae321fe0aecf8f95f257d2eab9d985..ec7abf3d7f2307e2d5ca8d36393d25b4bceef08b 100644
+--- a/src/modules/plugins/PluginTabContent.tsx
++++ b/src/modules/plugins/PluginTabContent.tsx
+@@ -141,7 +141,7 @@ export default function PluginTabContent({
+     <div className="relative h-full w-full overflow-auto">
+       <div ref={containerRef} className="h-full w-full overflow-auto" />
+       {loadError && (
+-        <div className="absolute inset-0 p-4 text-[13px] text-red-600">
++        <div className="absolute inset-0 p-4 text-xs text-red-600">
+           {t('common:misc.pluginLoadFailed', { error: loadError })}
+         </div>
+       )}
+diff --git a/src/modules/plugins/index.ts b/src/modules/plugins/index.ts
+index 4da1ed31d60952066b6134e1bbc41119c71f6d88..53a85da1f1e8d972c12c9ebb8313e53ea5f9c8c7 100644
+--- a/src/modules/plugins/index.ts
++++ b/src/modules/plugins/index.ts
+@@ -1,7 +1,10 @@
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
+ export { PluginsProvider, useOptionalPlugins, usePlugins } from '@/modules/plugins/context/PluginsContext';
+ export { default as PluginIcon } from '@/modules/plugins/PluginIcon';
+ export { default as PluginSettingsTab } from '@/modules/plugins/PluginSettingsTab';
+-export { default as PluginTabContent } from '@/modules/plugins/PluginTabContent';
++export const PluginTabContent = lazy(() => import('@/modules/plugins/PluginTabContent'));
+ // PluginToolRenderer + findToolRendererPlugin: used by chat's ToolRenderer so plugins can draw the rows of the tools they list in `toolRenderers`.
+ export { default as PluginToolRenderer } from '@/modules/plugins/tool-renderers/PluginToolRenderer';
+ export { findToolRendererPlugin } from '@/modules/plugins/tool-renderers/matchToolRenderer';

@@ -1,0 +1,95 @@
+diff --git a/src/modules/git-panel/changes/FileChangeItem.tsx b/src/modules/git-panel/changes/FileChangeItem.tsx
+index 19f702f68103b5ca170a574d44eba008015fad7a..99a23abf5c8043222045ec6e0eacdfbb9ad2da84 100644
+--- a/src/modules/git-panel/changes/FileChangeItem.tsx
++++ b/src/modules/git-panel/changes/FileChangeItem.tsx
+@@ -89,7 +89,7 @@ export default function FileChangeItem({
+             )}
+ 
+             <span
+-              className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[10px] font-bold ${badgeClass}`}
++              className={`inline-flex h-5 w-5 items-center justify-center rounded border text-xs font-bold ${badgeClass}`}
+               title={statusLabel}
+             >
+               {status}
+@@ -104,7 +104,7 @@ export default function FileChangeItem({
+       >
+         <div className="flex items-center justify-between border-b border-border p-2">
+           <span className="flex items-center gap-2">
+-            <span className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[10px] font-bold ${badgeClass}`}>
++            <span className={`inline-flex h-5 w-5 items-center justify-center rounded border text-xs font-bold ${badgeClass}`}>
+               {status}
+             </span>
+             <span className="text-sm font-medium text-foreground">{statusLabel}</span>
+diff --git a/src/modules/git-panel/changes/FileStatusLegend.tsx b/src/modules/git-panel/changes/FileStatusLegend.tsx
+index e3f39a8fac70803561abc8aa2cb34a68dfbe077e..d9f2f60d554596744337e39d9e1d8fc028b594c4 100644
+--- a/src/modules/git-panel/changes/FileStatusLegend.tsx
++++ b/src/modules/git-panel/changes/FileStatusLegend.tsx
+@@ -41,7 +41,7 @@ export default function FileStatusLegend({ isMobile }: FileStatusLegendProps) {
+             {LEGEND_ITEMS.map((item) => (
+               <span key={item.status} className="flex items-center gap-2">
+                 <span
+-                  className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[10px] font-bold ${getStatusBadgeClass(item.status)}`}
++                  className={`inline-flex h-5 w-5 items-center justify-center rounded border text-xs font-bold ${getStatusBadgeClass(item.status)}`}
+                 >
+                   {item.status}
+                 </span>
+diff --git a/src/modules/git-panel/compare/CompareFileItem.tsx b/src/modules/git-panel/compare/CompareFileItem.tsx
+index 3df337547a2328e9080e276516c249270cd49a95..46d52294714c7f280e841fe4aebb69937d9da525 100644
+--- a/src/modules/git-panel/compare/CompareFileItem.tsx
++++ b/src/modules/git-panel/compare/CompareFileItem.tsx
+@@ -65,12 +65,12 @@ export default function CompareFileItem({
+           >
+             <span className="truncate">{file.path}</span>
+             {renamedFrom && (
+-              <span className="truncate text-[11px] italic text-muted-foreground">{renamedFrom}</span>
++              <span className="truncate text-xs italic text-muted-foreground">{renamedFrom}</span>
+             )}
+           </span>
+ 
+           <span
+-            className={`ml-2 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${badgeClass}`}
++            className={`ml-2 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-xs font-bold ${badgeClass}`}
+             title={statusLabel}
+           >
+             {file.status}
+@@ -87,7 +87,7 @@ export default function CompareFileItem({
+       >
+         <div className="flex items-center justify-between border-b border-border p-2">
+           <span className="flex items-center gap-2">
+-            <span className={`inline-flex h-5 w-5 items-center justify-center rounded border text-[10px] font-bold ${badgeClass}`}>
++            <span className={`inline-flex h-5 w-5 items-center justify-center rounded border text-xs font-bold ${badgeClass}`}>
+               {file.status}
+             </span>
+             <span className="text-sm font-medium text-foreground">{statusLabel}</span>
+diff --git a/src/modules/git-panel/history/CommitHistoryItem.tsx b/src/modules/git-panel/history/CommitHistoryItem.tsx
+index 858d4f392d8f13fbb93229b1fb118a69fcb44439..f626dcecfe6cfd50c7e5fcf5cc69dd6b1af45dbe 100644
+--- a/src/modules/git-panel/history/CommitHistoryItem.tsx
++++ b/src/modules/git-panel/history/CommitHistoryItem.tsx
+@@ -25,7 +25,7 @@ function RefBadge({ refName, color }: { refName: string; color: string }) {
+ 
+   return (
+     <span
+-      className="inline-flex max-w-40 items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-medium leading-4"
++      className="inline-flex max-w-40 items-center gap-1 rounded-full border px-1.5 py-px text-xs font-medium leading-4"
+       style={{
+         borderColor: color,
+         color,
+@@ -161,7 +161,7 @@ export default function CommitHistoryItem({
+                       }`}
+                     >
+                       <span
+-                        className={`inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border text-[9px] font-bold ${getStatusBadgeClass(file.status)}`}
++                        className={`inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border text-xs font-bold ${getStatusBadgeClass(file.status)}`}
+                       >
+                         {file.status}
+                       </span>
+diff --git a/src/modules/git-panel/index.ts b/src/modules/git-panel/index.ts
+index d7680938811ed87901b094f5d8a742639f200ce8..b84ce51a74e1971c0fc7e32628d7df1ae6f4a251 100644
+--- a/src/modules/git-panel/index.ts
++++ b/src/modules/git-panel/index.ts
+@@ -1 +1,4 @@
+-export { default as GitPanel } from '@/modules/git-panel/GitPanel';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const GitPanel = lazy(() => import('@/modules/git-panel/GitPanel'));

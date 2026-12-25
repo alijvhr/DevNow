@@ -1,0 +1,13 @@
+diff --git a/src/modules/skills/ProviderSkills.tsx b/src/modules/skills/ProviderSkills.tsx
+index 97459267a7d5d8033ae530bd81eeb47eaec851ca..929b3fbf24e110516cb231fcfba93f98c5260ff8 100644
+--- a/src/modules/skills/ProviderSkills.tsx
++++ b/src/modules/skills/ProviderSkills.tsx
+@@ -725,7 +725,7 @@ export default function ProviderSkills({ selectedProvider, currentProjects }: Pr
+                   </div>
+ 
+                   <div className="mt-4 min-w-0 rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+-                    <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">{t('skillsPage.source')}</div>
++                    <div className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">{t('skillsPage.source')}</div>
+                     <code className="mt-1 block whitespace-normal break-all text-xs text-foreground">{skill.sourcePath}</code>
+                   </div>
+                 </div>

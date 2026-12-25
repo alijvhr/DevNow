@@ -1,5 +1,5 @@
 diff --git a/src/modules/file-tree/FileTree.tsx b/src/modules/file-tree/FileTree.tsx
-index 5b84591dab89f49671f6601796d41d13e07cb959..5610fccb3ae7c5e1ec91dc5ce43469ff74dfaa5d 100644
+index 5b84591dab89f49671f6601796d41d13e07cb959..3132100767fab36d6f44188000c9e6a72cd47d41 100644
 --- a/src/modules/file-tree/FileTree.tsx
 +++ b/src/modules/file-tree/FileTree.tsx
 @@ -52,33 +52,35 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory
@@ -48,10 +48,71 @@ index 5b84591dab89f49671f6601796d41d13e07cb959..5610fccb3ae7c5e1ec91dc5ce43469ff
  
    // File operations
    const operations = useFileTreeOperations({
+@@ -195,9 +197,9 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory
+ 
+       {/* Drag overlay; pointer-events-none keeps folder rows reachable as drop targets */}
+       {upload.isDragOver && (
+-        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center border-2 border-dashed border-blue-500 bg-blue-500/10">
++        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center border-2 border-dashed border-primary bg-primary/10">
+           <div className="flex items-center gap-3 rounded-lg bg-background/95 px-6 py-4 shadow-lg">
+-            <Upload className="h-6 w-6 text-blue-500" />
++            <Upload className="h-6 w-6 text-primary" />
+             <span className="text-sm font-medium">
+               {upload.dropTarget
+                 ? t('fileTree.dropToUploadTo', 'Drop files to upload to "{{folder}}"', {
+@@ -237,7 +239,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory
+             style={{ paddingLeft: `${(operations.newItemParent.split('/').length - 1) * 16 + 4}px` }}
+           >
+             {operations.newItemType === 'directory' ? (
+-              <Folder className={cn(ICON_SIZE_CLASS, 'text-blue-500')} />
++              <Folder className={cn(ICON_SIZE_CLASS, 'text-primary')} />
+             ) : (
+               <span className="ml-[18px]">{renderFileIcon(operations.newItemName)}</span>
+             )}
+diff --git a/src/modules/file-tree/FileTreeDetailedColumns.tsx b/src/modules/file-tree/FileTreeDetailedColumns.tsx
+index 8a8a7d2498e2c7ef1b74982d15d1cf6ec5fa228b..c063e2e30c45d8f918d92b855ec70874269910ed 100644
+--- a/src/modules/file-tree/FileTreeDetailedColumns.tsx
++++ b/src/modules/file-tree/FileTreeDetailedColumns.tsx
+@@ -6,7 +6,7 @@ export default function FileTreeDetailedColumns() {
+ 
+   return (
+     <div className="border-b border-border px-3 pb-1 pt-1.5">
+-      <div className="grid grid-cols-12 gap-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
++      <div className="grid grid-cols-12 gap-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/70">
+         <div className="col-span-5">{t('fileTree.name')}</div>
+         <div className="col-span-2">{t('fileTree.size')}</div>
+         <div className="col-span-3">{t('fileTree.modified')}</div>
 diff --git a/src/modules/file-tree/FileTreeNode.tsx b/src/modules/file-tree/FileTreeNode.tsx
-index f48b5a785b8af10fe425590a83a15f005a2acb60..62160ec17e325ec4b92f161df4c0ff122653b57f 100644
+index f48b5a785b8af10fe425590a83a15f005a2acb60..e11d1e456b0a58faf5ea6e7c7ba58ca0561e05b0 100644
 --- a/src/modules/file-tree/FileTreeNode.tsx
 +++ b/src/modules/file-tree/FileTreeNode.tsx
+@@ -61,7 +61,7 @@ function TreeItemIcon({ item, isOpen, renderFileIcon }: TreeItemIconProps) {
+           )}
+         />
+         {isOpen ? (
+-          <FolderOpen className="h-4 w-4 flex-shrink-0 text-blue-500" />
++          <FolderOpen className="h-4 w-4 flex-shrink-0 text-primary" />
+         ) : (
+           <Folder className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+         )}
+@@ -109,7 +109,7 @@ export default function FileTreeNode({
+   const isDropTarget = isDirectory && dropTarget === item.path;
+ 
+   const nameClassName = cn(
+-    'text-[13px] leading-tight truncate',
++    'text-xs leading-tight truncate',
+     isDirectory ? 'font-medium text-foreground' : 'text-foreground/90',
+   );
+ 
+@@ -123,7 +123,7 @@ export default function FileTreeNode({
+     isDirectory && isOpen && 'border-l-2 border-primary/30',
+     (isDirectory && !isOpen) || !isDirectory ? 'border-l-2 border-transparent' : '',
+     'relative',
+-    isDropTarget && 'bg-blue-500/10 ring-1 ring-inset ring-blue-500/40',
++    isDropTarget && 'bg-primary/10 ring-1 ring-inset ring-primary/40',
+   );
+ 
+   // Render rename input if this item is being renamed
 @@ -178,44 +178,51 @@ export default function FileTreeNode({
  
    const rowContent = (
@@ -151,6 +212,24 @@ index f48b5a785b8af10fe425590a83a15f005a2acb60..62160ec17e325ec4b92f161df4c0ff12
        {isDirectory && isOpen && hasChildren && (
          <div className="relative">
            <span
+diff --git a/src/modules/file-tree/FileTreeUploadProgress.tsx b/src/modules/file-tree/FileTreeUploadProgress.tsx
+index 8de3e04f3d2802f60a6c011e7f41f1627d040191..a4d55f839159f7f8f3b0060818a6963c3627805a 100644
+--- a/src/modules/file-tree/FileTreeUploadProgress.tsx
++++ b/src/modules/file-tree/FileTreeUploadProgress.tsx
+@@ -70,11 +70,11 @@ export default function FileTreeUploadProgress({ upload }: FileTreeUploadProgres
+         <div className="min-w-0 flex-1">
+           <div className="flex items-center justify-between gap-3">
+             <span className="truncate text-xs font-medium">{title}</span>
+-            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
++            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+               {isUploading ? `${progress}%` : isComplete ? t('common.done', 'Done') : t('common.failed', 'Failed')}
+             </span>
+           </div>
+-          <div className="mt-1 truncate text-[11px] text-muted-foreground">{detail}</div>
++          <div className="mt-1 truncate text-xs text-muted-foreground">{detail}</div>
+         </div>
+       </div>
+       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-background/80">
 diff --git a/src/modules/file-tree/hooks/useFileTreeData.ts b/src/modules/file-tree/hooks/useFileTreeData.ts
 index 2687c3f5b81147464c85c20849571f1b8f90b4d0..8f96b623740facd7a525e216407a267493349b0a 100644
 --- a/src/modules/file-tree/hooks/useFileTreeData.ts
@@ -326,6 +405,16 @@ index 2687c3f5b81147464c85c20849571f1b8f90b4d0..8f96b623740facd7a525e216407a2674
 +
 +  return { files, loading: Boolean(projectId && !root), error: root?.error ?? null, refreshFiles };
  }
+diff --git a/src/modules/file-tree/index.ts b/src/modules/file-tree/index.ts
+index 35dc40363a41e903486fcee066326a8f5d18359f..a6bcefc5f54333053b81c12900a60502f0c1a2df 100644
+--- a/src/modules/file-tree/index.ts
++++ b/src/modules/file-tree/index.ts
+@@ -1 +1,4 @@
+-export { default as FileTree } from '@/modules/file-tree/FileTree';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const FileTree = lazy(() => import('@/modules/file-tree/FileTree'));
 diff --git a/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx b/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx
 index d9fe72962d069f2f18e142cee6271e6dd4285673..23860291c150910e696c0064608b18f76054d9da 100644
 --- a/src/modules/file-tree/tests/revealDirectoryWiring.test.tsx

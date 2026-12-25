@@ -1,5 +1,82 @@
+diff --git a/src/modules/project-creation-wizard/FolderBrowserModal.tsx b/src/modules/project-creation-wizard/FolderBrowserModal.tsx
+index 29f855565160ad9e7bfbdbacfdc16ff0c863775e..13db991f78b50dc0b33de7468406282470186731 100644
+--- a/src/modules/project-creation-wizard/FolderBrowserModal.tsx
++++ b/src/modules/project-creation-wizard/FolderBrowserModal.tsx
+@@ -114,8 +114,8 @@ export default function FolderBrowserModal({
+       <div className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-lg border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800">
+         <div className="flex items-center justify-between border-b border-gray-200 p-4 dark:border-gray-700">
+           <div className="flex items-center gap-3">
+-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/50">
+-              <FolderOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
++            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-selected">
++              <FolderOpen className="h-4 w-4 text-primary" />
+             </div>
+             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{t('folderBrowser.title')}</h3>
+           </div>
+@@ -125,7 +125,7 @@ export default function FolderBrowserModal({
+               onClick={() => setShowHiddenFolders((previous) => !previous)}
+               className={`rounded-md p-2 transition-colors ${
+                 showHiddenFolders
+-                  ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
++                  ? 'bg-selected text-primary'
+                   : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300'
+               }`}
+               title={showHiddenFolders ? t('folderBrowser.hideHidden') : t('folderBrowser.showHidden')}
+@@ -136,7 +136,7 @@ export default function FolderBrowserModal({
+               onClick={() => setShowNewFolderInput((previous) => !previous)}
+               className={`rounded-md p-2 transition-colors ${
+                 showNewFolderInput
+-                  ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
++                  ? 'bg-selected text-primary'
+                   : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300'
+               }`}
+               title={t('folderBrowser.createNew')}
+@@ -153,7 +153,7 @@ export default function FolderBrowserModal({
+         </div>
+ 
+         {showNewFolderInput && (
+-          <div className="border-b border-gray-200 bg-blue-50 px-4 py-3 dark:border-gray-700 dark:bg-blue-900/20">
++          <div className="border-b border-gray-200 bg-selected px-4 py-3 dark:border-gray-700">
+             <div className="flex items-center gap-2">
+               <Input
+                 type="text"
+@@ -219,7 +219,7 @@ export default function FolderBrowserModal({
+                       onClick={() => loadFolders(folder.path)}
+                       className="flex flex-1 items-center gap-3 rounded-lg px-4 py-3 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
+                     >
+-                      <FolderPlus className="h-5 w-5 text-blue-500" />
++                      <FolderPlus className="h-5 w-5 text-primary" />
+                       <span className="font-medium text-gray-900 dark:text-white">
+                         {folder.name}
+                       </span>
+diff --git a/src/modules/project-creation-wizard/GithubAuthenticationCard.tsx b/src/modules/project-creation-wizard/GithubAuthenticationCard.tsx
+index 21fa1b3e27d0617cc27ce5c974e8de4eb9602643..ad4d01083f4b512bd5cc9db408848c0464c7524a 100644
+--- a/src/modules/project-creation-wizard/GithubAuthenticationCard.tsx
++++ b/src/modules/project-creation-wizard/GithubAuthenticationCard.tsx
+@@ -20,8 +20,8 @@ const getModeClassName = (mode: TokenMode, selectedMode: TokenMode) =>
+   `px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+     mode === selectedMode
+       ? mode === 'none'
+-        ? 'bg-green-500 text-white'
+-        : 'bg-blue-500 text-white'
++        ? 'bg-green-500 text-primary-foreground'
++        : 'bg-primary text-primary-foreground'
+       : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+   }`;
+ 
+@@ -131,8 +131,8 @@ export default function GithubAuthenticationCard({
+ 
+       {!loadingTokens && availableTokens.length === 0 && (
+         <div className="space-y-4">
+-          <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-900/20">
+-            <p className="text-sm text-blue-800 dark:text-blue-200">
++          <div className="rounded-lg border border-primary/40 bg-selected p-3">
++            <p className="text-sm text-primary">
+               {t('projectWizard.step2.publicRepoInfo')}
+             </p>
+           </div>
 diff --git a/src/modules/project-creation-wizard/ProjectCreationWizard.tsx b/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
-index 4420dcd9dc3ae61091e78e32b487093b4fc40db5..a68aaf419bbf84bc6c7dbc68a58f44ae9df724de 100644
+index 4420dcd9dc3ae61091e78e32b487093b4fc40db5..5ea3f104cdcc97d551ccf6e8f6dcba3bea6165d8 100644
 --- a/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
 +++ b/src/modules/project-creation-wizard/ProjectCreationWizard.tsx
 @@ -1,5 +1,5 @@
@@ -48,12 +125,14 @@ index 4420dcd9dc3ae61091e78e32b487093b4fc40db5..a68aaf419bbf84bc6c7dbc68a58f44ae
        });
  
        onProjectCreated?.(project);
-@@ -137,10 +138,10 @@ export default function ProjectCreationWizard({
+@@ -136,11 +137,11 @@ export default function ProjectCreationWizard({
+       <div className="h-full w-full overflow-y-auto rounded-none border-0 border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800 sm:h-auto sm:max-w-2xl sm:rounded-lg sm:border">
          <div className="flex items-center justify-between border-b border-gray-200 p-6 dark:border-gray-700">
            <div className="flex items-center gap-3">
-             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/50">
+-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/50">
 -              <FolderPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-+              <FolderOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
++            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-selected">
++              <FolderOpen className="h-4 w-4 text-primary" />
              </div>
              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
 -              {t('projectWizard.title')}
@@ -62,11 +141,29 @@ index 4420dcd9dc3ae61091e78e32b487093b4fc40db5..a68aaf419bbf84bc6c7dbc68a58f44ae
            </div>
            <button
 diff --git a/src/modules/project-creation-wizard/StepReview.tsx b/src/modules/project-creation-wizard/StepReview.tsx
-index 3a1afdf6552223eadaeb12a75e1678befee27663..d7d242d6a05a62d801fb2a0dc9e37c1630cc79e5 100644
+index 3a1afdf6552223eadaeb12a75e1678befee27663..436da19c64ce7f2b09766ae659650b406a160432 100644
 --- a/src/modules/project-creation-wizard/StepReview.tsx
 +++ b/src/modules/project-creation-wizard/StepReview.tsx
-@@ -87,7 +87,7 @@ export default function StepReview({
-           <p className="text-sm text-blue-800 dark:text-blue-200">
+@@ -73,21 +73,21 @@ export default function StepReview({
+         </div>
+       </div>
+ 
+-      <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
++      <div className="rounded-lg border border-primary/40 bg-selected p-4">
+         {isCreating && cloneProgress ? (
+           <div className="space-y-2">
+-            <p className="text-sm font-medium text-blue-800 dark:text-blue-200">
++            <p className="text-sm font-medium text-primary">
+               {t('projectWizard.step3.cloningRepository', { defaultValue: 'Cloning repository...' })}
+             </p>
+-            <code className="block whitespace-pre-wrap break-all font-mono text-xs text-blue-700 dark:text-blue-300">
++            <code className="block whitespace-pre-wrap break-all font-mono text-xs text-primary">
+               {cloneProgress}
+             </code>
+           </div>
+         ) : (
+-          <p className="text-sm text-blue-800 dark:text-blue-200">
++          <p className="text-sm text-primary">
              {formState.githubUrl
                ? t('projectWizard.step3.newWithClone')
 -              : t('projectWizard.step3.newEmpty')}
@@ -95,6 +192,32 @@ index a71c2732634272d998f09107b6ae2986ca5360b4..ba55d458f63294c23701ac898d8a79b2
            </>
          ) : (
            <>
+diff --git a/src/modules/project-creation-wizard/WizardProgress.tsx b/src/modules/project-creation-wizard/WizardProgress.tsx
+index e10534dad2e707b7093a7c1f41bcba70cc6b2d4e..ab466b2d09541733bf4c127e1c5f073a6ac3779b 100644
+--- a/src/modules/project-creation-wizard/WizardProgress.tsx
++++ b/src/modules/project-creation-wizard/WizardProgress.tsx
+@@ -22,9 +22,9 @@ export default function WizardProgress({ step }: WizardProgressProps) {
+               <div
+                 className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-medium ${
+                   currentStep < step
+-                    ? 'bg-green-500 text-white'
++                    ? 'bg-green-500 text-primary-foreground'
+                     : currentStep === step
+-                      ? 'bg-blue-500 text-white'
++                      ? 'bg-primary text-primary-foreground'
+                       : 'bg-gray-200 text-gray-500 dark:bg-gray-700'
+                 }`}
+               >
+diff --git a/src/modules/project-creation-wizard/index.ts b/src/modules/project-creation-wizard/index.ts
+index 26a73834fb371c522e3147e64c737d448dccb493..09d6ad0e4c9a748d236d460f205ecb2dc0cbf4fd 100644
+--- a/src/modules/project-creation-wizard/index.ts
++++ b/src/modules/project-creation-wizard/index.ts
+@@ -1 +1,4 @@
+-export { default as ProjectCreationWizard } from '@/modules/project-creation-wizard/ProjectCreationWizard';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const ProjectCreationWizard = lazy(() => import('@/modules/project-creation-wizard/ProjectCreationWizard'));
 diff --git a/src/modules/project-creation-wizard/utils/workspaceApi.ts b/src/modules/project-creation-wizard/utils/workspaceApi.ts
 index 18436b93505efcf29495f3efba5bcd06a4636096..884c5d098afeea307ef90cfcd9abec2ec18acceb 100644
 --- a/src/modules/project-creation-wizard/utils/workspaceApi.ts

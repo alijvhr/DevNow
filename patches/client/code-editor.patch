@@ -85,7 +85,7 @@ index 699dba9fb0566fc2f592e8b229b27a7e055c3e3f..38722685e4db500c813ea616e86b5900
                showLineNumbers={showLineNumbers}
                extensions={extensions}
 diff --git a/src/modules/code-editor/CodeEditorHeader.tsx b/src/modules/code-editor/CodeEditorHeader.tsx
-index 63ff6019e121f7ec9f6b1bb783dba6a944033d8e..9f1b4ad7cc4687eb6e49741745ecc99f035357cb 100644
+index 63ff6019e121f7ec9f6b1bb783dba6a944033d8e..e56a2109516afd3759794cff9ce30a6530038b09 100644
 --- a/src/modules/code-editor/CodeEditorHeader.tsx
 +++ b/src/modules/code-editor/CodeEditorHeader.tsx
 @@ -1,5 +1,5 @@
@@ -106,8 +106,21 @@ index 63ff6019e121f7ec9f6b1bb783dba6a944033d8e..9f1b4ad7cc4687eb6e49741745ecc99f
      previewHtml: string;
      settings: string;
      download: string;
-@@ -133,9 +133,10 @@ export default function CodeEditorHeader({
-                 ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
+@@ -98,7 +98,7 @@ export default function CodeEditorHeader({
+               />
+             )}
+             {file.diffInfo && (
+-              <span className="shrink-0 whitespace-nowrap rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-600 dark:bg-blue-900 dark:text-blue-300">
++              <span className="shrink-0 whitespace-nowrap rounded bg-selected px-1.5 py-0.5 text-xs text-primary">
+                 {labels.showingChanges}
+               </span>
+             )}
+@@ -130,12 +130,13 @@ export default function CodeEditorHeader({
+             onClick={onToggleMarkdownPreview}
+             className={`flex items-center justify-center rounded-md p-1.5 transition-colors ${
+               markdownPreview
+-                ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
++                ? 'bg-selected text-primary'
                  : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white'
              }`}
 -            title={markdownPreview ? labels.editMarkdown : labels.previewMarkdown}
@@ -119,6 +132,28 @@ index 63ff6019e121f7ec9f6b1bb783dba6a944033d8e..9f1b4ad7cc4687eb6e49741745ecc99f
            </button>
          )}
  
+diff --git a/src/modules/code-editor/CodeEditorLoadingState.tsx b/src/modules/code-editor/CodeEditorLoadingState.tsx
+index 555fabdf5a99f3335c25be2d601e1bf6c2ac1f52..a4054b5dbe5a9027b031a447cf19f353719845ea 100644
+--- a/src/modules/code-editor/CodeEditorLoadingState.tsx
++++ b/src/modules/code-editor/CodeEditorLoadingState.tsx
+@@ -18,7 +18,7 @@ export default function CodeEditorLoadingState({
+       {isSidebar ? (
+         <div className="flex h-full w-full items-center justify-center bg-background">
+           <div className="flex items-center gap-3">
+-            <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-blue-600" />
++            <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-primary" />
+             <span className="text-gray-900 dark:text-white">{loadingText}</span>
+           </div>
+         </div>
+@@ -26,7 +26,7 @@ export default function CodeEditorLoadingState({
+         <div className="fixed inset-0 z-[9999] md:flex md:items-center md:justify-center md:bg-black/50">
+           <div className="code-editor-loading flex h-full w-full items-center justify-center p-8 md:h-auto md:w-auto md:rounded-lg">
+             <div className="flex items-center gap-3">
+-              <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-blue-600" />
++              <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-primary" />
+               <span className="text-gray-900 dark:text-white">{loadingText}</span>
+             </div>
+           </div>
 diff --git a/src/modules/code-editor/CodeEditorSurface.tsx b/src/modules/code-editor/CodeEditorSurface.tsx
 index d5044a59968ed408a108d949b392d82850e8b42e..7b1c1d36e6dd16b3b97e53e26146b9d3821ce163 100644
 --- a/src/modules/code-editor/CodeEditorSurface.tsx
@@ -239,6 +274,37 @@ index d5044a59968ed408a108d949b392d82850e8b42e..7b1c1d36e6dd16b3b97e53e26146b9d3
 +    </div>
    );
  }
+diff --git a/src/modules/code-editor/EditorSidebar.tsx b/src/modules/code-editor/EditorSidebar.tsx
+index 4452deffd18d93ac73344794a734f5cdb6c56f00..7c52751e7c8c2fe743e1138bc08fbd868084742a 100644
+--- a/src/modules/code-editor/EditorSidebar.tsx
++++ b/src/modules/code-editor/EditorSidebar.tsx
+@@ -123,10 +123,10 @@ export default function EditorSidebar({
+         <div
+           ref={resizeHandleRef}
+           onMouseDown={onResizeStart}
+-          className="group relative w-1 flex-shrink-0 cursor-col-resize bg-gray-200 transition-colors hover:bg-blue-500 dark:bg-gray-700 dark:hover:bg-blue-600"
++          className="group relative w-1 flex-shrink-0 cursor-col-resize bg-gray-200 transition-colors hover:bg-primary dark:bg-gray-700"
+           title="Drag to resize"
+         >
+-          <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-blue-500 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-blue-600" />
++          <div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-primary opacity-0 transition-opacity group-hover:opacity-100" />
+         </div>
+       )}
+ 
+diff --git a/src/modules/code-editor/index.ts b/src/modules/code-editor/index.ts
+index bd9ffecff23d07a6ec71aaf3548fac853d08b87a..0ffa28cf8589b8a5cf61c6ea9ce0ab0455b31466 100644
+--- a/src/modules/code-editor/index.ts
++++ b/src/modules/code-editor/index.ts
+@@ -1,4 +1,7 @@
+-export { default as EditorSidebar } from '@/modules/code-editor/EditorSidebar';
++import { lazy } from 'react';
++
++// Loaded when first shown; the caller provides the Suspense boundary.
++export const EditorSidebar = lazy(() => import('@/modules/code-editor/EditorSidebar'));
+ export { useEditorSidebar } from '@/modules/code-editor/hooks/useEditorSidebar';
+-export { default as MarkdownPreview } from '@/modules/code-editor/markdown/MarkdownPreview';
++export const MarkdownPreview = lazy(() => import('@/modules/code-editor/markdown/MarkdownPreview'));
+ export { default as MermaidDiagram } from '@/modules/code-editor/markdown/MermaidDiagram';
 diff --git a/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx b/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
 index 5b9e0e277b450a51ab030725cd44b3ac20f21b82..63b96e651079cc284d25da0caf1260fb322601a7 100644
 --- a/src/modules/code-editor/markdown/MarkdownCodeBlock.tsx
@@ -300,17 +366,20 @@ index 5b9e0e277b450a51ab030725cd44b3ac20f21b82..63b96e651079cc284d25da0caf1260fb
          {copied ? 'Copied!' : 'Copy'}
        </button>
 diff --git a/src/modules/code-editor/markdown/MarkdownPreview.tsx b/src/modules/code-editor/markdown/MarkdownPreview.tsx
-index ee87e52c34ec07dbab9f9e6f32a1d6f783b0c142..f662e2e1fecb38d03129ca971f4b5ec2cc3398fa 100644
+index ee87e52c34ec07dbab9f9e6f32a1d6f783b0c142..9c9c08eb9ed1a77c3b92c981e7ede901b34076a1 100644
 --- a/src/modules/code-editor/markdown/MarkdownPreview.tsx
 +++ b/src/modules/code-editor/markdown/MarkdownPreview.tsx
-@@ -1,4 +1,5 @@
+@@ -1,6 +1,8 @@
 -import { useMemo } from 'react';
 +import { isValidElement, useMemo } from 'react';
 +import type { ComponentProps } from 'react';
  import type { Components } from 'react-markdown';
  import ReactMarkdown from 'react-markdown';
++import 'katex/dist/katex.min.css';
  import rehypeKatex from 'rehype-katex';
-@@ -12,10 +13,16 @@ type MarkdownPreviewProps = {
+ import remarkGfm from 'remark-gfm';
+ import remarkMath from 'remark-math';
+@@ -12,17 +14,23 @@ type MarkdownPreviewProps = {
  };
  
  const markdownPreviewComponents: Components = {
@@ -331,6 +400,14 @@ index ee87e52c34ec07dbab9f9e6f32a1d6f783b0c142..f662e2e1fecb38d03129ca971f4b5ec2
    blockquote: ({ children }) => (
      <blockquote className="my-2 border-l-4 border-gray-300 pl-4 italic text-gray-600 dark:border-gray-600 dark:text-gray-400">
        {children}
+     </blockquote>
+   ),
+   a: ({ href, children }) => (
+-    <a href={href} className="text-blue-600 hover:underline dark:text-blue-400" target="_blank" rel="noopener noreferrer">
++    <a href={href} className="text-primary hover:underline" target="_blank" rel="noopener noreferrer">
+       {children}
+     </a>
+   ),
 diff --git a/src/modules/code-editor/tests/liveMarkdown.test.tsx b/src/modules/code-editor/tests/liveMarkdown.test.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..ea7b3848cb3612bfa02bb70fccb724c5410951d4

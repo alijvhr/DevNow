@@ -1,5 +1,5 @@
 diff --git a/src/modules/version-upgrade/VersionUpgradeModal.tsx b/src/modules/version-upgrade/VersionUpgradeModal.tsx
-index 4cbac6969c159a282b702ddd4980fb900566d44e..510fe64c2a583aa811830a2be7e1fea1bbfbb5c6 100644
+index 4cbac6969c159a282b702ddd4980fb900566d44e..92851e68ece5ebcee79544892ddeed7644b046ce 100644
 --- a/src/modules/version-upgrade/VersionUpgradeModal.tsx
 +++ b/src/modules/version-upgrade/VersionUpgradeModal.tsx
 @@ -1,11 +1,10 @@
@@ -136,6 +136,39 @@ index 4cbac6969c159a282b702ddd4980fb900566d44e..510fe64c2a583aa811830a2be7e1fea1
      if (!isOpen) return null;
  
      return (
+@@ -143,8 +40,8 @@ export function VersionUpgradeModal({
+                 {/* Header */}
+                 <div className="flex items-center justify-between">
+                     <div className="flex items-center gap-3">
+-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30">
+-                            <svg className="h-5 w-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
++                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-selected">
++                            <svg className="h-5 w-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
+                             </svg>
+                         </div>
+@@ -171,9 +68,9 @@ export function VersionUpgradeModal({
+                         <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('versionUpdate.currentVersion')}</span>
+                         <span className="font-mono text-sm text-gray-900 dark:text-white">{currentVersion}</span>
+                     </div>
+-                    <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-700 dark:bg-blue-900/20">
+-                        <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('versionUpdate.latestVersion')}</span>
+-                        <span className="font-mono text-sm text-blue-900 dark:text-blue-100">{latestVersion}</span>
++                    <div className="flex items-center justify-between rounded-lg border border-primary/40 bg-selected p-3">
++                        <span className="text-sm font-medium text-primary">{t('versionUpdate.latestVersion')}</span>
++                        <span className="font-mono text-sm text-primary">{latestVersion}</span>
+                     </div>
+                 </div>
+ 
+@@ -187,7 +84,7 @@ export function VersionUpgradeModal({
+                                     href={releaseInfo.htmlUrl}
+                                     target="_blank"
+                                     rel="noopener noreferrer"
+-                                    className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
++                                    className="flex items-center gap-1 text-xs text-primary hover:text-primary hover:underline"
+                                 >
+                                     {t('versionUpdate.viewFullRelease')}
+                                     <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 @@ -206,75 +103,22 @@ export function VersionUpgradeModal({
                      </div>
                  )}
@@ -224,3 +257,12 @@ index 4cbac6969c159a282b702ddd4980fb900566d44e..510fe64c2a583aa811830a2be7e1fea1
                  </div>
              </div>
          </div>
+@@ -283,7 +127,7 @@ export function VersionUpgradeModal({
+ 
+ const changelogComponents = {
+     a: ({ href, children }: { href?: string; children?: ReactNode }) => (
+-        <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline dark:text-blue-400">
++        <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+             {children}
+         </a>
+     ),

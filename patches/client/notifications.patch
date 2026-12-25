@@ -1,0 +1,276 @@
+diff --git a/src/modules/notifications/NotificationToasts.tsx b/src/modules/notifications/NotificationToasts.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2917b40b9d70d3652f5a916f8dc27ad138c68122
+--- /dev/null
++++ b/src/modules/notifications/NotificationToasts.tsx
+@@ -0,0 +1,168 @@
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { useTranslation } from 'react-i18next';
++import { X } from 'lucide-react';
++
++import { useWaitingSessions } from '@/shared/context/SessionProtectionContext';
++import { useWebSocket } from '@/shared/context/WebSocketContext';
++import { cn, playNotificationSound } from '@/shared/utils';
++
++type Toast = { id: string; event: string; title: string; body: string; sessionId: string | null; provider: string | null };
++
++const MAX_TOASTS = 3;
++const TOAST_MS = 6000;
++
++const isSticky = (toast: Toast) => toast.event === 'question' || toast.event === 'approval';
++
++const isOnScreen = (sessionId: string | null, activeSessionId: string | null) => (
++  Boolean(sessionId) && sessionId === activeSessionId && document.visibilityState === 'visible'
++);
++
++/** Every open tab receives the frame; the lock lets one of them make the sound. */
++const playOnce = (id: string) => {
++  if (!navigator.locks) {
++    void playNotificationSound();
++    return;
++  }
++  void navigator.locks.request(`devnow-sound:${id}`, { ifAvailable: true }, async (lock) => {
++    if (!lock) return;
++    await playNotificationSound();
++    await new Promise((resolve) => setTimeout(resolve, 2000));
++  });
++};
++
++function ToastItem({ toast, onOpen, onClose }: { toast: Toast; onOpen: () => void; onClose: (id: string) => void }) {
++  const { t } = useTranslation('settings');
++  const [hovered, setHovered] = useState(false);
++  const [focused, setFocused] = useState(false);
++  const paused = hovered || focused;
++  const sticky = isSticky(toast);
++
++  // The 6 s start over after a pause.
++  useEffect(() => {
++    if (sticky || paused) return undefined;
++    const timer = window.setTimeout(() => onClose(toast.id), TOAST_MS);
++    return () => window.clearTimeout(timer);
++  }, [sticky, paused, onClose, toast.id]);
++
++  return (
++    <div
++      role={sticky || toast.event === 'error' || toast.event === 'scheduledFailed' ? 'alert' : 'status'}
++      className={cn(
++        'pointer-events-auto flex items-start rounded-xl border border-border shadow-lg motion-safe:animate-in motion-safe:fade-in',
++        // The same amber as every other place that says "this waits for you".
++        sticky ? 'bg-attention text-attention-foreground' : 'bg-popover text-popover-foreground',
++      )}
++      onMouseEnter={() => setHovered(true)}
++      onMouseLeave={() => setHovered(false)}
++      onFocus={() => setFocused(true)}
++      onBlur={(event) => {
++        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
++      }}
++    >
++      <button type="button" className="min-h-11 min-w-0 flex-1 rounded-lg p-3 text-left sm:min-h-9" onClick={onOpen}>
++        <span className="block truncate text-sm font-semibold">{toast.title}</span>
++        <span className="line-clamp-2 break-words text-xs opacity-90">{toast.body}</span>
++      </button>
++      <button
++        type="button"
++        aria-label={t('notifications.toast.close', { defaultValue: 'Dismiss notification' })}
++        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg opacity-70 hover:opacity-100 sm:h-9 sm:w-9"
++        onClick={() => onClose(toast.id)}
++      >
++        <X className="h-4 w-4" aria-hidden="true" />
++      </button>
++    </div>
++  );
++}
++
++/** Mounted by ProjectEffects: shows the server's in-app notifications and counts waiting chats in the tab title. */
++export default function NotificationToasts({
++  activeSessionId,
++  onOpenSession,
++}: {
++  activeSessionId: string | null;
++  onOpenSession: (sessionId: string | null, provider: string | null) => void;
++}) {
++  const { subscribe } = useWebSocket();
++  const waiting = useWaitingSessions();
++  const [toasts, setToasts] = useState<Toast[]>([]);
++  const activeRef = useRef(activeSessionId);
++  activeRef.current = activeSessionId;
++  /** Question/approval toasts whose chat has been listed as waiting, so leaving the list means resolved. */
++  const seenWaitingRef = useRef(new Set<string>());
++
++  const close = useCallback((id: string) => {
++    setToasts((current) => current.filter((toast) => toast.id !== id));
++  }, []);
++
++  useEffect(() => subscribe((frame) => {
++    if (frame.kind !== 'notification' || typeof frame.id !== 'string') return;
++    if (frame.sound) playOnce(frame.id);
++    const toast: Toast = {
++      id: frame.id,
++      event: String(frame.event),
++      title: String(frame.title),
++      body: String(frame.body),
++      sessionId: typeof frame.sessionId === 'string' ? frame.sessionId : null,
++      provider: typeof frame.provider === 'string' ? frame.provider : null,
++    };
++    if (!frame.toast || isOnScreen(toast.sessionId, activeRef.current)) return;
++    setToasts((current) => [...current, toast].slice(-MAX_TOASTS));
++  }), [subscribe]);
++
++  // Opening a chat, or answering its request anywhere, retires its toasts.
++  useEffect(() => {
++    const retire = () => setToasts((current) => {
++      const next = current.filter((toast) => {
++        if (isOnScreen(toast.sessionId, activeSessionId)) return false;
++        if (!isSticky(toast) || !toast.sessionId) return true;
++        if (waiting.has(toast.sessionId)) {
++          seenWaitingRef.current.add(toast.id);
++          return true;
++        }
++        return !seenWaitingRef.current.has(toast.id);
++      });
++      return next.length === current.length ? current : next;
++    });
++    retire();
++    document.addEventListener('visibilitychange', retire);
++    return () => document.removeEventListener('visibilitychange', retire);
++  }, [activeSessionId, waiting, toasts]);
++
++  // "(2) DevNow". Observed because other code rewrites the title; any "[Done] "
++  // mark from pageTitleNotification stays in front.
++  const count = waiting.size;
++  useEffect(() => {
++    if (!count) return undefined;
++    const strip = (title: string) => title.replace(/^((?:\[Done\] )?)\(\d+\) /, '$1');
++    const apply = () => {
++      const next = strip(document.title).replace(/^((?:\[Done\] )?)/, `$1(${count}) `);
++      if (next !== document.title) document.title = next;
++    };
++    apply();
++    const observer = new MutationObserver(apply);
++    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
++    return () => {
++      observer.disconnect();
++      document.title = strip(document.title);
++    };
++  }, [count]);
++
++  if (!toasts.length) return null;
++
++  return (
++    <div className="pointer-events-none fixed inset-x-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[100] flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:top-16 sm:w-80">
++      {toasts.map((toast) => (
++        <ToastItem
++          key={toast.id}
++          toast={toast}
++          onClose={close}
++          onOpen={() => {
++            close(toast.id);
++            onOpenSession(toast.sessionId, toast.provider);
++          }}
++        />
++      ))}
++    </div>
++  );
++}
+diff --git a/src/modules/notifications/index.ts b/src/modules/notifications/index.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..52edd2e004c7e12f9b18a208a30ca68ae3b5cbe3
+--- /dev/null
++++ b/src/modules/notifications/index.ts
+@@ -0,0 +1,2 @@
++// Used by ProjectEffects to show in-app notifications over the workspace.
++export { default as NotificationToasts } from '@/modules/notifications/NotificationToasts';
+diff --git a/src/modules/notifications/tests/notificationToasts.test.tsx b/src/modules/notifications/tests/notificationToasts.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f10e4e20f7b0a61882a0a5d1deca221a3bc0cf2b
+--- /dev/null
++++ b/src/modules/notifications/tests/notificationToasts.test.tsx
+@@ -0,0 +1,88 @@
++import assert from 'node:assert/strict';
++
++import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { afterEach, beforeEach, test, vi } from 'vitest';
++
++import NotificationToasts from '@/modules/notifications/NotificationToasts';
++import type * as SharedUtils from '@/shared/utils';
++
++const socket = vi.hoisted(() => ({ emit: (_frame: Record<string, unknown>) => {} }));
++const waiting = vi.hoisted(() => ({ map: new Map<string, unknown>() }));
++const sound = vi.hoisted(() => vi.fn());
++
++vi.mock('@/shared/context/WebSocketContext', () => ({
++  useWebSocket: () => ({ subscribe: subscribeOnce }),
++}));
++const subscribeOnce = (listener: (frame: Record<string, unknown>) => void) => {
++  socket.emit = listener;
++  return () => {};
++};
++vi.mock('@/shared/context/SessionProtectionContext', () => ({ useWaitingSessions: () => waiting.map }));
++vi.mock('@/shared/utils', async (importOriginal) => ({
++  ...(await importOriginal<typeof SharedUtils>()),
++  playNotificationSound: sound,
++}));
++
++let id = 0;
++const notify = (frame: Record<string, unknown>) => act(() => socket.emit({
++  kind: 'notification', id: `n${id += 1}`, event: 'responseReady', title: `Chat ${id}`, body: 'Response ready',
++  sessionId: `s${id}`, toast: true, sound: false, ...frame,
++}));
++
++beforeEach(() => {
++  vi.useFakeTimers();
++  id = 0;
++  waiting.map = new Map();
++  document.title = 'DevNow';
++});
++
++afterEach(() => {
++  cleanup();
++  vi.useRealTimers();
++});
++
++test('shows at most three, none for the open chat, and lets passing ones leave after 6 s unless held', () => {
++  render(<NotificationToasts activeSessionId="open" onOpenSession={() => {}} />);
++
++  notify({ sessionId: 'open' });
++  assert.equal(screen.queryByRole('status'), null);
++
++  for (let i = 0; i < 4; i += 1) notify({});
++  assert.equal(screen.getAllByRole('status').length, 3);
++
++  fireEvent.mouseEnter(screen.getAllByRole('status')[0]);
++  act(() => { vi.advanceTimersByTime(6000); });
++  assert.equal(screen.getAllByRole('status').length, 1);
++});
++
++test('a question stays until its chat stops waiting, and opening a toast opens the chat', () => {
++  const onOpen = vi.fn();
++  const view = render(<NotificationToasts activeSessionId={null} onOpenSession={onOpen} />);
++  waiting.map = new Map([['q', {}]]);
++  view.rerender(<NotificationToasts activeSessionId={null} onOpenSession={onOpen} />);
++  assert.equal(document.title, '(1) DevNow');
++
++  notify({ event: 'question', sessionId: 'q' });
++  act(() => { vi.advanceTimersByTime(60_000); });
++  assert.ok(screen.getByRole('alert'));
++
++  waiting.map = new Map();
++  view.rerender(<NotificationToasts activeSessionId={null} onOpenSession={onOpen} />);
++  assert.equal(screen.queryByRole('alert'), null);
++  assert.equal(document.title, 'DevNow');
++
++  notify({ provider: 'codex' });
++  fireEvent.click(screen.getByText('Response ready'));
++  assert.deepEqual(onOpen.mock.calls, [['s2', 'codex']]);
++  assert.equal(screen.queryByRole('status'), null);
++});
++
++test('plays the sound only when the frame asks, toast or not', () => {
++  sound.mockClear();
++  render(<NotificationToasts activeSessionId={null} onOpenSession={() => {}} />);
++
++  notify({ toast: false, sound: true });
++  notify({ sound: false });
++
++  assert.equal(sound.mock.calls.length, 1);
++});
