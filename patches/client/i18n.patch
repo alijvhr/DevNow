@@ -1292,10 +1292,10 @@ index 4323c227dd59b8b1810a69ee83d03ff848d08087..52de7b52d1bbf8f719f9cdfe024a5dd7
      },
      "sessionManagerPlugin": {
 diff --git a/src/modules/i18n/locales/en/sidebar.json b/src/modules/i18n/locales/en/sidebar.json
-index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc828bb25aec 100644
+index cc8c88091b833f3f020b7d79585152748997b72e..1b95a3e1d1a13451ae7857309c975c4111df5170 100644
 --- a/src/modules/i18n/locales/en/sidebar.json
 +++ b/src/modules/i18n/locales/en/sidebar.json
-@@ -1,9 +1,10 @@
+@@ -1,9 +1,11 @@
  {
    "pinned": {
 -    "title": "Pinned sessions",
@@ -1305,12 +1305,13 @@ index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc82
 +    "title": "Pinned",
 +    "pin": "Pin",
 +    "unpin": "Unpin",
++    "pinProject": "Pin {{project}}",
 +    "error": "Could not load or save pinned chats. Please try again.",
 +    "isPinned": "Pinned"
    },
    "projects": {
      "title": "Projects",
-@@ -16,64 +17,65 @@
+@@ -16,64 +18,65 @@
      "projectNamePlaceholder": "Project name",
      "starred": "Starred",
      "all": "All",
@@ -1401,7 +1402,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc82
    },
    "actions": {
      "refresh": "Refresh",
-@@ -85,7 +87,7 @@
+@@ -85,7 +88,7 @@
      "delete": "Delete",
      "rename": "Rename",
      "joinCommunity": "Join Community",
@@ -1410,7 +1411,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc82
      "starOnGithub": "Star on GitHub"
    },
    "branding": {
-@@ -113,15 +115,15 @@
+@@ -113,15 +116,15 @@
      "renameSuccess": "Renamed successfully",
      "deleteSuccess": "Deleted successfully",
      "errorOccurred": "An error occurred",
@@ -1434,7 +1435,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc82
      "deleteProjectFailed": "Failed to remove project. Please try again.",
      "deleteProjectError": "Error removing project. Please try again.",
      "createProjectFailed": "Failed to create project. Please try again.",
-@@ -130,11 +132,11 @@
+@@ -130,11 +133,11 @@
      "refreshError": "Failed to refresh. Please try again.",
      "restoreProjectFailed": "Failed to restore project. Please try again.",
      "restoreProjectError": "Error restoring project. Please try again.",
@@ -1451,7 +1452,7 @@ index cc8c88091b833f3f020b7d79585152748997b72e..29aa62a9a47d9e016bc3362c9e91dc82
    },
    "version": {
      "updateAvailable": "Update available",
-@@ -142,73 +144,111 @@
+@@ -142,73 +145,111 @@
    },
    "search": {
      "modeProjects": "Projects",

@@ -2671,7 +2671,7 @@ index b76764f78154e1e636b1525f52a072d3530fff10..00000000000000000000000000000000
 -  );
 -}
 diff --git a/src/modules/sidebar/SidebarProjectItem.tsx b/src/modules/sidebar/SidebarProjectItem.tsx
-index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea64537fd5f 100644
+index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..2d30536ce7ea68dd927c81760b7f82eec08e0502 100644
 --- a/src/modules/sidebar/SidebarProjectItem.tsx
 +++ b/src/modules/sidebar/SidebarProjectItem.tsx
 @@ -1,44 +1,44 @@
@@ -2801,7 +2801,7 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
    onNewSession,
    onStartEditingSession,
    onCancelEditingSession,
-@@ -110,372 +106,128 @@ function SidebarProjectItem({
+@@ -110,372 +106,144 @@ function SidebarProjectItem({
    onDeleteSelectedSessions,
    t,
  }: SidebarProjectItemProps) {
@@ -2867,14 +2867,6 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 -        {isCompact && (
 -        <div className="bg-background">
 -          <div
--            className={cn(
--              'p-3 mx-3 my-1 rounded-lg bg-card border border-border/50 active:scale-[0.98] transition-all duration-150',
--              isSelected && 'bg-primary/5 border-primary/20',
--              isStarred &&
--                !isSelected &&
--                'bg-yellow-50/50 dark:bg-yellow-900/5 border-yellow-200/30 dark:border-yellow-800/30',
--            )}
--            onClick={toggleProject}
 +    <div className={cn(isDeleting && 'pointer-events-none opacity-50')}>
 +      {isEditing ? (
 +        <SidebarRenameField
@@ -2889,11 +2881,43 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 +        <div className="group/project relative flex min-w-0 items-center">
 +          <button
 +            type="button"
-+            className={cn(SIDEBAR_ROW, 'pr-12 font-semibold md:pr-2.5 md:group-has-[:focus-visible]/project:pr-[4.5rem] md:group-hover/project:pr-[4.5rem] [@media(hover:none)]:md:pr-[4.5rem]')}
++            className={cn(SIDEBAR_ROW, 'pr-12 font-semibold group-hover/project:bg-accent md:pr-2.5 md:group-has-[:focus-visible]/project:pr-[4.5rem] md:group-hover/project:pr-[4.5rem] [@media(hover:none)]:md:pr-[4.5rem]')}
 +            onClick={() => onToggleProject(projectId)}
 +            aria-expanded={isExpanded}
 +            title={path}
 +            data-testid="project-row"
++          >
++            <LetterTile id={projectId} name={displayName} />
++            <span className={cn('min-w-0 flex-1 truncate', isSelected && 'text-primary')}>{displayName}</span>
++            {waitingCount > 0 && <NeedsYouBadge count={waitingCount} t={t} />}
++            {isWorking && (
++              <span role="status" aria-label={t('active.working', 'Working')}>
++                <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
++              </span>
++            )}
++            <Chevron
++              className="h-4 w-4 flex-shrink-0 text-muted-foreground md:group-has-[:focus-visible]/project:hidden md:group-hover/project:hidden [@media(hover:none)]:md:hidden"
++              aria-hidden="true"
++            />
++          </button>
++
++          {/* Covers the initial: a pinned project keeps the pin there, the others show it on hover. */}
++          <button
++            type="button"
+             className={cn(
+-              'p-3 mx-3 my-1 rounded-lg bg-card border border-border/50 active:scale-[0.98] transition-all duration-150',
+-              isSelected && 'bg-primary/5 border-primary/20',
+-              isStarred &&
+-                !isSelected &&
+-                'bg-yellow-50/50 dark:bg-yellow-900/5 border-yellow-200/30 dark:border-yellow-800/30',
++              'absolute left-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring',
++              !isStarred && 'opacity-0 md:group-hover/project:opacity-100 md:group-has-[:focus-visible]/project:opacity-100',
+             )}
+-            onClick={toggleProject}
++            aria-pressed={isStarred}
++            aria-label={t('projectMenu.pinProject', { defaultValue: 'Pin {{project}}', project: displayName })}
++            title={isStarred ? t('projectMenu.unpin', 'Unpin') : t('projectMenu.pin', 'Pin to top')}
++            onClick={() => onToggleStarProject(projectId)}
            >
 -            <div className="flex items-center justify-between">
 -              <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -3025,7 +3049,11 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 -          </div>
 -        </div>
 -        )}
--
++            <LetterTile id={projectId} name={displayName}>
++              <Pin className={cn('h-3.5 w-3.5', isStarred && 'fill-current')} />
++            </LetterTile>
++          </button>
+ 
 -        {!isCompact && (
 -        <Button
 -          variant="ghost"
@@ -3055,7 +3083,14 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 -                toggleStarProject();
 -              }}
 -              title={isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites')}
--            >
++          <div className="absolute right-1 flex md:opacity-0 md:has-[:focus-visible]:opacity-100 md:group-hover/project:opacity-100 md:has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
++            <button
++              type="button"
++              className={cn(SIDEBAR_ICON_BUTTON, 'max-md:hidden')}
++              aria-label={newChatLabel}
++              title={newChatLabel}
++              onClick={() => onNewSession(project)}
+             >
 -              <Star
 -                className={cn(
 -                  'w-3 h-3 transition-colors',
@@ -3159,29 +3194,7 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 -                  <ChevronRight className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
 -                )}
 -              </>
-+            <LetterTile id={projectId} name={displayName} />
-+            <span className={cn('min-w-0 flex-1 truncate', isSelected && 'text-primary')}>{displayName}</span>
-+            {waitingCount > 0 && <NeedsYouBadge count={waitingCount} t={t} />}
-+            {isWorking && (
-+              <span role="status" aria-label={t('active.working', 'Working')}>
-+                <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
-+              </span>
-             )}
-+            {isStarred && <Pin className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" aria-label={t('pinned.isPinned', 'Pinned')} />}
-+            <Chevron
-+              className="h-4 w-4 flex-shrink-0 text-muted-foreground md:group-has-[:focus-visible]/project:hidden md:group-hover/project:hidden [@media(hover:none)]:md:hidden"
-+              aria-hidden="true"
-+            />
-+          </button>
-+
-+          <div className="absolute right-1 flex md:opacity-0 md:has-[:focus-visible]:opacity-100 md:group-hover/project:opacity-100 md:has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100">
-+            <button
-+              type="button"
-+              className={cn(SIDEBAR_ICON_BUTTON, 'max-md:hidden')}
-+              aria-label={newChatLabel}
-+              title={newChatLabel}
-+              onClick={() => onNewSession(project)}
-+            >
+-            )}
 +              <Plus className="h-4 w-4" aria-hidden="true" />
 +            </button>
 +            <ActionMenu
@@ -3219,7 +3232,9 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 -        </Button>
 -        )}
 -      </div>
--
++        </div>
++      )}
+ 
 -      <SidebarProjectSessions
 -        project={project}
 -        isExpanded={isExpanded}
@@ -3253,9 +3268,6 @@ index 6c7775a2ecbc058bdecd91a7566d6cc77fc49fe8..13acd0ef242a4b0df1a03749d6fa9ea6
 -        onDeleteSelectedSessions={onDeleteSelectedSessions}
 -        t={t}
 -      />
-+        </div>
-+      )}
-+
 +      {isExpanded && (
 +        <SidebarProjectSessions
 +          project={project}
@@ -7521,7 +7533,7 @@ index d58986cd831f74381790e22ebcc8e9c1f03f691e..b92985c3e8e150e8cc56941704ee4fd2
 +  assert.equal(screen.queryByRole('menuitem', { name: /actions\.delete/ }), null);
  });
 diff --git a/src/modules/sidebar/tests/sessionPins.test.tsx b/src/modules/sidebar/tests/sessionPins.test.tsx
-index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3fa001819 100644
+index cfab4cc91955be07786063763336fdba5da96a4f..242f6853f17715ce1ec2b4a084297f9ff38b526b 100644
 --- a/src/modules/sidebar/tests/sessionPins.test.tsx
 +++ b/src/modules/sidebar/tests/sessionPins.test.tsx
 @@ -10,10 +10,9 @@ import type { Project, RecentConversationListItem, SessionRowActions, SidebarPro
@@ -7886,7 +7898,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3
  
    fireEvent.click(messages.getByText(match.snippet));
    fireEvent.click(titles.getByText(result.sessionTitle));
-@@ -317,31 +302,20 @@ test('title and message search results share the same pin without opening the co
+@@ -317,31 +302,39 @@ test('title and message search results share the same pin without opening the co
      [null, result.sessionId, result.provider],
    ]);
  
@@ -7918,6 +7930,25 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3
 -  assert.ok(screen.getByText('Title a'));
 -  fireEvent.click(screen.getByRole('button', { name: 'Load older conversations' }));
 -  assert.equal(more.mock.calls.length, 1);
++test('the initial of a project is its pin button and does not open the project', () => {
++  const props = contentProps();
++  const pin = vi.fn();
++  const open = vi.fn();
++  props.projectListProps = { ...listProps, onToggleStarProject: pin, onToggleProject: open };
++  const { rerender } = render(<SidebarContent {...props} />);
++  const button = () => screen.getByRole('button', { name: 'Pin {{project}}' });
++  assert.equal(button().getAttribute('aria-pressed'), 'false');
++  assert.match(button().className, /\bopacity-0\b/);
++  fireEvent.click(button());
++  assert.deepEqual(pin.mock.calls, [['project-1']]);
++  assert.equal(open.mock.calls.length, 0);
++
++  props.projectListProps = { ...props.projectListProps, isProjectStarred: () => true };
++  rerender(<SidebarContent {...props} />);
++  assert.equal(button().getAttribute('aria-pressed'), 'true');
++  assert.doesNotMatch(button().className, /\bopacity-0\b/);
++});
++
 +test('the list options menu starts selecting several chats with an empty selection', () => {
 +  const select = vi.fn();
 +  const props = contentProps();
@@ -7929,7 +7960,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3
  });
  
  test('an older in-flight refresh cannot reinsert a session after unpin', async () => {
-@@ -372,12 +346,11 @@ test('a failed save keeps the original pin and exposes a retryable error', async
+@@ -372,12 +365,11 @@ test('a failed save keeps the original pin and exposes a retryable error', async
  test('a failed initial load shows a retry control even with no pinned sessions', async () => {
    vi.spyOn(console, 'error').mockImplementation(noop);
    mocks.load.mockRejectedValueOnce(new Error('offline'));
@@ -7944,7 +7975,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3
  });
  
  test('double taps serialize mutations and a focus refresh picks up another device\'s pins', async () => {
-@@ -395,35 +368,11 @@ test('double taps serialize mutations and a focus refresh picks up another devic
+@@ -395,35 +387,11 @@ test('double taps serialize mutations and a focus refresh picks up another devic
    await waitFor(() => assert.deepEqual(result.current?.sessions, [B]));
  });
  
@@ -7985,7 +8016,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3
  });
  
  test('an off-page pinned child supplies ancestry without a loaded descendant and keeps loaded metadata authoritative', async () => {
-@@ -435,15 +384,15 @@ test('an off-page pinned child supplies ancestry without a loaded descendant and
+@@ -435,15 +403,15 @@ test('an off-page pinned child supplies ancestry without a loaded descendant and
      { id: 'a', summary: 'Stale parent title', provider: 'codex' as const, forkedFromSessionId: null },
    ] };
    mocks.load.mockResolvedValue(response([child]));

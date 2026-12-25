@@ -1212,17 +1212,19 @@ index aad7ce692e4de905636073b056ad8505ed939147..00000000000000000000000000000000
 -}
 diff --git a/src/shared/ui/LetterTile.tsx b/src/shared/ui/LetterTile.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..62bf16e3e931500a6e0eb4a7daab8efc3050e2c4
+index 0000000000000000000000000000000000000000..60024b63632babe4993ec9dfdbe27b2fc36b9f2c
 --- /dev/null
 +++ b/src/shared/ui/LetterTile.tsx
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,21 @@
++import type { ReactNode } from 'react';
++
 +import { cn } from '@/shared/utils';
 +
 +/** White text passes 4.5:1 on each of these. */
 +const TILE_COLORS = ['#0f766e', '#a23b72', '#6d4bc3', '#8a5a00', '#35608a', '#9a3412', '#3f6212', '#0e7490'];
 +
 +/** A project's coloured initial, used by the sidebar and the workspace header; the color follows the project id. */
-+export function LetterTile({ id, name, className }: { id: string; name: string; className?: string }) {
++export function LetterTile({ id, name, className, children }: { id: string; name: string; className?: string; children?: ReactNode }) {
 +  let hash = 0;
 +  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
 +  return (
@@ -1231,7 +1233,7 @@ index 0000000000000000000000000000000000000000..62bf16e3e931500a6e0eb4a7daab8efc
 +      style={{ backgroundColor: TILE_COLORS[hash % TILE_COLORS.length] }}
 +      className={cn('flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-sm font-bold text-white md:h-5 md:w-5 md:text-xs', className)}
 +    >
-+      {[...name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '#'}
++      {children ?? ([...name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '#')}
 +    </span>
 +  );
 +}

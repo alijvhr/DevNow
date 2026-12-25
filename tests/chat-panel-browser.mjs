@@ -1059,17 +1059,33 @@ try {
         const names = Array.from(document.querySelectorAll('[data-testid="project-row"]'), (row) => row.textContent);
         return names.findIndex((name) => name.includes('Chat Panel Test')) < names.findIndex((name) => name.includes('Second Project'));
     });
-    // Clicking a row must not leave its hover icons, and the shifted pin, behind.
-    await secondRow.hover();
-    await byButton('Options for Second Project').click();
-    await page.getByRole('menuitem', { name: 'Pin to top', exact: true }).click();
-    const pinLeft = async () => {
-        await page.mouse.move(desktopViewport.width - 200, 600);
-        return (await secondRow.getByLabel('Pinned', { exact: true }).boundingBox()).x;
+    // The initial is the pin button: shown on hover, kept while pinned, and gone after a click elsewhere on the row.
+    const pin = byButton('Pin Second Project');
+    const pinShows = async (visible) => {
+        await page.waitForFunction(([button, opacity]) => getComputedStyle(button).opacity === opacity,
+            [await pin.elementHandle(), visible ? '1' : '0']);
     };
-    const restingPin = await pinLeft();
+    const leaveRow = () => page.mouse.move(desktopViewport.width - 200, 600);
     await secondRow.click();
-    assert.equal(await pinLeft(), restingPin);
+    // Opening it closed the project above, which moved the row away from the mouse.
+    await secondRow.hover();
+    await pinShows(true);
+    await leaveRow();
+    await pinShows(false);
+    const expandedBefore = await secondRow.getAttribute('aria-expanded');
+    await pin.click();
+    await leaveRow();
+    await pinShows(true);
+    assert.deepEqual(await order(), ['Second Project', 'Chat Panel Test']);
+    assert.equal(await secondRow.getAttribute('aria-expanded'), expandedBefore);
+    await page.reload();
+    await secondRow.waitFor();
+    assert.equal(await pin.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await order(), ['Second Project', 'Chat Panel Test']);
+    await pin.click();
+    await leaveRow();
+    await pinShows(false);
+    assert.deepEqual(await order(), ['Chat Panel Test', 'Second Project']);
     console.log('Chromium verified Ponytail draft preservation and persistent project reordering by drag and menu.');
 
     const questionSession = (await post('/api/providers/sessions', {
