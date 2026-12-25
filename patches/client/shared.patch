@@ -692,6 +692,18 @@ index 358046fdef4eccf1c7f2902c5f520707fcd2dde3..cf5d1a45fa1e05bbda827ddfb3c06cbf
 -  assert.equal(getPageTitle(null, null), 'CloudCLI UI');
 +  assert.equal(getPageTitle(null, null), 'DevNow');
  });
+diff --git a/src/shared/tests/uiPreferences.test.ts b/src/shared/tests/uiPreferences.test.ts
+index 855ccbf4eda16ef244d33a79969112f75f7c617b..78993f148b66346fcdfbf06fdbde28bcf55505e5 100644
+--- a/src/shared/tests/uiPreferences.test.ts
++++ b/src/shared/tests/uiPreferences.test.ts
+@@ -37,6 +37,7 @@ test('a fresh install gets the documented defaults', () => {
+     sendByCtrlEnter: false,
+     sidebarVisible: true,
+     keepProjectsExpanded: false,
++    recentChatsCollapsed: false,
+     voiceEnabled: false,
+   });
+ });
 diff --git a/src/shared/tests/waitingSessions.test.tsx b/src/shared/tests/waitingSessions.test.tsx
 new file mode 100644
 index 0000000000000000000000000000000000000000..bbf6295d17894460f65a5f2e0dd78b6f2151720e
@@ -1292,6 +1304,26 @@ index 9d1472294fdddb5f81de64e57c6aba7ffa94744c..b1dcffeb24d3e3f08b81d2e9fbf269c5
  export { LLMProviderLogo } from '@/shared/ui/LLMProviderLogo';
  export { PillBar, Pill } from '@/shared/ui/PillBar';
  export { ScrollArea } from '@/shared/ui/ScrollArea';
+diff --git a/src/shared/uiPreferences.ts b/src/shared/uiPreferences.ts
+index 4191da3beb9aecdc71ba89a27b4ad3a7fcdc84f0..fc5f483c4990060774565e27dda301bcf3dc3277 100644
+--- a/src/shared/uiPreferences.ts
++++ b/src/shared/uiPreferences.ts
+@@ -15,6 +15,7 @@ export type UiPreferences = {
+   sendByCtrlEnter: boolean;
+   sidebarVisible: boolean;
+   keepProjectsExpanded: boolean;
++  recentChatsCollapsed: boolean;
+   voiceEnabled: boolean;
+ };
+ 
+@@ -30,6 +31,7 @@ const DEFAULTS: UiPreferences = {
+   sendByCtrlEnter: false,
+   sidebarVisible: true,
+   keepProjectsExpanded: false,
++  recentChatsCollapsed: false,
+   voiceEnabled: false,
+ };
+ 
 diff --git a/src/shared/userSettings.ts b/src/shared/userSettings.ts
 index cb8b9dadcbbc2452377fc6acbda60b5bdc981d86..7acf8ccc93111bde350df1d963ee887d738762ce 100644
 --- a/src/shared/userSettings.ts

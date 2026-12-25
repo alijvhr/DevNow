@@ -418,7 +418,7 @@ index 0ba77fb4c691c928a2bd74526b6c72fb2cebfddf..df56e6c1c03f8005755d46a210f012d8
      document.addEventListener('visibilitychange', refreshVisible);
      return () => {
 diff --git a/src/modules/sidebar/Sidebar.tsx b/src/modules/sidebar/Sidebar.tsx
-index b17c09bce7ed94feaa78a67bf417dd87ff012670..bd719dbf990303ccf16852e8a1a9a473dc2dd698 100644
+index b17c09bce7ed94feaa78a67bf417dd87ff012670..c5d4628309784286d989823233dec7d31b3cfd88 100644
 --- a/src/modules/sidebar/Sidebar.tsx
 +++ b/src/modules/sidebar/Sidebar.tsx
 @@ -5,10 +5,11 @@ import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
@@ -579,7 +579,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..bd719dbf990303ccf16852e8a1a9a473
    return (
      <SessionPinsProvider projects={projects}>
          <SidebarModals
-@@ -266,85 +293,47 @@ function Sidebar({
+@@ -266,85 +293,49 @@ function Sidebar({
  
        {isSidebarCollapsed ? (
          <SidebarCollapsed
@@ -626,6 +626,8 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..bd719dbf990303ccf16852e8a1a9a473
              onRestoreArchivedProject={restoreArchivedProject}
 -            onLoadMoreRecentConversations={loadMoreRecentConversations}
 -            onRetryRecentConversations={reloadRecentConversations}
++            isRecentCollapsed={preferences.recentChatsCollapsed}
++            onRecentCollapsedChange={(collapsed) => setPreference('recentChatsCollapsed', collapsed)}
 +            onRetryRecentConversations={() => void reloadRecentConversations()}
              onArchivedSessionClick={openArchivedSession}
              onRestoreArchivedSession={restoreArchivedSession}
@@ -673,7 +675,7 @@ index b17c09bce7ed94feaa78a67bf417dd87ff012670..bd719dbf990303ccf16852e8a1a9a473
              releaseInfo={releaseInfo}
              latestVersion={latestVersion}
              currentVersion={currentVersion}
-@@ -353,7 +342,6 @@ function Sidebar({
+@@ -353,7 +344,6 @@ function Sidebar({
              projectListProps={projectListProps}
              t={t}
            />
@@ -1015,10 +1017,10 @@ index e806e7f4cd51d890e5cd35efc1e6cb4416dce488..a5a7e9160bc626c28e733c3b8e977c6f
    );
  }
 diff --git a/src/modules/sidebar/SidebarContent.tsx b/src/modules/sidebar/SidebarContent.tsx
-index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d60606d9bf281 100644
+index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..e28f3cd4aa860697f60e0cdf614d7dfd3383d738 100644
 --- a/src/modules/sidebar/SidebarContent.tsx
 +++ b/src/modules/sidebar/SidebarContent.tsx
-@@ -1,114 +1,33 @@
+@@ -1,114 +1,35 @@
 -import { type ReactNode } from 'react';
 -import { Activity, Archive, Folder, MessageSquare, RotateCcw, Search, Trash2 } from 'lucide-react';
 +import { ArrowLeft, Archive, ListChecks, ListFilter, Plus, RefreshCw } from 'lucide-react';
@@ -1128,6 +1130,8 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d6060
 -  isRecentConversationsLoading: boolean;
 -  isLoadingMoreRecentConversations: boolean;
    recentConversationsError: boolean;
++  isRecentCollapsed: boolean;
++  onRecentCollapsedChange: (collapsed: boolean) => void;
    searchFilter: string;
    onSearchFilterChange: (value: string) => void;
 -  onClearSearchFilter: () => void;
@@ -1141,7 +1145,7 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d6060
    onRetryRecentConversations: () => void;
    onArchivedSessionClick: (session: ArchivedSessionListItem) => void;
    onRestoreArchivedSession: (sessionId: string) => void;
-@@ -116,12 +35,12 @@ type SidebarContentProps = {
+@@ -116,12 +37,12 @@ type SidebarContentProps = {
    // Conversation result clicks pass back the DB projectId (or null when the
    // server couldn't resolve it). Consumers must handle the null case.
    onConversationResultClick: (projectId: string | null, sessionId: string, provider: string, messageTimestamp?: string | null, messageSnippet?: string | null) => void;
@@ -1155,7 +1159,7 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d6060
    releaseInfo: ReleaseInfo | null;
    latestVersion: string | null;
    currentVersion: string;
-@@ -131,44 +50,34 @@ type SidebarContentProps = {
+@@ -131,44 +52,36 @@ type SidebarContentProps = {
    t: TFunction;
  };
  
@@ -1177,6 +1181,8 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d6060
 -  isRecentConversationsLoading,
 -  isLoadingMoreRecentConversations,
    recentConversationsError,
++  isRecentCollapsed,
++  onRecentCollapsedChange,
    searchFilter,
    onSearchFilterChange,
 -  onClearSearchFilter,
@@ -1202,7 +1208,7 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d6060
    releaseInfo,
    latestVersion,
    currentVersion,
-@@ -177,553 +86,136 @@ export default function SidebarContent({
+@@ -177,553 +90,138 @@ export default function SidebarContent({
    projectListProps,
    t,
  }: SidebarContentProps) {
@@ -1494,6 +1500,8 @@ index 072a80e0894ee5a8f2b535519d2c6ec67bfa1773..0e5cfa90e702fb5edfb1ac4fdd8d6060
              hasError={recentConversationsError}
 -            selectedSession={projectListProps.selectedSession}
 -            currentTime={projectListProps.currentTime}
++            isCollapsed={isRecentCollapsed}
++            onCollapsedChange={onRecentCollapsedChange}
 +            selectedSession={selectedSession}
 +            currentTime={currentTime}
              sessionActions={projectListProps}
@@ -3795,21 +3803,22 @@ index c3b2610cba70d23c2b3a6bf433b8277d04055d2c..9fbb6a58f8a930014d7c32acb2ae059d
          </>
 diff --git a/src/modules/sidebar/SidebarRecentChats.tsx b/src/modules/sidebar/SidebarRecentChats.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..02d9a60e27694643d6e51c6e62f0a1473d8cd4f0
+index 0000000000000000000000000000000000000000..e75aae0085153d7c2296c450a97fcde4b5dd5914
 --- /dev/null
 +++ b/src/modules/sidebar/SidebarRecentChats.tsx
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,217 @@
 +import { useCallback, useEffect, useMemo, useRef } from 'react';
-+import { Loader2 } from 'lucide-react';
++import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 +import type { TFunction } from 'i18next';
 +
 +import { Button } from '@/shared/ui';
 +import { cn } from '@/shared/utils';
 +import type { Project, ProjectSession, RecentConversationListItem, SessionRowActions, SessionWithProvider } from '@/shared/types';
++import NeedsYouBadge from '@/modules/sidebar/NeedsYouBadge';
 +import SidebarSessionItem from '@/modules/sidebar/SidebarSessionItem';
 +import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
 +import { getAllSessions } from '@/modules/sidebar/utils/sidebarProjectFormatting';
-+import { SIDEBAR_HEADING } from '@/modules/sidebar/utils/sidebarRowStyles';
++import { SIDEBAR_HEADING, SIDEBAR_ROW } from '@/modules/sidebar/utils/sidebarRowStyles';
 +
 +export const RECENT_CHATS_LIMIT = 200;
 +
@@ -3823,6 +3832,8 @@ index 0000000000000000000000000000000000000000..02d9a60e27694643d6e51c6e62f0a147
 +  conversations: RecentConversationListItem[];
 +  projects: Project[];
 +  hasError: boolean;
++  isCollapsed: boolean;
++  onCollapsedChange: (collapsed: boolean) => void;
 +  selectedSession: ProjectSession | null;
 +  currentTime: Date;
 +  sessionActions: SessionRowActions;
@@ -3932,6 +3943,8 @@ index 0000000000000000000000000000000000000000..02d9a60e27694643d6e51c6e62f0a147
 +  conversations,
 +  projects,
 +  hasError,
++  isCollapsed,
++  onCollapsedChange,
 +  selectedSession,
 +  currentTime,
 +  sessionActions,
@@ -3965,18 +3978,24 @@ index 0000000000000000000000000000000000000000..02d9a60e27694643d6e51c6e62f0a147
 +    pins?.hasError && { text: t('pinned.error', 'Could not load or save session pins. Please try again.'), retry: () => void pins.refresh() },
 +  ].filter((error) => !!error);
 +  if (chats.length === 0 && errors.length === 0) return null;
++  const Chevron = isCollapsed ? ChevronRight : ChevronDown;
 +
 +  return (
 +    <section aria-labelledby="sidebar-recent-heading" className="mb-2" data-testid="recent-chats">
-+      <div className="flex min-h-9 items-center gap-2 px-2.5">
-+        <h2 id="sidebar-recent-heading" className={cn(SIDEBAR_HEADING, 'min-w-0 flex-1 truncate')}>{t('recent.title', 'Recent chats')}</h2>
-+        {runningCount > 0 && (
-+          <span className="flex flex-shrink-0 items-center gap-1.5 text-xs font-medium text-primary" data-testid="running-count">
-+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-+            {t('active.runningCount', { defaultValue: '{{count}} running', count: runningCount })}
-+          </span>
-+        )}
-+      </div>
++      <h2>
++        <button type="button" className={SIDEBAR_ROW} aria-expanded={!isCollapsed} onClick={() => onCollapsedChange(!isCollapsed)}>
++          <span id="sidebar-recent-heading" className={cn(SIDEBAR_HEADING, 'min-w-0 flex-1 truncate')}>{t('recent.title', 'Recent chats')}</span>
++          {/* Expanded, the waiting chats head the list themselves. */}
++          {isCollapsed && waitingSessions.size > 0 && <NeedsYouBadge count={waitingSessions.size} t={t} />}
++          {runningCount > 0 && (
++            <span className="flex flex-shrink-0 items-center gap-1.5 text-xs font-medium text-primary" data-testid="running-count">
++              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
++              {t('active.runningCount', { defaultValue: '{{count}} running', count: runningCount })}
++            </span>
++          )}
++          <Chevron className="h-4 w-4 flex-shrink-0 text-muted-foreground" aria-hidden="true" />
++        </button>
++      </h2>
 +      {errors.map(({ text, retry }) => (
 +        <div key={text} role="alert" className="px-2.5 py-2 text-sm text-muted-foreground">
 +          <p>{text}</p>
@@ -3986,20 +4005,22 @@ index 0000000000000000000000000000000000000000..02d9a60e27694643d6e51c6e62f0a147
 +        </div>
 +      ))}
 +      {/* Scrolls on its own so the projects below stay within reach; the padding keeps focus rings unclipped. */}
-+      <div className="-mx-0.5 max-h-[45vh] overflow-y-auto p-0.5" data-testid="recent-chats-list">
-+        {chats.map((chat) => (
-+          <RecentChatRow
-+            key={chat.sessionId}
-+            chat={chat}
-+            selectedSession={selectedSession}
-+            currentTime={currentTime}
-+            sessionActions={sessionActions}
-+            onSessionSelect={selectSession}
-+            onStartEditingSession={startRename}
-+            t={t}
-+          />
-+        ))}
-+      </div>
++      {!isCollapsed && (
++        <div className="-mx-0.5 max-h-[45vh] overflow-y-auto p-0.5" data-testid="recent-chats-list">
++          {chats.map((chat) => (
++            <RecentChatRow
++              key={chat.sessionId}
++              chat={chat}
++              selectedSession={selectedSession}
++              currentTime={currentTime}
++              sessionActions={sessionActions}
++              onSessionSelect={selectSession}
++              onStartEditingSession={startRename}
++              t={t}
++            />
++          ))}
++        </div>
++      )}
 +    </section>
 +  );
 +}
@@ -6408,13 +6429,13 @@ index ca6a9a6b5096834c80f6e2741a2c059811fe0f06..7021c11c78009e5da7d2c05e422de06d
 -});
 diff --git a/src/modules/sidebar/tests/recentChats.test.tsx b/src/modules/sidebar/tests/recentChats.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..1eb036363f71b86fc9c12733a3edab8f2dbdbad9
+index 0000000000000000000000000000000000000000..5b8f253dba5d61d10850b9577de9d4d6c301adb4
 --- /dev/null
 +++ b/src/modules/sidebar/tests/recentChats.test.tsx
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,255 @@
 +import assert from 'node:assert/strict';
 +
-+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
++import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 +import type { ComponentProps } from 'react';
 +import type { TFunction } from 'i18next';
 +import { beforeEach, test, vi } from 'vitest';
@@ -6481,6 +6502,8 @@ index 0000000000000000000000000000000000000000..1eb036363f71b86fc9c12733a3edab8f
 +    conversations={conversations}
 +    projects={NO_PROJECTS}
 +    hasError={false}
++    isCollapsed={false}
++    onCollapsedChange={noop}
 +    selectedSession={null}
 +    currentTime={NOW}
 +    sessionActions={sessionActions}
@@ -6538,6 +6561,24 @@ index 0000000000000000000000000000000000000000..1eb036363f71b86fc9c12733a3edab8f
 +  assert.equal(screen.getByTestId('running-count').textContent, '2 running');
 +  rerender(list([chat('a')]));
 +  assert.equal(screen.queryByTestId('running-count'), null);
++});
++
++test('collapsed, only the heading stays, and it still says what waits and what runs', () => {
++  const onCollapsedChange = vi.fn();
++  const actions = makeActions({ activeSessions: new Set(['a']), waitingSessions: new Map([waiting('b', 0)]) });
++  const { rerender } = render(list([chat('a'), chat('b')], actions, { onCollapsedChange }));
++  const heading = () => screen.getByRole('button', { name: /recent\.title/ });
++  assert.equal(heading().getAttribute('aria-expanded'), 'true');
++  assert.equal(within(heading()).queryByTestId('needs-you'), null);
++  fireEvent.click(heading());
++
++  rerender(list([chat('a'), chat('b')], actions, { onCollapsedChange, isCollapsed: true }));
++  assert.equal(heading().getAttribute('aria-expanded'), 'false');
++  assert.equal(screen.queryAllByRole('link').length, 0);
++  assert.ok(within(heading()).getByTestId('needs-you'));
++  assert.ok(within(heading()).getByTestId('running-count'));
++  fireEvent.click(heading());
++  assert.deepEqual(onCollapsedChange.mock.calls, [[true], [false]]);
 +});
 +
 +test('each row shows its state, and a waiting one stands out', () => {
@@ -7480,7 +7521,7 @@ index d58986cd831f74381790e22ebcc8e9c1f03f691e..b92985c3e8e150e8cc56941704ee4fd2
 +  assert.equal(screen.queryByRole('menuitem', { name: /actions\.delete/ }), null);
  });
 diff --git a/src/modules/sidebar/tests/sessionPins.test.tsx b/src/modules/sidebar/tests/sessionPins.test.tsx
-index cfab4cc91955be07786063763336fdba5da96a4f..9e322c9c1a31edd6598769568df9b61563bf092c 100644
+index cfab4cc91955be07786063763336fdba5da96a4f..f7b2fd162b12c7b365566e72508617c3fa001819 100644
 --- a/src/modules/sidebar/tests/sessionPins.test.tsx
 +++ b/src/modules/sidebar/tests/sessionPins.test.tsx
 @@ -10,10 +10,9 @@ import type { Project, RecentConversationListItem, SessionRowActions, SidebarPro
@@ -7540,7 +7581,7 @@ index cfab4cc91955be07786063763336fdba5da96a4f..9e322c9c1a31edd6598769568df9b615
 -  recentConversations: [A, B], recentConversationsTotal: 2, recentConversationsHasMore: false,
 -  isRecentConversationsLoading: false, isLoadingMoreRecentConversations: false, recentConversationsError: false,
 -  searchFilter: '', onSearchFilterChange: noop, onClearSearchFilter: noop, searchMode: mode,
-+  recentConversations: [A, B], recentConversationsError: false,
++  recentConversations: [A, B], recentConversationsError: false, isRecentCollapsed: false, onRecentCollapsedChange: noop,
 +  searchFilter: '', onSearchFilterChange: noop, searchMode: 'projects',
    onSearchModeChange: noop, conversationResults: null, isSearching: false, searchProgress: null,
 -  onRestoreArchivedProject: noop, onLoadMoreRecentConversations: noop, onRetryRecentConversations: noop,

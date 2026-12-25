@@ -756,6 +756,21 @@ try {
     await byButton('Hide sidebar').click();
     await page.getByTestId('needs-you-rail').filter({ hasText: '1' }).waitFor();
     await byButton('Show sidebar').click();
+    // Recent chats collapse, stay collapsed after a reload, and the heading still flags the waiting chat.
+    const recentChats = page.getByTestId('recent-chats');
+    const recentHeading = recentChats.getByRole('button', { name: /^Recent chats/ });
+    const collapseSaved = page.waitForResponse((response) =>
+        response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/user/preferences');
+    await recentHeading.click();
+    assert.ok((await collapseSaved).ok());
+    await recentHeading.getByTestId('needs-you').waitFor();
+    assert.equal(await page.getByTestId('recent-chats-list').count(), 0);
+    await page.reload();
+    await recentHeading.waitFor();
+    assert.equal(await recentHeading.getAttribute('aria-expanded'), 'false');
+    await recentHeading.click();
+    await page.getByTestId('recent-chats-list').getByRole('link').first().waitFor();
+    sendWaiting([{ sessionId: sessions.codex, kind: 'approval', since: Date.now(), label: 'Bash' }]);
     await waitingHeader.click();
     await page.waitForURL(origin + '/session/' + sessions.codex);
     sendWaiting([]);
