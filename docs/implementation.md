@@ -151,6 +151,8 @@ CloudCLI normally limits the project picker to `WORKSPACES_ROOT` and excludes sy
 
 The project wizard opts into opening existing directories through `POST /api/projects/create-project`. It reuses the existing project ID, registers an unlisted directory without changing its files, or creates a missing directory. A path that points to a file returns an error, and the clone flow continues to use its separate endpoint.
 
+The Claude session sync skips transcripts whose working directory is under `.claude-mem/observer-sessions/`: the claude-mem plugin's background observer runs `claude` there, and each folder (`-1`, `-2`, …) would otherwise be listed as a project. `projectsDb.getProjectPaths` also leaves out such rows indexed before the skip existed.
+
 ## Workspace and chat controls
 
 The Files view requests the project root with `directory=.` and fetches only direct children for expanded folders. These requests skip `.gitignore` and the fallback directory filters, while the API retains its project-root validation and the existing exclusions for `node_modules`, `.git`, `.svn`, and `.hg`. Recursive file lookup, including its existing filtering, remains available to callers such as workspace-wide search. The matching server patch must be built into the installed runtime and loaded at service startup. An older server ignores the directory query and can return HTTP 413 even when the active frontend sends a shallow request. The Markdown editor renders the same draft in its live preview without remounting the editable source when the preview is toggled.
