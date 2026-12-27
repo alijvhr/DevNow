@@ -119,6 +119,19 @@ index 1406b8e95712b01daaddd091b4a864ce2aba0b46..d1c3efb391ba9b62fef9fccc1ee1289c
      }
      return normalizeNotificationPreferences(parsed);
    },
+diff --git a/server/modules/database/repositories/projects.db.ts b/server/modules/database/repositories/projects.db.ts
+index ddbec8faa6da1e854934543693109a5982446349..18670f32d829704f8078c07e5f0f6a62e4605ed5 100644
+--- a/server/modules/database/repositories/projects.db.ts
++++ b/server/modules/database/repositories/projects.db.ts
+@@ -92,6 +92,8 @@ export const projectsDb = {
+             SELECT project_id, project_path, custom_project_name, isStarred, isArchived
+             FROM projects
+             WHERE isArchived = 0
++              -- claude-mem observer folders indexed before the sync skipped them
++              AND project_path NOT LIKE '%/.claude-mem/observer-sessions/%'
+         `).all() as ProjectRepositoryRow[];
+     },
+ 
 diff --git a/server/modules/database/repositories/scheduled-messages.db.ts b/server/modules/database/repositories/scheduled-messages.db.ts
 index 20fba2cfdecd7f7a7f04e3f7a397728ee1fc2b5c..cb94c538090e5efd22eccfba0a4541bd49f66fa8 100644
 --- a/server/modules/database/repositories/scheduled-messages.db.ts

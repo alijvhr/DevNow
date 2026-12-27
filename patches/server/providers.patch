@@ -816,6 +816,20 @@ index af0f63f011d56481999c1cf8e77b200859fd5c52..8b9e5a9c1ea0e902f90efa28fb5aa844
  }
  
  /**
+diff --git a/server/modules/providers/list/claude/claude-session-synchronizer.provider.ts b/server/modules/providers/list/claude/claude-session-synchronizer.provider.ts
+index c4e494251058af1d30e85c575f8044443f8be4d4..d8e04e921fb3f01bf91a9a3f3985602c5afadb59 100644
+--- a/server/modules/providers/list/claude/claude-session-synchronizer.provider.ts
++++ b/server/modules/providers/list/claude/claude-session-synchronizer.provider.ts
+@@ -131,7 +131,8 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
+       };
+     });
+ 
+-    if (!parsed) {
++    // claude-mem's background observer runs claude in its own folders; they are not user projects.
++    if (!parsed || /[\\/]\.claude-mem[\\/]observer-sessions[\\/]/.test(parsed.projectPath)) {
+       return null;
+     }
+ 
 diff --git a/server/modules/providers/list/codex/codex-app-server.client.ts b/server/modules/providers/list/codex/codex-app-server.client.ts
 index 87a1f1e6b818e7cd3ee478cfed7000a6869c123c..81796a6b220ff2105e783a2355baddaa0c370baa 100644
 --- a/server/modules/providers/list/codex/codex-app-server.client.ts
@@ -2157,6 +2171,47 @@ index 0000000000000000000000000000000000000000..2679f4a408a71eaee91340c77d149800
 +  assert.equal(messages.find(({ content }) => content === 'Steered reply')?.kind, 'text');
 +  assert.equal(messages.some(({ kind }) => kind === 'error'), false);
 +  assert.deepEqual(messages.filter(({ kind }) => kind === 'complete').map(({ exitCode }) => exitCode), [0, 0]);
++});
+diff --git a/server/modules/providers/tests/claude-sessions.test.ts b/server/modules/providers/tests/claude-sessions.test.ts
+index be4711775b0d83e27d7ca5cf1ebf4773fbcfa7c1..d2e0cd715cde610f48804b310e2263f9624422e3 100644
+--- a/server/modules/providers/tests/claude-sessions.test.ts
++++ b/server/modules/providers/tests/claude-sessions.test.ts
+@@ -5,7 +5,7 @@ import os from 'node:os';
+ import path from 'node:path';
+ import test from 'node:test';
+ 
+-import { closeConnection, initializeDatabase, sessionsDb } from '@/modules/database/index.js';
++import { closeConnection, initializeDatabase, projectsDb, sessionsDb } from '@/modules/database/index.js';
+ import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-sessions.provider.js';
+ import { ClaudeSessionSynchronizer } from '@/modules/providers/list/claude/claude-session-synchronizer.provider.js';
+ import { buildLookupMap, extractFirstValidJsonlData } from '@/shared/utils.js';
+@@ -2286,3 +2286,27 @@ test('extractFirstValidJsonlData closes the file stream on the no-match path', {
+     await rm(tempRoot, { recursive: true, force: true });
+   }
+ });
++
++test('claude-mem observer sessions are neither indexed nor listed as projects', { concurrency: false }, async () => {
++  const tmp = await mkdtemp(path.join(os.tmpdir(), 'claude-sync-observer-'));
++  const observerCwd = path.join(tmp, '.claude-mem', 'observer-sessions', '-2');
++  const restoreHomeDir = patchHomeDir(tmp);
++
++  try {
++    const filePath = path.join(tmp, 'observer.jsonl');
++    await writeFile(filePath, `${JSON.stringify({ type: 'user', sessionId: 'observer-1', cwd: observerCwd })}\n`, 'utf8');
++
++    await withIsolatedDatabase(async () => {
++      assert.equal(await new ClaudeSessionSynchronizer().synchronizeFile(filePath), null);
++      assert.equal(sessionsDb.getSessionById('observer-1'), null);
++
++      // A row indexed before the skip existed stays out of the project list.
++      projectsDb.createProjectPath(observerCwd);
++      projectsDb.createProjectPath('/workspace/demo');
++      assert.deepEqual(projectsDb.getProjectPaths().map((row) => row.project_path), ['/workspace/demo']);
++    });
++  } finally {
++    restoreHomeDir();
++    await rm(tmp, { recursive: true, force: true });
++  }
 +});
 diff --git a/server/modules/providers/tests/codex-async-waiting.test.ts b/server/modules/providers/tests/codex-async-waiting.test.ts
 new file mode 100644
