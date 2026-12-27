@@ -90,6 +90,8 @@ The unit sets `NODE_ENV=production` for the server. Agents and terminals used to
 
 Chat attachments are capped at 100 MB per file and 10 files per send. `patches/client/chat.patch` sets the composer limit, and `patches/server/assets.patch` sets the `/api/assets/files` server limit. All files of one send travel in one request, so the nginx site for this instance (`/etc/nginx/sites-enabled/devnow.conf`) allows `client_max_body_size 1024m`.
 
+Pictures reach the composer from the paste event (`handlePaste`) or from **Paste image** in the **+** menu (`pasteImage`, both in `useChatComposerState`). The menu item reads `navigator.clipboard.read()`, because phone keyboards rarely deliver a picture as a paste event. Both go through `handleAttachmentFiles`, so the size and count limits apply. An empty, blocked, or unavailable clipboard shows the attachment notice.
+
 ## Development checkout and live installation
 
 | Path on the original host | Purpose |

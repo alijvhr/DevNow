@@ -1,5 +1,5 @@
 diff --git a/src/modules/chat/ChatInterface.tsx b/src/modules/chat/ChatInterface.tsx
-index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc7519261a 100644
+index 7e04bf12aae6fe08216ef80c2b6318c28575e581..955ee3b27fb84badbf3271d5b8ec00d11ad1c507 100644
 --- a/src/modules/chat/ChatInterface.tsx
 +++ b/src/modules/chat/ChatInterface.tsx
 @@ -1,6 +1,7 @@
@@ -93,15 +93,17 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
      filteredCommands,
      frequentCommands,
      commandQuery,
-@@ -273,6 +286,7 @@ function ChatInterface({
+@@ -272,7 +285,9 @@ function ChatInterface({
+     getInputProps,
      isDragActive,
      openAttachmentPicker,
++    pasteImage,
      handleSubmit,
 +    handleComposerCommand,
      handleSendMenuChoice,
      backgroundSendPrompt,
      resolveBackgroundSendPrompt,
-@@ -286,17 +300,13 @@ function ChatInterface({
+@@ -286,17 +301,13 @@ function ChatInterface({
      handleKeyDown,
      handlePaste,
      handleTextareaClick,
@@ -121,7 +123,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
      editingAnchorId,
      beginEditMessage,
      cancelEditMessage,
-@@ -329,6 +339,7 @@ function ChatInterface({
+@@ -329,6 +340,7 @@ function ChatInterface({
      setPendingPermissionRequests,
      resolvePermissionModeForProvider,
      supportsSideQuestions,
@@ -129,7 +131,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
    });
  
    // On WebSocket reconnect, request a bounded persisted-tail sync (deferred
-@@ -371,26 +382,9 @@ function ChatInterface({
+@@ -371,26 +383,9 @@ function ChatInterface({
      onSteerOutcome: handleSteerOutcome,
    });
  
@@ -159,7 +161,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
  
    useEscapeToAbortSession({
      canAbortSession,
-@@ -426,26 +420,55 @@ function ChatInterface({
+@@ -426,26 +421,55 @@ function ChatInterface({
      }
    }, [onNavigateToSession, selectedSession?.id]);
  
@@ -232,7 +234,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
  
    const permissionContextValue = useMemo(() => ({
      pendingPermissionRequests,
-@@ -542,12 +565,15 @@ function ChatInterface({
+@@ -542,12 +566,15 @@ function ChatInterface({
                isTaskMasterInstalled={isTaskMasterInstalled}
                onShowAllTasks={onShowAllTasks}
                setInput={setInput}
@@ -248,7 +250,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
                loadEarlierMessages={loadEarlierMessages}
                revealMessage={revealMessage}
                backgroundTasks={sessionActivity?.tasks}
-@@ -569,7 +595,6 @@ function ChatInterface({
+@@ -569,7 +596,6 @@ function ChatInterface({
                // a live stream writing into it is not recoverable.
                onEditMessage={supportsMessageEditing && !isProcessing ? beginEditMessage : undefined}
                onForkFromMessage={supportsSessionForking ? handleForkFromMessage : undefined}
@@ -256,7 +258,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
              />
            </TranscriptSessionContext.Provider>
          </MarkdownWorkspaceContext.Provider>
-@@ -579,19 +604,41 @@ function ChatInterface({
+@@ -579,19 +605,41 @@ function ChatInterface({
              <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
                <button
                  type="button"
@@ -304,7 +306,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
            handleGrantToolPermission={handleGrantToolPermission}
            activity={sessionActivity}
            isLoading={isProcessing}
-@@ -609,17 +656,16 @@ function ChatInterface({
+@@ -609,17 +657,16 @@ function ChatInterface({
            onSelectModel={handleSelectComposerModel}
            modelsLoading={providerModelsLoading}
            tokenBudget={tokenBudget}
@@ -325,15 +327,16 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
            onSubmit={handleSubmit}
            isDragActive={isDragActive}
            queuedDraft={queuedDraft}
-@@ -651,7 +697,6 @@ function ChatInterface({
+@@ -651,7 +698,7 @@ function ChatInterface({
            getRootProps={getRootProps as (...args: unknown[]) => Record<string, unknown>}
            getInputProps={getInputProps as (...args: unknown[]) => Record<string, unknown>}
            openAttachmentPicker={openAttachmentPicker}
 -          inputHighlightRef={inputHighlightRef}
++          onPasteImage={pasteImage}
            renderInputWithMentions={renderInputWithMentions}
            textareaRef={textareaRef}
            input={input}
-@@ -660,11 +705,9 @@ function ChatInterface({
+@@ -660,11 +707,9 @@ function ChatInterface({
            onTextareaClick={handleTextareaClick}
            onTextareaKeyDown={handleKeyDown}
            onTextareaPaste={handlePaste}
@@ -348,7 +351,7 @@ index 7e04bf12aae6fe08216ef80c2b6318c28575e581..6cab5d584c0de3e121bdaf4412028edc
            isTextareaExpanded={isTextareaExpanded}
            sendByCtrlEnter={sendByCtrlEnter}
            supportsSideQuestions={supportsSideQuestions}
-@@ -672,6 +715,16 @@ function ChatInterface({
+@@ -672,6 +717,16 @@ function ChatInterface({
          </div>
        </div>
  
@@ -813,8 +816,23 @@ index 0000000000000000000000000000000000000000..ba3d1249d1ccb83f7a78a8f215b5dc76
 +        </>
 +    );
 +}
+diff --git a/src/modules/chat/composer/AttachmentRejectionNotice.tsx b/src/modules/chat/composer/AttachmentRejectionNotice.tsx
+index 7a8f29c5808dcda1e4c6890c14916aaac29212b0..267d627512bed8e6431d789c81c781e7c2b286fa 100644
+--- a/src/modules/chat/composer/AttachmentRejectionNotice.tsx
++++ b/src/modules/chat/composer/AttachmentRejectionNotice.tsx
+@@ -35,7 +35,9 @@ const AttachmentRejectionNotice = ({ rejections, onDismiss }: AttachmentRejectio
+             <li key={`${rejection.fileName}-${index}`} className="flex min-w-0 gap-1">
+               <span className="truncate font-medium" title={rejection.fileName}>{rejection.fileName}</span>
+               <span className="shrink-0">
+-                {rejection.reason === 'too-large'
++                {rejection.reason === 'no-image'
++                  ? t('input.attachmentRejected.noImage')
++                  : rejection.reason === 'too-large'
+                   ? t('input.attachmentRejected.tooLarge', { maxSize: MAX_CHAT_ATTACHMENT_SIZE_MB })
+                   : t('input.attachmentRejected.tooMany', { maxCount: MAX_CHAT_ATTACHMENT_COUNT })}
+               </span>
 diff --git a/src/modules/chat/composer/ChatComposer.tsx b/src/modules/chat/composer/ChatComposer.tsx
-index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f930470883ff52 100644
+index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..f66825421008efc1ab9bccdabf33449f8d682f60 100644
 --- a/src/modules/chat/composer/ChatComposer.tsx
 +++ b/src/modules/chat/composer/ChatComposer.tsx
 @@ -1,3 +1,4 @@
@@ -909,15 +927,16 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    onCancelScheduledMessage: (id: string) => void;
    onEditQueuedDraft: () => void;
    onDeleteQueuedDraft: () => void;
-@@ -122,7 +128,6 @@ type ChatComposerProps = {
+@@ -122,7 +128,7 @@ type ChatComposerProps = {
    getRootProps: (...args: unknown[]) => Record<string, unknown>;
    getInputProps: (...args: unknown[]) => Record<string, unknown>;
    openAttachmentPicker: () => void;
 -  inputHighlightRef: RefObject<HTMLDivElement>;
++  onPasteImage: () => void;
    renderInputWithMentions: (text: string) => ReactNode;
    textareaRef: RefObject<HTMLTextAreaElement>;
    input: string;
-@@ -131,10 +136,6 @@ type ChatComposerProps = {
+@@ -131,10 +137,6 @@ type ChatComposerProps = {
    onTextareaClick: (event: MouseEvent<HTMLTextAreaElement>) => void;
    onTextareaKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
    onTextareaPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
@@ -928,7 +947,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    placeholder: string;
    isTextareaExpanded: boolean;
    sendByCtrlEnter?: boolean;
-@@ -146,6 +147,9 @@ type ChatComposerProps = {
+@@ -146,6 +148,9 @@ type ChatComposerProps = {
   * model/permission popovers that drive the next turn.
   */
  export default function ChatComposer({
@@ -938,7 +957,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    pendingPermissionRequests,
    handlePermissionDecision,
    handleGrantToolPermission,
-@@ -156,6 +160,7 @@ export default function ChatComposer({
+@@ -156,6 +161,7 @@ export default function ChatComposer({
    permissionMode,
    availablePermissionModes,
    onSelectPermissionMode,
@@ -946,7 +965,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    providerLabel,
    effort,
    availableEffortOptions,
-@@ -166,11 +171,9 @@ export default function ChatComposer({
+@@ -166,11 +172,9 @@ export default function ChatComposer({
    modelsLoading,
    tokenBudget,
    onClearContext,
@@ -960,7 +979,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    onSubmit,
    isDragActive,
    queuedDraft,
-@@ -180,6 +183,7 @@ export default function ChatComposer({
+@@ -180,6 +184,7 @@ export default function ChatComposer({
    onCancelEditMessage,
    scheduledMessages,
    onScheduleMessage,
@@ -968,15 +987,16 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    onCancelScheduledMessage,
    onEditQueuedDraft,
    onDeleteQueuedDraft,
-@@ -204,7 +208,6 @@ export default function ChatComposer({
+@@ -204,7 +209,7 @@ export default function ChatComposer({
    getRootProps,
    getInputProps,
    openAttachmentPicker,
 -  inputHighlightRef,
++  onPasteImage,
    renderInputWithMentions,
    textareaRef,
    input,
-@@ -213,10 +216,6 @@ export default function ChatComposer({
+@@ -213,10 +218,6 @@ export default function ChatComposer({
    onTextareaClick,
    onTextareaKeyDown,
    onTextareaPaste,
@@ -987,7 +1007,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
    placeholder,
    isTextareaExpanded,
    sendByCtrlEnter,
-@@ -284,7 +283,6 @@ export default function ChatComposer({
+@@ -284,7 +285,6 @@ export default function ChatComposer({
  
    // Hide the thinking/status bar while any permission request is pending
    const hasPendingPermissions = pendingPermissionRequests.length > 0;
@@ -995,7 +1015,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
  
    const hasQueuedDraft = Boolean(queuedDraft);
    const hasAnyInput = Boolean(input.trim() || attachedFiles.length > 0);
-@@ -298,18 +296,19 @@ export default function ChatComposer({
+@@ -298,18 +298,19 @@ export default function ChatComposer({
        : t('input.hintText.enter');
    // With an empty composer during a turn the green button is the one-tap Stop,
    // so it says so to screen readers as it did before the send menu existed.
@@ -1022,7 +1042,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
            </div>
          </div>
        )}
-@@ -327,21 +326,22 @@ export default function ChatComposer({
+@@ -327,21 +328,22 @@ export default function ChatComposer({
  
        <ScheduledMessageList
          scheduledMessages={scheduledMessages}
@@ -1049,7 +1069,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
            >
              {t('composer.editing.cancel')}
            </button>
-@@ -356,12 +356,12 @@ export default function ChatComposer({
+@@ -356,12 +358,12 @@ export default function ChatComposer({
        />
  
        {pendingSteers.map((steer) => (
@@ -1064,7 +1084,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
            attachmentCount={
              queuedDraft.uploadedAttachments?.length ?? queuedDraft.attachments.length
            }
-@@ -374,7 +374,7 @@ export default function ChatComposer({
+@@ -374,7 +376,7 @@ export default function ChatComposer({
            how much context is left, so the token usage stays reachable below it. */}
        {hasQuestionPanel && (
          <div className="mx-auto flex chat-content-width justify-end">
@@ -1073,7 +1093,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
          </div>
        )}
  
-@@ -423,10 +423,7 @@ export default function ChatComposer({
+@@ -423,10 +425,7 @@ export default function ChatComposer({
          <PromptInput
            onSubmit={onSubmit as (event: FormEvent<HTMLFormElement>) => void}
            status={isLoading ? 'streaming' : 'ready'}
@@ -1085,7 +1105,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
            {...getRootProps()}
          >
            {isDragActive && (
-@@ -440,7 +437,7 @@ export default function ChatComposer({
+@@ -440,7 +439,7 @@ export default function ChatComposer({
                      d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
                    />
                  </svg>
@@ -1094,7 +1114,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
                </div>
              </div>
            )}
-@@ -470,89 +467,24 @@ export default function ChatComposer({
+@@ -470,89 +469,25 @@ export default function ChatComposer({
            <input {...getInputProps()} />
  
            <PromptInputBody>
@@ -1185,6 +1205,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
 +          <div className="flex min-w-0 flex-1 items-center gap-0.5 md:gap-1">
 +            <ComposerAddMenu
 +              onAttach={openAttachmentPicker}
++              onPasteImage={onPasteImage}
 +              onShowCommands={onToggleCommandMenu}
 +              onMentionFile={onMentionFile}
 +              canSchedule={Boolean(input.trim())}
@@ -1197,7 +1218,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
              <ComposerModelMenu
                effort={effort}
                effortOptions={availableEffortOptions}
-@@ -561,14 +493,21 @@ export default function ChatComposer({
+@@ -561,14 +496,21 @@ export default function ChatComposer({
                modelOptions={availableModelOptions}
                onSelectModel={onSelectModel}
                modelsLoading={modelsLoading}
@@ -1220,7 +1241,7 @@ index 7cc8588aeb17e85bb55e9a9767bf09e66fa5f07b..4f3bdc15776acedf8b66bb3d59f93047
  
              {(isLoading || activity?.background) && hasAnyInput && !isRecording && !isTranscribing ? (
                // The caret-trigger menu only replaces the plain button when there is
-@@ -621,24 +560,14 @@ export default function ChatComposer({
+@@ -621,24 +563,14 @@ export default function ChatComposer({
                          ? false
                          : !hasAnyInput
                  }
@@ -1290,14 +1311,14 @@ index 53fb325e8e14bda5e539bc34782cb10483d1906a..20e233d96dd7641d4e7a3870a02ed575
                        {description}
 diff --git a/src/modules/chat/composer/ComposerAddMenu.tsx b/src/modules/chat/composer/ComposerAddMenu.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..1761c663f0151ed560a3435211ae7f68b988dfe1
+index 0000000000000000000000000000000000000000..e6a268cf277df17187a16dc9f346e919180110f9
 --- /dev/null
 +++ b/src/modules/chat/composer/ComposerAddMenu.tsx
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,85 @@
 +import { useCallback, useState } from 'react';
 +import { createPortal } from 'react-dom';
 +import { useTranslation } from 'react-i18next';
-+import { AtSign, Clock, EraserIcon, PaperclipIcon, Plus, SquareSlash } from 'lucide-react';
++import { AtSign, ClipboardPaste, Clock, EraserIcon, PaperclipIcon, Plus, SquareSlash } from 'lucide-react';
 +
 +import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
 +import {
@@ -1311,6 +1332,7 @@ index 0000000000000000000000000000000000000000..1761c663f0151ed560a3435211ae7f68
 +
 +type ComposerAddMenuProps = {
 +  onAttach: () => void;
++  onPasteImage: () => void;
 +  onShowCommands: () => void;
 +  onMentionFile: () => void;
 +  /** Only text can be sent later, so the row is off while the box is empty. */
@@ -1325,7 +1347,7 @@ index 0000000000000000000000000000000000000000..1761c663f0151ed560a3435211ae7f68
 +
 +/** The composer's "+" menu: everything that can be added to, or done with, the next message. */
 +export default function ComposerAddMenu({
-+  onAttach, onShowCommands, onMentionFile, canSchedule, onSchedule, onClearContext, isBusy, ponytail,
++  onAttach, onPasteImage, onShowCommands, onMentionFile, canSchedule, onSchedule, onClearContext, isBusy, ponytail,
 +}: ComposerAddMenuProps) {
 +  const { t } = useTranslation('chat');
 +  const [view, setView] = useState<'closed' | 'main' | 'schedule'>('closed');
@@ -1355,6 +1377,8 @@ index 0000000000000000000000000000000000000000..1761c663f0151ed560a3435211ae7f68
 +            <>
 +              <ComposerMenuItem role="menuitem" isSelected={false} icon={<PaperclipIcon className="h-4 w-4" />}
 +                label={t('input.attachFiles')} onSelect={run(onAttach)} />
++              <ComposerMenuItem role="menuitem" isSelected={false} icon={<ClipboardPaste className="h-4 w-4" />}
++                label={t('addMenu.pasteImage', { defaultValue: 'Paste image' })} onSelect={run(onPasteImage)} />
 +              <ComposerMenuItem role="menuitem" isSelected={false} icon={<SquareSlash className="h-4 w-4" />}
 +                label={t('addMenu.commands', { defaultValue: 'Commands' })} trailing={<span className="text-muted-foreground">/</span>} onSelect={run(onShowCommands)} />
 +              <ComposerMenuItem role="menuitem" isSelected={false} icon={<AtSign className="h-4 w-4" />}
@@ -4332,7 +4356,7 @@ index 8857ee12ec51a501f336391198a686e00c50a94d..24ec1ffe28f82c69d9df56eff71384d8
      .chat-export-theme-toggle { display: none; }
      .chat-export-shell { max-width: none; padding: 0; }
 diff --git a/src/modules/chat/hooks/useChatComposerState.ts b/src/modules/chat/hooks/useChatComposerState.ts
-index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c971d6714 100644
+index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..ed5c43ba00d4ed415a9febaad68b115d90f47b4a 100644
 --- a/src/modules/chat/hooks/useChatComposerState.ts
 +++ b/src/modules/chat/hooks/useChatComposerState.ts
 @@ -73,6 +73,17 @@ type UseChatComposerStateArgs = {
@@ -4564,7 +4588,29 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    const resizeTextarea = useCallback((target: HTMLTextAreaElement) => {
      target.style.height = 'auto';
      const nextHeight = Math.max(22, target.scrollHeight);
-@@ -773,6 +845,68 @@ export function useChatComposerState({
+@@ -731,6 +803,21 @@ export function useChatComposerState({
+     [handleAttachmentFiles],
+   );
+ 
++  // Phone keyboards rarely send a copied picture as a paste event, so the "+" menu reads the clipboard itself.
++  const pasteImage = useCallback(async () => {
++    const images: File[] = [];
++    try {
++      for (const item of await navigator.clipboard.read()) {
++        const type = item.types.find((candidate) => candidate.startsWith('image/'));
++        if (type) images.push(new File([await item.getType(type)], `image.${type.split(/[/+]/)[1]}`, { type }));
++      }
++    } catch (error) {
++      console.warn('Could not read the clipboard:', error);
++    }
++    if (images.length > 0) handleAttachmentFiles(images);
++    else setAttachmentRejections([{ fileName: '', reason: 'no-image' }]);
++  }, [handleAttachmentFiles]);
++
+   // No `maxSize` / `maxFiles` here: react-dropzone would set those files aside
+   // before `onDrop` (and `maxFiles` refuses the whole drop, not just the extra
+   // files), so `handleAttachmentFiles` applies both limits itself and reports them.
+@@ -773,6 +860,68 @@ export function useChatComposerState({
      selectedSession,
    ]);
  
@@ -4633,7 +4679,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    // Read at send time through a ref: the map changes on every poll, and a
    // submit handler rebuilt that often would re-render the whole composer.
    const processingSessionsRef = useRef(processingSessions);
-@@ -856,6 +990,9 @@ export function useChatComposerState({
+@@ -856,6 +1005,9 @@ export function useChatComposerState({
    // each needing its own copy of the check.
    const askSideQuestionAndClear = useCallback(
      (sessionId: string | null, text: string, scope?: string | null) => {
@@ -4643,7 +4689,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        if (!supportsSideQuestions) {
          addMessage({
            type: 'error',
-@@ -876,7 +1013,7 @@ export function useChatComposerState({
+@@ -876,7 +1028,7 @@ export function useChatComposerState({
          clearComposerAfterSideQuestion(text, scope);
        }
      },
@@ -4652,7 +4698,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    );
  
    // Persist a message to send "when this finishes" and show it as the queued
-@@ -900,15 +1037,21 @@ export function useChatComposerState({
+@@ -900,15 +1052,21 @@ export function useChatComposerState({
    // steered message refused because its turn had ended — so whatever the user
    // has typed since stays where it is.
    const queueMessage = useCallback(
@@ -4678,7 +4724,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
          setInput('');
          inputValueRef.current = '';
          setAttachmentRejections([]);
-@@ -920,11 +1063,13 @@ export function useChatComposerState({
+@@ -920,11 +1078,13 @@ export function useChatComposerState({
          if (draftScopeRef.current) {
            writeDraftText(draftScopeRef.current, '');
          }
@@ -4697,7 +4743,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        }
  
        let queuedCard = durableDraft;
-@@ -958,19 +1103,21 @@ export function useChatComposerState({
+@@ -958,19 +1118,21 @@ export function useChatComposerState({
            const withTypedSince = (typedSince: string) => (
              [durableDraft.content, typedSince].filter((part) => part.trim()).join('\n\n')
            );
@@ -4724,7 +4770,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
            }
            return;
          }
-@@ -999,7 +1146,7 @@ export function useChatComposerState({
+@@ -999,7 +1161,7 @@ export function useChatComposerState({
            : queuedCard.attachments,
        }));
      },
@@ -4733,7 +4779,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    );
  
    // Every change to the pending steers goes through here so the ref the
-@@ -1015,7 +1162,7 @@ export function useChatComposerState({
+@@ -1015,7 +1177,7 @@ export function useChatComposerState({
    // composer at once, as a sent message does, and waits as a card until the
    // agent reads it. Attachments must already be uploaded.
    const steerIntoRunningTurn = useCallback(
@@ -4742,7 +4788,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        const messageId = createSteerMessageId();
        updatePendingSteers((current) => [...current, {
          messageId,
-@@ -1033,10 +1180,12 @@ export function useChatComposerState({
+@@ -1033,10 +1195,12 @@ export function useChatComposerState({
          options: { attachments: message.uploadedAttachments },
        });
        recordSentMessage(message.content, steerSessionKey);
@@ -4756,7 +4802,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
          setInput('');
          inputValueRef.current = '';
          setAttachmentRejections([]);
-@@ -1048,13 +1197,12 @@ export function useChatComposerState({
+@@ -1048,13 +1212,12 @@ export function useChatComposerState({
          if (draftScopeRef.current) {
            writeDraftText(draftScopeRef.current, '');
          }
@@ -4774,7 +4820,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    );
  
    /**
-@@ -1144,8 +1292,10 @@ export function useChatComposerState({
+@@ -1144,8 +1307,10 @@ export function useChatComposerState({
      ) => {
        event.preventDefault();
        const sendNewSessionTrigger = newSessionTriggerRef.current;
@@ -4787,7 +4833,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        const previouslyUploadedAttachments = queuedSubmission?.uploadedAttachments ?? [];
        if (
          (
-@@ -1160,6 +1310,14 @@ export function useChatComposerState({
+@@ -1160,6 +1325,14 @@ export function useChatComposerState({
        // The chat this send belongs to: the upload and session allocation below can outlast a
        // chat switch, and the cleanup at the end must not empty whichever chat is open by then.
        const submittedScope = draftScopeRef.current;
@@ -4802,7 +4848,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
  
        // `/btw <question>` never becomes a turn: checked before the in-flight
        // queue below, since that branch runs before slash-command
-@@ -1181,7 +1339,10 @@ export function useChatComposerState({
+@@ -1181,7 +1354,10 @@ export function useChatComposerState({
        // A turn is already in flight: stash this message instead of sending it.
        // Upload attached files now so the queued record contains durable image
        // descriptors that can be sent even if another session is open later.
@@ -4814,7 +4860,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
          // A run can restart in the tiny gap between scheduling and flushing a
          // queued submission. Put the same durable draft back without uploading
          // its files again.
-@@ -1219,7 +1380,7 @@ export function useChatComposerState({
+@@ -1219,7 +1395,7 @@ export function useChatComposerState({
              content: currentInput,
              attachments: currentAttachments,
              uploadedAttachments,
@@ -4823,7 +4869,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
            return;
          }
  
-@@ -1228,7 +1389,7 @@ export function useChatComposerState({
+@@ -1228,7 +1404,7 @@ export function useChatComposerState({
            attachments: currentAttachments,
            uploadedAttachments,
            options: queuedOptions,
@@ -4832,7 +4878,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
          return;
        }
  
-@@ -1287,40 +1448,32 @@ export function useChatComposerState({
+@@ -1287,40 +1463,32 @@ export function useChatComposerState({
          }
        }
  
@@ -4893,7 +4939,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
          } catch (error) {
            const message = error instanceof Error ? error.message : 'Unknown error';
            console.error('Session creation failed:', error);
-@@ -1331,27 +1484,6 @@ export function useChatComposerState({
+@@ -1331,27 +1499,6 @@ export function useChatComposerState({
            });
            return;
          }
@@ -4921,7 +4967,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        }
  
        // A new turn replaces the CLI process a session's background work runs
-@@ -1360,6 +1492,7 @@ export function useChatComposerState({
+@@ -1360,6 +1507,7 @@ export function useChatComposerState({
        // call, but not one to make for them — and queueing behind the work,
        // which the server holds until it finishes, is the safe alternative.
        const backgroundActivity = processingSessionsRef.current?.get(targetSessionId);
@@ -4929,7 +4975,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        if (backgroundActivity?.background) {
          const work = ownBackgroundTasks(backgroundActivity.tasks ?? [])
            .map((task) => describeBackgroundTask(task, t));
-@@ -1383,7 +1516,7 @@ export function useChatComposerState({
+@@ -1383,7 +1531,7 @@ export function useChatComposerState({
              attachments: currentAttachments,
              uploadedAttachments,
              options: sendOptions,
@@ -4938,7 +4984,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
            return;
          }
        }
-@@ -1437,6 +1570,7 @@ export function useChatComposerState({
+@@ -1437,6 +1585,7 @@ export function useChatComposerState({
        // navigated to. Queued drafts were recorded when they were queued; the
        // consecutive-duplicate check keeps this second call a no-op.
        recordSentMessage(currentInput, targetSessionId);
@@ -4946,7 +4992,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        // Attachments are not kept per chat, so only the ones just sent go.
        setAttachedFiles((files) => files.filter((file) => !currentAttachments.includes(file)));
        // A brand-new chat moves from its project scope to its allocated session id meanwhile.
-@@ -1467,7 +1601,6 @@ export function useChatComposerState({
+@@ -1467,7 +1616,6 @@ export function useChatComposerState({
        askSideQuestionAndClear,
        attachedFiles,
        buildSendOptions,
@@ -4954,7 +5000,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        editingAnchorId,
        executeCommand,
        isLoading,
-@@ -1475,6 +1608,7 @@ export function useChatComposerState({
+@@ -1475,6 +1623,7 @@ export function useChatComposerState({
        onSessionEstablished,
        provider,
        queueMessage,
@@ -4962,7 +5008,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
        recordSentMessage,
        resetCommandMenuState,
        scrollToBottom,
-@@ -1486,17 +1620,11 @@ export function useChatComposerState({
+@@ -1486,17 +1635,11 @@ export function useChatComposerState({
        slashCommands,
        steerIntoRunningTurn,
        supportsSteering,
@@ -4981,7 +5027,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    const handleSubmit = useCallback(
      async (
        event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>,
-@@ -1519,6 +1647,10 @@ export function useChatComposerState({
+@@ -1519,6 +1662,10 @@ export function useChatComposerState({
      [submitMessage],
    );
  
@@ -4992,7 +5038,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    // The send menu's entry point: side question never becomes a turn, so it never goes
    // through `submitMessage`; Queue and Send anyway answer the background-work
    // question the menu already asked, so the dialog never opens for them; Steer
-@@ -1795,26 +1927,18 @@ export function useChatComposerState({
+@@ -1795,26 +1942,18 @@ export function useChatComposerState({
      [setCursorPosition],
    );
  
@@ -5031,7 +5077,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
  
    const handleAbortSession = useCallback(() => {
      if (!canAbortSession) {
-@@ -1845,6 +1969,16 @@ export function useChatComposerState({
+@@ -1845,6 +1984,16 @@ export function useChatComposerState({
      [provider],
    );
  
@@ -5048,7 +5094,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    const handlePermissionDecision = useCallback(
      (
        requestIds: string | string[],
-@@ -1874,15 +2008,6 @@ export function useChatComposerState({
+@@ -1874,15 +2023,6 @@ export function useChatComposerState({
      [sendMessage, setPendingPermissionRequests],
    );
  
@@ -5064,7 +5110,7 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
    /** Loads an already-sent message back into the composer to be replaced. */
    const beginEditMessage = useCallback((message: ChatMessage) => {
      if (!message.transcriptAnchorId) return;
-@@ -1901,11 +2026,11 @@ export function useChatComposerState({
+@@ -1901,11 +2041,11 @@ export function useChatComposerState({
    return {
      input,
      setInput,
@@ -5077,15 +5123,17 @@ index 2a66c1f27c023359a4e7826a4ae83bfc6d9afc3e..1e4415c2c74314b963db8e91d4eee04c
      isTextareaExpanded,
      slashCommandsCount,
      filteredCommands,
-@@ -1930,6 +2055,7 @@ export function useChatComposerState({
+@@ -1929,7 +2069,9 @@ export function useChatComposerState({
+     getInputProps,
      isDragActive,
      openAttachmentPicker: open,
++    pasteImage,
      handleSubmit,
 +    handleComposerCommand,
      handleSendMenuChoice,
      backgroundSendPrompt,
      resolveBackgroundSendPrompt,
-@@ -1943,14 +2069,11 @@ export function useChatComposerState({
+@@ -1943,14 +2085,11 @@ export function useChatComposerState({
      handleKeyDown,
      handlePaste,
      handleTextareaClick,
@@ -6830,7 +6878,7 @@ index 0000000000000000000000000000000000000000..fad197600a5165b1d53c312066cc5024
 +    assert.equal(taskDuration({ ...task, endedAt: iso(500) }, 1_000_000), null);
 +});
 diff --git a/src/modules/chat/tests/attachmentRejections.test.tsx b/src/modules/chat/tests/attachmentRejections.test.tsx
-index 62bdb241d5a50c3d4b6ed894cd23bea2d6825aed..c6b798d44f250217ef8b538df5ac75b3a08ed5bf 100644
+index 62bdb241d5a50c3d4b6ed894cd23bea2d6825aed..18574d39464cdd8c6db37c3e6f4812ce5fb1004a 100644
 --- a/src/modules/chat/tests/attachmentRejections.test.tsx
 +++ b/src/modules/chat/tests/attachmentRejections.test.tsx
 @@ -11,7 +11,7 @@ import { MAX_CHAT_ATTACHMENT_COUNT } from '@/shared/constants';
@@ -6877,7 +6925,29 @@ index 62bdb241d5a50c3d4b6ed894cd23bea2d6825aed..c6b798d44f250217ef8b538df5ac75b3
    act(() => {
      latest.handlePaste({
        clipboardData: {
-@@ -160,7 +160,7 @@ test('the notice names each refused file with its reason and can be dismissed',
+@@ -146,6 +146,21 @@ test('an oversized pasted image is reported rather than ignored', async () => {
+   assert.deepEqual(latest.attachmentRejections, [{ fileName: 'screenshot.png', reason: 'too-large' }]);
+ });
+ 
++test('Paste image attaches a copied picture, and says so when there is none', async () => {
++  render(<ComposerHarness />);
++  const read = vi.fn(async () => [new Map([['image/png', new Blob(['x'], { type: 'image/png' })]])]
++    .map((item) => ({ types: ['text/html', ...item.keys()], getType: async (type: string) => item.get(type) })));
++  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { read } } }));
++  await act(() => latest.pasteImage());
++  assert.deepEqual(latest.attachedFiles.map((file) => [file.name, file.type]), [['image.png', 'image/png']]);
++  assert.deepEqual(latest.attachmentRejections, []);
++
++  read.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
++  await act(() => latest.pasteImage());
++  assert.equal(latest.attachedFiles.length, 1);
++  assert.deepEqual(latest.attachmentRejections, [{ fileName: '', reason: 'no-image' }]);
++});
++
+ test('the notice names each refused file with its reason and can be dismissed', () => {
+   const onDismiss = vi.fn();
+   render(
+@@ -160,7 +175,7 @@ test('the notice names each refused file with its reason and can be dismissed',
  
    const notice = screen.getByRole('alert');
    assert.match(notice.textContent ?? '', /Couldn't attach 2 files/);
@@ -6947,7 +7017,7 @@ index 3ed47d375a8a9d342a273a0a0fef8cd4cac13c93..4d4e7af3b17f3ff226aa9bad05a966d6
  
      expect(marker).toBeDefined();
 diff --git a/src/modules/chat/tests/chatComposerSendMenu.test.tsx b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
-index 336753fafa083d4fe53de8c3767d3692770a79e0..5050bae38ff83902dbc2c3c05f892fdfe5872d6e 100644
+index 336753fafa083d4fe53de8c3767d3692770a79e0..6b34c124ced1d509ceef2a7b5539ee12f7e372ef 100644
 --- a/src/modules/chat/tests/chatComposerSendMenu.test.tsx
 +++ b/src/modules/chat/tests/chatComposerSendMenu.test.tsx
 @@ -34,6 +34,7 @@ const props = (overrides: Partial<Props>): Props => ({
@@ -6981,15 +7051,16 @@ index 336753fafa083d4fe53de8c3767d3692770a79e0..5050bae38ff83902dbc2c3c05f892fdf
    onCancelScheduledMessage: () => undefined,
    onEditQueuedDraft: () => undefined,
    onDeleteQueuedDraft: () => undefined,
-@@ -77,7 +76,6 @@ const props = (overrides: Partial<Props>): Props => ({
+@@ -77,7 +76,7 @@ const props = (overrides: Partial<Props>): Props => ({
    getRootProps: () => ({}),
    getInputProps: () => ({}),
    openAttachmentPicker: () => undefined,
 -  inputHighlightRef: createRef<HTMLDivElement>() as Props['inputHighlightRef'],
++  onPasteImage: () => undefined,
    renderInputWithMentions: (text) => text,
    textareaRef: createRef<HTMLTextAreaElement>() as Props['textareaRef'],
    input: 'hello',
-@@ -85,8 +83,6 @@ const props = (overrides: Partial<Props>): Props => ({
+@@ -85,8 +84,6 @@ const props = (overrides: Partial<Props>): Props => ({
    onTextareaClick: () => undefined,
    onTextareaKeyDown: () => undefined,
    onTextareaPaste: () => undefined,
@@ -6998,7 +7069,7 @@ index 336753fafa083d4fe53de8c3767d3692770a79e0..5050bae38ff83902dbc2c3c05f892fdf
    placeholder: 'Message',
    isTextareaExpanded: false,
    ...overrides,
-@@ -111,7 +107,7 @@ test('idle: the plain send button, and no send menu', () => {
+@@ -111,7 +108,7 @@ test('idle: the plain send button, and no send menu', () => {
  
  test('turn running, composer empty: the green submit button is Stop, one tap aborts, and no menu opens', () => {
    const onAbortSession = vi.fn();
@@ -7007,7 +7078,7 @@ index 336753fafa083d4fe53de8c3767d3692770a79e0..5050bae38ff83902dbc2c3c05f892fdf
  
    assert.ok(!hasMenuTrigger(), 'an empty composer keeps the plain button, not the menu');
    const stop = screen.getByRole('button', { name: 'Stop' });
-@@ -129,7 +125,7 @@ test('turn running, composer empty: the green submit button is Stop, one tap abo
+@@ -129,7 +126,7 @@ test('turn running, composer empty: the green submit button is Stop, one tap abo
  // that reaches the handler and does nothing.
  test('turn running, composer empty, cannot be interrupted: the one-tap Stop button is disabled', () => {
    const onAbortSession = vi.fn();
@@ -7016,7 +7087,7 @@ index 336753fafa083d4fe53de8c3767d3692770a79e0..5050bae38ff83902dbc2c3c05f892fdf
  
    assert.ok(!hasMenuTrigger(), 'an empty composer keeps the plain button, not the menu');
    const stop = screen.getByRole('button', { name: 'Stop' });
-@@ -141,7 +137,7 @@ test('turn running, composer empty, cannot be interrupted: the one-tap Stop butt
+@@ -141,7 +138,7 @@ test('turn running, composer empty, cannot be interrupted: the one-tap Stop butt
  });
  
  test('background work, composer empty: the submit button is disabled', () => {
@@ -7134,10 +7205,10 @@ index d32c198b24e2701319beeac38f8a57617e0120a1..c025a440ada50e3bfb3c29fc51df1799
 +});
 diff --git a/src/modules/chat/tests/composerAddMenu.test.tsx b/src/modules/chat/tests/composerAddMenu.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..2fa39ee58ac67e7a1a026982d8c596206f1e1d94
+index 0000000000000000000000000000000000000000..16aa001240db403ba0067b7beb0885e7d024b26f
 --- /dev/null
 +++ b/src/modules/chat/tests/composerAddMenu.test.tsx
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,48 @@
 +import assert from 'node:assert/strict';
 +
 +import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -7152,6 +7223,7 @@ index 0000000000000000000000000000000000000000..2fa39ee58ac67e7a1a026982d8c59620
 +  render(
 +    <ComposerAddMenu
 +      onAttach={() => {}}
++      onPasteImage={() => {}}
 +      onShowCommands={() => {}}
 +      onMentionFile={onMentionFile}
 +      canSchedule={canSchedule}
@@ -8230,7 +8302,7 @@ index 0000000000000000000000000000000000000000..a3a9ae57298e26aeaf99106c4d8ba644
 +  assert.deepEqual(loading, [false]);
 +});
 diff --git a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
-index c72233c899e22949e5504e6884a8dd944378e418..b22ea304535aa33c5f06b60304911a83c4efdd68 100644
+index c72233c899e22949e5504e6884a8dd944378e418..fc368fc799e5297ff57d1771c9bf89ecb9ac48ba 100644
 --- a/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
 +++ b/src/modules/chat/tests/questionPanelTokenUsage.test.tsx
 @@ -16,7 +16,7 @@ import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
@@ -8273,15 +8345,16 @@ index c72233c899e22949e5504e6884a8dd944378e418..b22ea304535aa33c5f06b60304911a83
    onCancelScheduledMessage: () => undefined,
    onEditQueuedDraft: () => undefined,
    onDeleteQueuedDraft: () => undefined,
-@@ -92,7 +91,6 @@ const props = (overrides: Partial<Props>): Props => ({
+@@ -92,7 +91,7 @@ const props = (overrides: Partial<Props>): Props => ({
    getRootProps: () => ({}),
    getInputProps: () => ({}),
    openAttachmentPicker: () => undefined,
 -  inputHighlightRef: createRef<HTMLDivElement>() as Props['inputHighlightRef'],
++  onPasteImage: () => undefined,
    renderInputWithMentions: (text) => text,
    textareaRef: createRef<HTMLTextAreaElement>() as Props['textareaRef'],
    input: '',
-@@ -100,14 +98,12 @@ const props = (overrides: Partial<Props>): Props => ({
+@@ -100,14 +99,12 @@ const props = (overrides: Partial<Props>): Props => ({
    onTextareaClick: () => undefined,
    onTextareaKeyDown: () => undefined,
    onTextareaPaste: () => undefined,
@@ -8297,7 +8370,7 @@ index c72233c899e22949e5504e6884a8dd944378e418..b22ea304535aa33c5f06b60304911a83
  
  beforeEach(() => {
    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })));
-@@ -120,25 +116,24 @@ afterEach(() => {
+@@ -120,25 +117,24 @@ afterEach(() => {
  test('no question pending: the token usage sits in the input box, once', () => {
    render(<UiPreferencesProvider><ChatComposer {...props({})} /></UiPreferencesProvider>);
  
