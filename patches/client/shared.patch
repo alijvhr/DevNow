@@ -781,7 +781,7 @@ index 0000000000000000000000000000000000000000..b8dcaf3bb7637a6fd22c3ea45464b0ab
 +  return `#${channel(0)}${channel(8)}${channel(4)}`;
 +}
 diff --git a/src/shared/types.ts b/src/shared/types.ts
-index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40511c5f34 100644
+index 91c62485b98b365349055e1091ba649e79174936..2d369a3a7f25c6cdefda3ea98b43b1c663723c82 100644
 --- a/src/shared/types.ts
 +++ b/src/shared/types.ts
 @@ -1,5 +1,4 @@
@@ -840,7 +840,23 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
    /** The id the events name the task by, which is what stopping it addresses. */
    taskId?: string;
    taskType?: string;
-@@ -884,9 +885,10 @@ export type BackgroundSendPrompt = {
+@@ -764,12 +765,13 @@ type MessageKind =
+ 
+ /**
+  * A file the chat composer refused to attach, with why: `too-large` is over the size limit,
+- * `too-many` arrived after the composer was full. The composer hook produces these and the
++ * `too-many` arrived after the composer was full, `no-image` means Paste image found no picture
++ * it could read (and has no file name). The composer hook produces these and the
+  * composer lists them in a dismissible notice, since a refused file never becomes an attachment chip.
+  */
+ export type AttachmentRejection = {
+   fileName: string;
+-  reason: 'too-large' | 'too-many';
++  reason: 'too-large' | 'too-many' | 'no-image';
+ };
+ 
+ /** Result payload of the chat `/model` slash command, describing the session's current provider and model plus the model catalog it may switch to, used to populate the command modal's model picker. */
+@@ -884,9 +886,10 @@ export type BackgroundSendPrompt = {
    work: string[];
  };
  
@@ -853,7 +869,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
    bottom: number;
    maxHeight: number;
    maxWidth: number;
-@@ -1057,6 +1059,7 @@ export type FileTreeNode = {
+@@ -1057,6 +1060,7 @@ export type FileTreeNode = {
    permissionsRwx?: string;
    children?: FileTreeNode[];
    [key: string]: unknown;
@@ -861,7 +877,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  };
  
  /** The image the file tree asked to preview, carrying the path plus the DB `projectId` the image viewer needs to build its raw content URL. */
-@@ -1068,7 +1071,6 @@ export type FileTreeImageSelection = {
+@@ -1068,7 +1072,6 @@ export type FileTreeImageSelection = {
    projectId: string;
  };
  
@@ -869,7 +885,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  /** Whether a file tree entry is a file or a directory; use it instead of repeating the string union wherever `FileTreeNode`-shaped data is handled. */
  type FileTreeItemType = 'file' | 'directory';
  
-@@ -1085,7 +1087,6 @@ type FileDiffInfo = {
+@@ -1085,7 +1088,6 @@ type FileDiffInfo = {
  /** Callback the git panel calls to open a file in the code editor, optionally focused on one edit. */
  export type FileOpenHandler = (filePath: string, diffInfo?: FileDiffInfo) => void;
  
@@ -877,7 +893,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  /** Which tab the git panel is showing (changes, compare, history, branches or worktrees), driving both the tab bar and which data its controller loads. */
  export type GitPanelView = 'changes' | 'compare' | 'history' | 'branches' | 'worktrees';
  
-@@ -1476,22 +1477,13 @@ export type ProviderCliUpdateResult = {
+@@ -1476,22 +1478,13 @@ export type ProviderCliUpdateResult = {
  
  //----------------- QUICK SETTINGS PANEL ------------
  
@@ -901,7 +917,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  // ---------------------------
  
  //----------------- SETTINGS ------------
-@@ -1512,7 +1504,7 @@ export type SettingsMainTab = 'agents' | 'appearance' | 'git' | 'api' | 'voice'
+@@ -1512,7 +1505,7 @@ export type SettingsMainTab = 'agents' | 'appearance' | 'git' | 'api' | 'voice'
  export type AgentProvider = LLMProvider;
  
  /** One category of per-agent configuration in the agents settings tab (account, permissions, MCP servers or skills); use it to key which panel the tab renders. */
@@ -910,7 +926,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  
  /** How much Codex may do without asking, from prompting on every edit to bypassing permission checks entirely; persisted as the Codex agent's permission setting. */
  export type CodexPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
-@@ -1542,19 +1534,34 @@ export type ClaudeSettingsPermissionSource = {
+@@ -1542,19 +1535,34 @@ export type ClaudeSettingsPermissionSource = {
    ask: string[];
  };
  
@@ -953,7 +969,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  };
  
  /** Cursor's persisted permission settings: the allowed and disallowed command patterns and whether permission prompts are skipped; read and written as one unit by the settings controller. */
-@@ -1657,7 +1664,7 @@ export type MobileTerminalSelectionManager = {
+@@ -1657,7 +1665,7 @@ export type MobileTerminalSelectionManager = {
  /** The complete project-list state and callback bundle the sidebar assembles once and threads down through its project list, project rows and session rows. */
  /**
   * What a session row needs to draw its state and act on the session, named once
@@ -962,7 +978,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
   * out of step, and so a call site passes one prop instead of nine.
   *
   * SidebarProjectListProps composes it rather than restating it; it was already
-@@ -1670,7 +1677,9 @@ export type SessionRowActions = {
+@@ -1670,7 +1678,9 @@ export type SessionRowActions = {
    activeSessions: ReadonlySet<string>;
    /** The subset of `activeSessions` that only has background tasks running, which show the purple dot instead of the spinner. */
    backgroundSessionIds: ReadonlySet<string>;
@@ -973,7 +989,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
    attentionSessionIds: ReadonlySet<string>;
    onRenameDraftChange: (draft: string) => void;
    onStartEditingSession: (projectId: string, sessionId: string, initialName: string) => void;
-@@ -1685,8 +1694,6 @@ export type SessionRowActions = {
+@@ -1685,8 +1695,6 @@ export type SessionRowActions = {
  };
  
  export type SidebarProjectListProps = SessionRowActions & {
@@ -982,7 +998,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
    projects: Project[];
    filteredProjects: Project[];
    selectedProject: Project | null;
-@@ -1697,14 +1704,11 @@ export type SidebarProjectListProps = SessionRowActions & {
+@@ -1697,14 +1705,11 @@ export type SidebarProjectListProps = SessionRowActions & {
    initialSessionsLoaded: Set<string>;
    currentTime: Date;
    deletingProjects: Set<string>;
@@ -997,7 +1013,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
    onToggleStarProject: (projectId: string) => void;
    onStartEditingProject: (project: Project) => void;
    onCancelEditingProject: () => void;
-@@ -1736,10 +1740,10 @@ export type SidebarProjectListProps = SessionRowActions & {
+@@ -1736,10 +1741,10 @@ export type SidebarProjectListProps = SessionRowActions & {
  export type ThemeMode = 'light' | 'dark' | 'system';
  
  /** The ordering applied to the project list, either alphabetically by name or by most recent activity, persisted alongside the user's appearance settings. */
@@ -1011,7 +1027,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  
  /** A Project narrowed to the archived state so archived entries can be listed and restored without being mistaken for active projects. */
  export type ArchivedProjectListItem = Project & { isArchived: true };
-@@ -1782,6 +1786,8 @@ export type PinnedConversationListItem = RecentConversationListItem & Pick<Proje
+@@ -1782,6 +1787,8 @@ export type PinnedConversationListItem = RecentConversationListItem & Pick<Proje
   * A session rename carries the project that owns it so SidebarProjectList can
   * decide in O(1) which project row the draft belongs to. Without it every row
   * has to be handed the whole value and a keystroke invalidates all of them.
@@ -1020,7 +1036,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
   */
  export type ActiveSidebarRename =
    | { target: 'project'; id: string; draft: string }
-@@ -1809,12 +1815,6 @@ export type SidebarSessionSelection = {
+@@ -1809,12 +1816,6 @@ export type SidebarSessionSelection = {
    sessionIds: ReadonlySet<string>;
  };
  
@@ -1033,7 +1049,7 @@ index 91c62485b98b365349055e1091ba649e79174936..e5d813a25d6314a5bf809bde77658f40
  // Retained as `name` for backwards compatibility with existing settings
  // consumers; the value is populated from `projectId` by normalizeProjectForSettings.
  export type SettingsProject = {
-@@ -1994,8 +1994,6 @@ export type TaskMasterProject = Project & {
+@@ -1994,8 +1995,6 @@ export type TaskMasterProject = Project & {
  };
  
  

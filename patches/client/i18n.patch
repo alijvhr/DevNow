@@ -754,7 +754,7 @@ index 3cd78df94b24aa342d5d1928bc0a87a18197eb6b..a1cd8847d159b313c67a3a2e0ad8f076
    }
  }
 diff --git a/src/modules/i18n/locales/en/chat.json b/src/modules/i18n/locales/en/chat.json
-index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a80860f3dce55 100644
+index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..61cfbbf8b7a9bf56e26da95492225d4375bbb566 100644
 --- a/src/modules/i18n/locales/en/chat.json
 +++ b/src/modules/i18n/locales/en/chat.json
 @@ -94,7 +94,12 @@
@@ -809,7 +809,15 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "placeholderDefault": "Type your message...",
      "disabled": "Input disabled",
      "attachFiles": "Attach files",
-@@ -204,16 +209,18 @@
+@@ -174,6 +179,7 @@
+       "title_other": "Couldn't attach {{count}} files",
+       "tooLarge": "is larger than {{maxSize}} MB",
+       "tooMany": "is over the {{maxCount}}-file limit",
++      "noImage": "The clipboard has no image, or the browser blocked access to it",
+       "dismiss": "Dismiss"
+     },
+     "attachImages": "Attach images",
+@@ -204,16 +210,18 @@
        "willRead": "{{provider}} reads it at its next tool call",
        "attachments_one": "{{count}} file attached",
        "attachments_other": "{{count}} files attached"
@@ -831,7 +839,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "permissionTriggerLabel": "{{mode}}: {{heading}}",
      "editing": {
        "title": "Replacing an earlier message",
-@@ -223,7 +230,7 @@
+@@ -223,7 +231,7 @@
      "commands": {
        "help": "Show help documentation for Claude Code",
        "models": "View available models for the current provider",
@@ -840,7 +848,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
        "cost": "Display token usage information",
        "memory": "Open CLAUDE.md memory file for editing",
        "config": "Open settings and configuration",
-@@ -232,7 +239,7 @@
+@@ -232,7 +240,7 @@
    },
    "providerSelection": {
      "title": "Choose Your AI Assistant",
@@ -849,7 +857,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "selectModel": "Select Model",
      "providerInfo": {
        "anthropic": "by Anthropic",
-@@ -247,7 +254,7 @@
+@@ -247,7 +255,7 @@
        "opencode": "Ready to use OpenCode with {{model}}. Start typing your message below.",
        "default": "Select a provider above to begin"
      },
@@ -858,7 +866,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "chooseModel": "Choose a model",
      "chooseModelDescription": "Built-in and custom models in one list",
      "chooseModelDescriptionCustomOnly": "Only your models are listed for {{providers, list}}",
-@@ -260,12 +267,12 @@
+@@ -260,12 +268,12 @@
    },
    "session": {
      "continue": {
@@ -873,7 +881,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      },
      "messages": {
        "showingOf": "Showing {{shown}} of {{total}} messages",
-@@ -279,7 +286,7 @@
+@@ -279,7 +287,7 @@
      }
    },
    "sideQuestion": {
@@ -882,7 +890,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "pending": "Answering on the side",
      "failed": "The side question failed.",
      "dismiss": "Dismiss",
-@@ -299,7 +306,7 @@
+@@ -299,7 +307,7 @@
      },
      "sideQuestion": {
        "label": "Side question",
@@ -891,7 +899,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      },
      "stop": {
        "label": "Stop",
-@@ -316,7 +323,7 @@
+@@ -316,7 +324,7 @@
        "description": "Choose a project to open an interactive shell in that directory"
      },
      "status": {
@@ -900,7 +908,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
        "initializing": "Initializing...",
        "restarting": "Restarting...",
        "themeRestartHint": "Restart to apply the new theme to Claude Code"
-@@ -334,8 +341,8 @@
+@@ -334,8 +342,8 @@
      },
      "loading": "Loading terminal...",
      "connecting": "Connecting to shell...",
@@ -911,7 +919,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "runCommand": "Run {{command}} in {{projectName}}",
      "startCli": "Starting Claude CLI in {{projectName}}",
      "defaultCommand": "command"
-@@ -367,7 +374,7 @@
+@@ -367,7 +375,7 @@
        "command": "Command {{description}}",
        "count": "{{count}} tasks",
        "prompt": {
@@ -920,7 +928,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
          "description": "A new message starts a new turn, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.",
          "cancel": "Cancel",
          "queue": "Queue",
-@@ -395,9 +402,9 @@
+@@ -395,9 +403,9 @@
      "answeredBy": "Answered by {{model}}"
    },
    "export": {
@@ -932,7 +940,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "html": {
        "label": "Web page (.html)",
        "description": "Self-contained, looks like the app, prints to PDF."
-@@ -410,13 +417,16 @@
+@@ -410,13 +418,16 @@
        "label": "JSON (.json)",
        "description": "Every message, unformatted, for tooling."
      },
@@ -950,7 +958,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "in": {
        "15": "In 15 minutes",
        "60": "In an hour",
-@@ -425,6 +435,11 @@
+@@ -425,6 +436,11 @@
      },
      "pending": "Scheduled for {{when}}",
      "failed": "Not sent — {{reason}}",
@@ -962,7 +970,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "cancel": "Cancel scheduled message",
      "dismiss": "Dismiss failure notice"
    },
-@@ -443,7 +458,7 @@
+@@ -443,7 +459,7 @@
      "closeModal": "Close command result modal",
      "noDescription": "No description available.",
      "modelChangeFailed": "Unable to change the model right now.",
@@ -971,7 +979,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "docsSearchSubtitle": "Search built-ins, syntax patterns, and command usage without leaving the chat.",
      "enterModelInfo": "Enter both a model name and model ID.",
      "modelSaveFailed": "Unable to save this model.",
-@@ -453,7 +468,7 @@
+@@ -453,7 +469,7 @@
      "showTokenUsage": "Show token usage",
      "fallbackCommands": {
        "models": "Browse available models for the active provider.",
@@ -980,7 +988,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
        "status": "Inspect runtime, version, provider, and environment status.",
        "memory": "Open the project CLAUDE.md memory file.",
        "config": "Open settings and configuration.",
-@@ -466,22 +481,22 @@
+@@ -466,22 +482,22 @@
        "modelsEyebrow": "Model selection",
        "modelsTitle": "Choose a Model",
        "modelsSubtitle": "Pick the model this provider should use.",
@@ -1007,7 +1015,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
      "clearContextEmpty": "The context is already clear.",
      "clearContextFailed": "Could not clear the context: {{message}}",
      "clearContextUnsupported": "Clearing context is not available for this provider.",
-@@ -500,5 +515,55 @@
+@@ -500,5 +516,56 @@
      "customModelsOnlyHint": "Hide the built-in {{provider}} models from every model picker and make your first model the default. Built-in models stay listed until you add a model.",
      "builtInModelsHidden": "Hidden from model pickers while “Use only my models” is on.",
      "customModelsOnlyFailed": "Unable to change this setting."
@@ -1021,6 +1029,7 @@ index 6377cfa2aa6636057f9440dc8b345dbaa720cbb2..5c6d366e8e53948f5edbf9279d6a8086
 +  },
 +  "addMenu": {
 +    "trigger": "Add files, commands and more",
++    "pasteImage": "Paste image",
 +    "commands": "Commands",
 +    "mention": "Mention a file",
 +    "sendLater": "Send later",

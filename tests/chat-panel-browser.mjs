@@ -1177,6 +1177,27 @@ try {
     assert.equal(await markdownDraft.textContent(), 'Keep my current draft');
     console.log('Chromium verified Codex async question recovery, choice and typed replies, and draft preservation.');
 
+    // A copied picture attaches with the paste shortcut and from the + menu.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    const copyToClipboard = (type) => page.evaluate(async (type) => {
+        const canvas = document.createElement('canvas');
+        const blob = type === 'image/png' ? await new Promise((resolve) => canvas.toBlob(resolve, type)) : new Blob(['text'], { type });
+        await navigator.clipboard.write([new ClipboardItem({ [type]: blob })]);
+    }, type);
+    const pastedImages = page.getByRole('img', { name: 'image.png', exact: true });
+    await copyToClipboard('image/png');
+    await markdownDraft.click();
+    await page.keyboard.press('Control+v');
+    await pastedImages.waitFor();
+    await chooseAdd('Paste image');
+    await pastedImages.nth(1).waitFor();
+    await copyToClipboard('text/plain');
+    await chooseAdd('Paste image');
+    await page.getByRole('alert').filter({ hasText: 'The clipboard has no image' }).waitFor();
+    assert.equal(await pastedImages.count(), 2);
+    assert.equal(await markdownDraft.textContent(), 'Keep my current draft');
+    console.log('Chromium verified pasting pictures into the composer.');
+
     // A newly deployed build is announced in the open page.
     await page.route(origin + '/', (route) => route.request().resourceType() === 'document' ? route.fallback()
         : route.fulfill({ contentType: 'text/html', body: '<script type="module" crossorigin src="/assets/index-next.js"></script>' }));
