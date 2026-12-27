@@ -633,12 +633,13 @@ try {
     for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme });
         await page.waitForFunction((dark) => document.documentElement.classList.contains('dark') === dark, colorScheme === 'dark');
-        assert.ok(await draft.evaluate((element) => {
+        // Colors fade between themes, so wait for the editor to settle on the composer's.
+        await page.waitForFunction((element) => {
             const editor = element.closest('.cm-editor');
             const body = element.closest('[data-slot="prompt-input-body"]');
             return getComputedStyle(editor).backgroundColor === 'rgba(0, 0, 0, 0)'
                 && getComputedStyle(element).color === getComputedStyle(body).color;
-        }));
+        }, await draft.elementHandle());
     }
     await page.emulateMedia({ colorScheme: 'light' });
     await draft.click();
