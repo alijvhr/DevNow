@@ -8159,7 +8159,7 @@ index 0000000000000000000000000000000000000000..3a8628ef3415c5a8dcc93a5419dbfef6
 +  });
 +});
 diff --git a/src/modules/chat/tests/customModelsOnly.test.tsx b/src/modules/chat/tests/customModelsOnly.test.tsx
-index 7c4353800e27084aba0f9e5e12c39a12d395137e..75c8e6e8bcc0f4f64893dcae61da9c2fc28d4ddb 100644
+index 7c4353800e27084aba0f9e5e12c39a12d395137e..28cd26e0d574c2fb4b7169957207b1fb38503af6 100644
 --- a/src/modules/chat/tests/customModelsOnly.test.tsx
 +++ b/src/modules/chat/tests/customModelsOnly.test.tsx
 @@ -331,6 +331,7 @@ test('the model picker says which providers list only your models', () => {
@@ -8170,6 +8170,39 @@ index 7c4353800e27084aba0f9e5e12c39a12d395137e..75c8e6e8bcc0f4f64893dcae61da9c2f
          provider="claude"
          setProvider={() => {}}
          textareaRef={{ current: null }}
+@@ -369,3 +370,32 @@ test('the model picker says which providers list only your models', () => {
+   screen.getByText('Only your models are listed for Anthropic');
+   assert.equal(isShown('Built-in and custom models in one list'), false);
+ });
++
++test('the new chat names the selected project even when it is not among the first ones', () => {
++  const projects = Array.from({ length: 10 }, (_, index) => ({
++    projectId: `p${index}`, displayName: `project-${index}`, fullPath: `/p${index}`,
++  }));
++  render(
++    <ProviderSelectionEmptyState
++      selectedSession={null}
++      currentSessionId={null}
++      projects={projects}
++      selectedProject={projects[9]}
++      provider="claude"
++      setProvider={() => {}}
++      textareaRef={{ current: null }}
++      providerModels={{ claude: 'default', codex: 'gpt-5.6-sol', cursor: 'auto', opencode: '' }}
++      setProviderModel={() => {}}
++      providerModelCatalog={{ claude: MERGED_CATALOG } as never}
++      providerModelActions={createActions(async () => {})}
++      providerModelsLoading={false}
++      tasksEnabled={false}
++      isTaskMasterInstalled={null}
++      setInput={() => {}}
++    />,
++  );
++  const chips = screen.getAllByRole('button', { pressed: undefined }).filter((button) => button.hasAttribute('aria-pressed'));
++  assert.equal(chips.length, 8);
++  assert.equal(chips.at(-1)?.textContent?.includes('project-9'), true);
++  assert.equal(chips.at(-1)?.getAttribute('aria-pressed'), 'true');
++});
 diff --git a/src/modules/chat/tests/latexDelimiters.test.tsx b/src/modules/chat/tests/latexDelimiters.test.tsx
 index efaa6544a0762ba5a4698931e607f50fd5f85806..1837fa5d43c01d9329d382d88a7afbe6af981def 100644
 --- a/src/modules/chat/tests/latexDelimiters.test.tsx
@@ -11246,7 +11279,7 @@ index 0fe15191e87e34d1ebb46cab9c961e6468cfb399..b7db2985e40ff439b7bc3a48fb7805cd
          {state === 'playing' ? (
            <Square className="h-3.5 w-3.5" />
 diff --git a/src/modules/chat/transcript/ProviderSelectionEmptyState.tsx b/src/modules/chat/transcript/ProviderSelectionEmptyState.tsx
-index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c4278915cea 100644
+index 28b778f00c2c234bcf2b5d27685982753fb5e229..5490aac890c118d886b644e6613c65db24bb7365 100644
 --- a/src/modules/chat/transcript/ProviderSelectionEmptyState.tsx
 +++ b/src/modules/chat/transcript/ProviderSelectionEmptyState.tsx
 @@ -1,8 +1,9 @@
@@ -11274,7 +11307,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
  
  const PROVIDER_META: { id: LLMProvider; name: string }[] = [
    { id: "claude", name: "Anthropic" },
-@@ -33,8 +36,8 @@ const PROVIDER_META: { id: LLMProvider; name: string }[] = [
+@@ -33,8 +36,18 @@ const PROVIDER_META: { id: LLMProvider; name: string }[] = [
    { id: "opencode", name: "OpenCode" },
  ];
  
@@ -11282,10 +11315,20 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
 -  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 +/** The rest of the list is one tap away in the sidebar. */
 +const NEW_CHAT_PROJECTS = 8;
++
++/**
++ * The first projects, with the selected one in the last slot when it is not among them:
++ * the phone header hides the project name, so this list is the only place it shows.
++ */
++function quickProjects(projects: Project[], selected: Project | null | undefined): Project[] {
++  const shown = projects.slice(0, NEW_CHAT_PROJECTS);
++  if (!selected || shown.some((project) => project.projectId === selected.projectId)) return shown;
++  return [...shown.slice(0, NEW_CHAT_PROJECTS - 1), selected];
++}
  
  // cmdk's default filter is fuzzy (loose character-subsequence scoring), which
  // surfaces unrelated models — e.g. searching "chatgpt" also matched "Fable".
-@@ -63,6 +66,10 @@ type ProviderSelectionEmptyStateProps = {
+@@ -63,6 +76,10 @@ type ProviderSelectionEmptyStateProps = {
    isTaskMasterInstalled: boolean | null;
    onShowAllTasks?: (() => void) | null;
    setInput: React.Dispatch<React.SetStateAction<string>>;
@@ -11296,7 +11339,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
  };
  
  function getModelConfig(
-@@ -100,6 +107,9 @@ export default function ProviderSelectionEmptyState({
+@@ -100,6 +117,9 @@ export default function ProviderSelectionEmptyState({
    isTaskMasterInstalled,
    onShowAllTasks,
    setInput,
@@ -11306,7 +11349,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
  }: ProviderSelectionEmptyStateProps) {
    const { t } = useTranslation("chat");
    const [dialogOpen, setDialogOpen] = useState(false);
-@@ -184,21 +194,36 @@ export default function ProviderSelectionEmptyState({
+@@ -184,21 +204,36 @@ export default function ProviderSelectionEmptyState({
  
    if (!selectedSession && !currentSessionId) {
      return (
@@ -11325,7 +11368,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
 +          <h2 className="mb-4 text-2xl font-semibold text-foreground">{t("newChat.title", { defaultValue: "What should we work on?" })}</h2>
 +          {projects && projects.length > 1 && (
 +            <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label={t("newChat.project", { defaultValue: "Project" })}>
-+              {projects.slice(0, NEW_CHAT_PROJECTS).map((project) => {
++              {quickProjects(projects, selectedProject).map((project) => {
 +                const isCurrent = project.projectId === selectedProject?.projectId;
 +                return (
 +                  <button
@@ -11354,7 +11397,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
                  role="button"
                  tabIndex={0}
                >
-@@ -217,7 +242,7 @@ export default function ProviderSelectionEmptyState({
+@@ -217,7 +252,7 @@ export default function ProviderSelectionEmptyState({
                          {currentModelLabel}
                        </span>
                      </div>
@@ -11363,7 +11406,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
                        {t("providerSelection.clickToChange", {
                          defaultValue: "Click to change model",
                        })}
-@@ -237,7 +262,7 @@ export default function ProviderSelectionEmptyState({
+@@ -237,7 +272,7 @@ export default function ProviderSelectionEmptyState({
                        defaultValue: "Choose a model",
                      })}
                    </p>
@@ -11372,7 +11415,7 @@ index 28b778f00c2c234bcf2b5d27685982753fb5e229..ea1c45a46dc3460baa1163945e307c42
                      {customOnlyGroupNames.length > 0
                        ? t("providerSelection.chooseModelDescriptionCustomOnly", {
                          providers: customOnlyGroupNames,
-@@ -313,39 +338,6 @@ export default function ProviderSelectionEmptyState({
+@@ -313,39 +348,6 @@ export default function ProviderSelectionEmptyState({
              </DialogContent>
            </Dialog>
  
