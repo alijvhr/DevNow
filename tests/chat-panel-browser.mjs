@@ -1208,6 +1208,40 @@ try {
     await page.getByRole('button', { name: 'Later' }).click();
     await page.getByText('DevNow 9.9.9 is available').waitFor({ state: 'detached' });
     console.log('Chromium verified the new-version notice.');
+    await page.unrouteAll();
+
+    // On a phone the header hides the project name, so a new chat in a project past the
+    // first eight quick picks still has to name it there.
+    for (let index = 1; index <= 9; index += 1) {
+        const dir = path.join(home, `extra-${index}`);
+        await mkdir(dir);
+        await post('/api/projects/create-project', { path: dir, customName: `Extra ${index}` }, token);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(origin + '/');
+    const quickPicks = page.getByRole('group', { name: 'Project' }).getByRole('button');
+    const newChatFromSidebar = async (project) => {
+        await byButton('Open menu').click();
+        await page.getByRole('navigation', { name: 'Chats and projects' }).waitFor();
+        const options = byButton(`Options for ${project}`);
+        // A tap that has to scroll the list first lands before the scroll settles, like no finger does.
+        await options.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(500);
+        await options.click();
+        await page.getByRole('menuitem', { name: 'New chat', exact: true }).click();
+    };
+    await newChatFromSidebar('Chat Panel Test');
+    await quickPicks.first().waitFor();
+    assert.equal(await quickPicks.count(), 8);
+    // Each pick's text starts with its letter tile.
+    const picked = await quickPicks.allTextContents();
+    const missing = Array.from({ length: 9 }, (_, index) => `Extra ${index + 1}`)
+        .find((name) => !picked.some((text) => text.endsWith(name)));
+    assert.ok(missing, picked.join(', '));
+    await newChatFromSidebar(missing);
+    await quickPicks.filter({ hasText: missing }).and(page.locator('[aria-pressed="true"]')).waitFor({ timeout: 5000 });
+    assert.equal(await quickPicks.count(), 8);
+    console.log('Chromium verified that a new chat on a phone names a project beyond the quick picks.');
     assert.deepEqual(foreignRequests, []);
     assert.deepEqual(appBugs, []);
 
