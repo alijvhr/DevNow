@@ -1115,7 +1115,14 @@ try {
     await markdownDraft.fill('Keep my current draft');
     questionRows.push({ type: 'event_msg', payload: { type: 'item_completed', item: {
         type: 'AgentMessage', delivery: 'async', id: 'question-fixture',
-        questions: [{ title: 'Which fixture region?', options: ['Europe', 'Asia'] }],
+        questions: [
+            { title: 'Which fixture region?', options: ['Europe', 'Asia'] },
+            { title: 'Which fixture season?', options: ['Summer', 'Winter'] },
+        ],
+    } } });
+    questionRows.push({ type: 'event_msg', payload: { type: 'item_completed', item: {
+        type: 'AgentMessage', delivery: 'async', id: 'second-question-fixture',
+        questions: [{ title: 'Which fixture language?', options: ['English', 'Persian'] }],
     } } });
     for (let i = 0; i < 30; i += 1) {
         if (i === 25) questionRows.push({ type: 'event_msg', payload: {
@@ -1137,7 +1144,12 @@ try {
     const answerChoice = page.getByRole('radio', { name: /Europe/ });
     await answerChoice.waitFor();
     assert.equal(await pane.getByText('Skipped', { exact: true }).count(), 0);
+    assert.equal(await page.getByTestId('question-card').count(), 1);
     await answerChoice.click();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await page.getByRole('radio', { name: /Summer/ }).click();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await page.getByRole('radio', { name: /Persian/ }).click();
     const queuedAnswer = page.waitForRequest((request) => request.method() === 'POST'
         && request.url().endsWith('/api/user/drafts/queued-message'));
     await page.getByRole('button', { name: /^Submit/ }).click();
@@ -1149,6 +1161,14 @@ try {
         questionItemId: JSON.stringify(['request_user_input_async', 'question-fixture', 0]),
         question: 'Which fixture region?',
         answer: 'Europe',
+    }, {
+        questionItemId: JSON.stringify(['request_user_input_async', 'question-fixture', 1]),
+        question: 'Which fixture season?',
+        answer: 'Summer',
+    }, {
+        questionItemId: JSON.stringify(['request_user_input_async', 'second-question-fixture', 0]),
+        question: 'Which fixture language?',
+        answer: 'Persian',
     }]);
     assert.equal(await markdownDraft.textContent(), 'Keep my current draft');
     questionRows.push({ type: 'event_msg', payload: {
@@ -1157,6 +1177,8 @@ try {
     await writeQuestionRollout();
     await page.reload();
     await pane.getByText('Europe', { exact: true }).first().waitFor();
+    await pane.getByText('Summer', { exact: true }).first().waitFor();
+    await pane.getByText('Persian', { exact: true }).first().waitFor();
     assert.equal(await answerChoice.count(), 0);
 
     const questionEvent = (event) => chatSocket.send(JSON.stringify({
@@ -1177,6 +1199,14 @@ try {
     await pane.getByText('Pacific', { exact: true }).first().waitFor();
     assert.equal(await markdownDraft.textContent(), 'Keep my current draft');
     console.log('Chromium verified Codex async question recovery, choice and typed replies, and draft preservation.');
+
+    const picker = page.waitForEvent('filechooser');
+    await chooseAdd('Attach files');
+    const chooser = await picker;
+    assert.ok(chooser.isMultiple());
+    const names = ['first.txt', 'second.txt'];
+    await chooser.setFiles(names.map(name => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })));
+    for (const name of names) await page.getByText(name, { exact: true }).waitFor();
 
     // A copied picture attaches with the paste shortcut and from the + menu.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });

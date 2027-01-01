@@ -1,11 +1,13 @@
 package io.github.alijvhr.devnow;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.WindowInsets;
 import android.webkit.*;
+import java.util.ArrayList;
 
 public final class MainActivity extends Activity {
     static { System.loadLibrary("devnow_client"); }
@@ -57,7 +59,11 @@ public final class MainActivity extends Activity {
                                                         FileChooserParams params) {
                 if (chooser != null || server == null) return false;
                 try {
-                    startActivityForResult(params.createIntent(), 1);
+                    Intent picker = params.createIntent();
+                    if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+                    startActivityForResult(picker, 1);
                     chooser = callback;
                     return true;
                 } catch (android.content.ActivityNotFoundException e) {
@@ -76,8 +82,21 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == 1 && chooser != null) {
-            chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            ValueCallback<Uri[]> callback = chooser;
             chooser = null;
+            ClipData clip = result == RESULT_OK && data != null ? data.getClipData() : null;
+            if (clip != null) {
+                ArrayList<Uri> files = new ArrayList<>();
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri uri = clip.getItemAt(i).getUri();
+                    if (uri != null) files.add(uri);
+                }
+                if (!files.isEmpty()) {
+                    callback.onReceiveValue(files.toArray(new Uri[0]));
+                    return;
+                }
+            }
+            callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
         }
     }
 

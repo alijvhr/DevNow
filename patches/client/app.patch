@@ -614,6 +614,26 @@ index 47da67fb6ea6382346810b17debf921418635b7f..714a35002c8fc31492039be6c2bba8ce
      <style>
          body {
              font-family: system-ui, -apple-system, sans-serif;
+diff --git a/public/favicon.svg b/public/favicon.svg
+index 580e495a97bd3795f383bafe35d7330f67ce4228..083a083fd814d749b4b99067ef9a8fac57e3e91f 100644
+--- a/public/favicon.svg
++++ b/public/favicon.svg
+@@ -1,9 +1,5 @@
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+-  <!-- Background fills entire canvas -->
+-  <rect x="0" y="0" width="64" height="64" fill="hsl(240 5.9% 10%)"/>
+-  
+-  <!-- MessageSquare icon - exact same as sidebar -->
+-  <g transform="translate(32, 32) scale(1.333) translate(-12, -12)" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+-  </g>
+-</svg>
+\ No newline at end of file
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="1024" height="1024" role="img" aria-label="DevNow"><title>DevNow</title><defs><linearGradient id="devnow-tile" x1="0%" x2="100%" y1="70%" y2="30%"><stop stop-color="#5347FF"/><stop offset="1" stop-color="#A6A1FF"/></linearGradient></defs>
++
++<path fill="url(#devnow-tile)" d="M42 0H86C100 0 107 1.45 113.8 6.1C117 8.3 119.7 11 121.9 14.2C126.55 21 128 28 128 42V86C128 100 126.55 107 121.9 113.8C119.7 117 117 119.7 113.8 121.9C107 126.55 100 128 86 128H42C28 128 21 126.55 14.2 121.9C11 119.7 8.3 117 6.1 113.8C1.45 107 0 100 0 86V42C0 28 1.45 21 6.1 14.2C8.3 11 11 8.3 14.2 6.1C21 1.45 28 0 42 0Z"/>
++<path fill="#120C2E" fill-rule="evenodd" d="M28 23H68A38 38 0 0 1 68 99H45L28 112Z M67 38C64 51 58 58 45 61C58 64 64 71 67 84C70 71 76 64 89 61C76 58 70 51 67 38Z"/>
++</svg>
 diff --git a/public/fonts/hanken-grotesk-LICENSE.txt b/public/fonts/hanken-grotesk-LICENSE.txt
 new file mode 100644
 index 0000000000000000000000000000000000000000..19e21d6e3fd1d73f8d08fd89e90d46363cd76743
@@ -1776,6 +1796,32 @@ o6~07<ePvu5@TV5=mNUuICMQ7`PPyNJL>V9WY_yga`4<2H0O;gBq5uE@
 literal 0
 HcmV?d00001
 
+diff --git a/public/logo.svg b/public/logo.svg
+index da4132f9bce8393404f41434a18979acb50c20de..ba09b6f6e19f9907671912ddcd18e84db519f49f 100644
+--- a/public/logo.svg
++++ b/public/logo.svg
+@@ -1,17 +1,5 @@
+-<svg
+-  xmlns="http://www.w3.org/2000/svg"
+-  width="32"
+-  height="32"
+-  viewBox="0 0 32 32"
+-  fill="none"
+->
+-  <rect width="32" height="32" rx="8" fill="hsl(221.2 83.2% 53.3%)"/>
+-  <path
+-    d="M8 9C8 8.44772 8.44772 8 9 8H23C23.5523 8 24 8.44772 24 9V18C24 18.5523 23.5523 19 23 19H12L8 23V9Z"
+-    stroke="white"
+-    strokeWidth="2"
+-    strokeLinecap="round"
+-    strokeLinejoin="round"
+-    fill="none"
+-  />
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="28 23 78 89" width="1248" height="1424" role="img" aria-label="DevNow"><title>DevNow</title>
++<defs><linearGradient id="devnow0" x1="0%" y1="70%" x2="100%" y2="30%"><stop stop-color="#5347FF"/><stop offset="1" stop-color="#A6A1FF"/></linearGradient></defs>
++
++<path fill="url(#devnow0)" fill-rule="evenodd" d="M28 23H68A38 38 0 0 1 68 99H45L28 112Z M67 38C64 51 58 58 45 61C58 64 64 71 67 84C70 71 76 64 89 61C76 58 70 51 67 38Z"/>
+ </svg>
 diff --git a/public/manifest.json b/public/manifest.json
 index fd4113f21bcff831c0872b8d06cbf08e9c7a23a3..d95a91dd75c7f5ebe60f413caad031adcf965c48 100644
 --- a/public/manifest.json
@@ -3008,19 +3054,45 @@ index ccb9a311b44d59af7e80eaa4f812fc25bf44cf22..45fbbd9706eeee41c1f421b3ac295aa0
        keyframes: {
          shimmer: {
 diff --git a/vite.config.js b/vite.config.js
-index f56af63e9619f0f5407f21a95bace112c869fb0c..4cb066d8582a673decdbb119fd90e04ce792e735 100755
+index f56af63e9619f0f5407f21a95bace112c869fb0c..26ce12721c79174d79f3c6c1b5fc9f80d3fc602d 100755
 --- a/vite.config.js
 +++ b/vite.config.js
-@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
+@@ -1,6 +1,7 @@
+ import { createRequire } from 'node:module'
+ import { fileURLToPath, URL } from 'node:url'
+ import { defineConfig, loadEnv } from 'vite'
++import path from 'node:path'
+ import react from '@vitejs/plugin-react'
+ import { getConnectableHost, normalizeLoopbackHost } from './shared/networkHosts.js'
+ 
+@@ -25,9 +26,24 @@ export default defineConfig(({ mode }) => {
+   const serverPort = env.SERVER_PORT || env.PORT || 3001
+ 
    return {
-     plugins: [react()],
+-    plugins: [react()],
++    plugins: [react(), {
++      name: 'devnow-icons',
++      apply: 'build',
++      async writeBundle({ dir }) {
++        const { default: sharp } = await import('sharp')
++        const render = (svg, file, size) => sharp(`public/${svg}.svg`)
++          .resize(size, size, { fit: 'contain', background: 'transparent' })
++          .png().toFile(path.join(dir, file))
++        const manifest = createRequire(import.meta.url)('./public/manifest.json')
++        await Promise.all([
++          render('favicon', 'favicon.png', 32),
++          ...manifest.icons.map(({ src, sizes }) => render('favicon', src, parseInt(sizes, 10))),
++          ...[32, 64, 128, 256, 512].map(size => render('logo', `logo-${size}.png`, size)),
++        ])
++      },
++    }],
      define: {
 -      __APP_VERSION__: JSON.stringify(pkg.version)
 +      __APP_VERSION__: JSON.stringify(env.DEVNOW_VERSION || pkg.version)
      },
      resolve: {
        alias: {
-@@ -59,18 +59,7 @@ export default defineConfig(({ mode }) => {
+@@ -59,18 +75,7 @@ export default defineConfig(({ mode }) => {
        rollupOptions: {
          output: {
            manualChunks: {
