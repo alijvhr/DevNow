@@ -12,9 +12,10 @@ if [[ ! -e node_modules/@vscode/ripgrep/bin/rg ]]; then
     mkdir -p node_modules/@vscode/ripgrep/bin
     cp -- "$upstream"/node_modules/@vscode/ripgrep-*/bin/rg node_modules/@vscode/ripgrep/bin/
 fi
-home=$(mktemp -d)
-trap 'rm -rf -- "$home"' EXIT
+# Off /tmp: the Codex sandbox leaves an empty /tmp/.git there, and skill lookup takes the topmost git root.
+home=$(mktemp -d -p /var/tmp) tmp=$(mktemp -d -p /var/tmp)
+trap 'rm -rf -- "$home" "$tmp"' EXIT
 (($#)) || set -- 'server/**/*.test.ts' 'server/**/*.test.js'
 # A clean environment: a running DevNow's own variables would change what the tests see.
-env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin \
+env -i HOME="$home" TMPDIR="$tmp" PATH=/usr/local/bin:/usr/bin:/bin \
     npx tsx --tsconfig server/tsconfig.json --test --test-reporter="${REPORTER:-dot}" --test-concurrency=8 "$@"
