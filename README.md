@@ -10,6 +10,8 @@ Install [DevNow-Setup.exe](https://github.com/alijvhr/DevNow/releases/latest/dow
 
 Enter the HTTPS address of a trusted DevNow server, such as `https://devnow.example.com:8443`, select **Connect**, and sign in to DevNow. Use the root address without a path or credentials. The device must be able to reach it and trust its certificate. Projects and agents stay on the server.
 
+On Android, choose **+ → Attach files** and select multiple files in the system picker. Review the attachments above the composer before sending.
+
 The app remembers the last address. Reopen the Windows app or press Back on Android to change it. Sign out before switching servers on a shared device. Each webview keeps its own site data. The clients need a network connection. External sign-in redirects and browser push notifications are unsupported in these builds.
 
 [SHA-256 checksums](https://github.com/alijvhr/DevNow/releases/latest/download/SHA256SUMS) · [Build and verify the installers](docs/clients.md)
@@ -37,7 +39,7 @@ The app remembers the last address. Reopen the Windows app or press Back on Andr
 - The header has the views as tabs: **Chat**, **Terminal**, **Files**, and **Changes**. On a phone they fill the second row, and the chat list is a full screen. Drag the sidebar's edge, or focus it and press the arrow keys, to resize it between 220 and 480 pixels. Double-click the edge to reset it. The browser remembers the width.
 - Open **Settings → Agents → Claude or Codex → Plugins** to search installed plugins and plugins from configured marketplaces. Install, enable, or disable user-profile plugins and start a new session to load changes. Claude project and local installations are listed with their scope. Add marketplaces through the provider CLI.
 - **Files** loads one directory at a time and fetches a folder's contents when you open it. The built-in editor highlights recognized source and configuration files, including PHP, Rust, YAML, Dockerfiles, and Nginx configs. Markdown files open with a live preview. Press Enter to continue a list item, indent to nest it, and use triple backticks for fenced code.
-- Answer Codex questions above the composer using the offered choices or a typed reply. Unanswered asynchronous questions stay available when Codex finishes its turn or you reload the chat. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK.
+- Answer Codex questions above the composer using the offered choices or a typed reply. For multiple questions, use **Next** and **Back** to review your answers, then **Submit** once. Unanswered asynchronous questions stay available when Codex finishes its turn or you reload the chat. To send a follow-up to a running Codex response, type it and choose **Steer current response** in the send menu. Set `DEVNOW_CODEX_STEERING=0` in the service environment to use the legacy SDK.
 - For Codex, the percentage in the composer is the size of the latest request against the model's context window. The chat's total tokens are in **Token details**, where cache reads are listed separately: Codex counts the cached context as input again on every tool call.
 - **Copy session ID** in the header menu copies the ID the agent's own CLI uses, so you can resume the chat in a terminal or reference its transcript from another chat. Codex shows the DevNow ID until its thread ID exists.
 

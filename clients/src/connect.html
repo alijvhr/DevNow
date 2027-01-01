@@ -26,7 +26,6 @@
     }
     #connect main { inline-size: min(390px, 88%); padding-block: 2rem; }
     #connect header { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 650; }
-    #connect svg { color: var(--accent); }
     #connect h1 { font-size: 1.65rem; letter-spacing: -.03em; margin-block: 2rem .5rem; }
     #connect p { color: var(--secondary); margin-block: 0 1.5rem; }
     #connect label { font-size: .9rem; font-weight: 550; }
@@ -47,8 +46,9 @@
 <body id="connect">
 <main>
     <header>
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 21V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7Z"/>
+        <svg width="28" height="28" viewBox="28 23 78 89" aria-hidden="true">
+            <defs><linearGradient id="devnow0" x1="0%" y1="70%" x2="100%" y2="30%"><stop stop-color="#5347FF"/><stop offset="1" stop-color="#A6A1FF"/></linearGradient></defs>
+            <path fill="url(#devnow0)" fill-rule="evenodd" d="M28 23H68A38 38 0 0 1 68 99H45L28 112Z M67 38C64 51 58 58 45 61C58 64 64 71 67 84C70 71 76 64 89 61C76 58 70 51 67 38Z"/>
         </svg>
         DevNow
     </header>

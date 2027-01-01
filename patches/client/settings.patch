@@ -105,11 +105,12 @@ index 8c43df8a5a0bb2f1d27fc1e4d2a3d7ef6a3efa32..faa506548d794355fec923b915207e7c
 +// Loaded when first shown; the caller provides the Suspense boundary.
 +export const Settings = lazy(() => import('@/modules/settings/Settings'));
 diff --git a/src/modules/settings/tabs/AboutTab.tsx b/src/modules/settings/tabs/AboutTab.tsx
-index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730f9d6bf01 100644
+index cee02a0e54dcf7eba5e40403f62b4790de4ae265..56950007a59ad37b322471bb6f22912ec8de5126 100644
 --- a/src/modules/settings/tabs/AboutTab.tsx
 +++ b/src/modules/settings/tabs/AboutTab.tsx
 @@ -1,15 +1,14 @@
- import { Cloud, ExternalLink, MessageSquare, Star, Users } from 'lucide-react';
+-import { Cloud, ExternalLink, MessageSquare, Star, Users } from 'lucide-react';
++import { Cloud, ExternalLink, Star, Users } from 'lucide-react';
  import { useTranslation } from 'react-i18next';
  
 -import { CLOUDCLI_WORDMARK_FONT_FAMILY } from '@/shared/constants';
@@ -126,7 +127,7 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730
  
  function GitHubIcon({ className }: { className?: string }) {
    return (
-@@ -30,8 +29,8 @@ function DiscordIcon({ className }: { className?: string }) {
+@@ -30,29 +29,27 @@ function DiscordIcon({ className }: { className?: string }) {
  /** Rendered by Settings for the "about" tab, showing version, links and premium upsell cards. */
  export default function AboutTab() {
    const { t } = useTranslation('settings');
@@ -137,7 +138,15 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730
  
    return (
      <div className="space-y-6">
-@@ -46,13 +45,13 @@ export default function AboutTab() {
+       {/* Logo + name + version */}
+       <div className="flex items-center gap-3">
+-        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary/90 shadow-sm">
+-          <MessageSquare className="h-5 w-5 text-primary-foreground" />
+-        </div>
++        <img src="/favicon.svg" alt="" className="h-10 w-10 shrink-0" />
+         <div>
+           <div className="flex items-center gap-2">
+             <span
                className="text-base font-semibold text-foreground"
                style={{ fontFamily: CLOUDCLI_WORDMARK_FONT_FAMILY }}
              >
@@ -153,7 +162,7 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730
              >
                v{currentVersion}
              </a>
-@@ -61,7 +60,7 @@ export default function AboutTab() {
+@@ -61,7 +58,7 @@ export default function AboutTab() {
                  href={releasesUrl}
                  target="_blank"
                  rel="noopener noreferrer"
@@ -162,7 +171,7 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730
                >
                  {t('apiKeys.version.updateAvailable', { version: latestVersion })}
                  <ExternalLink className="h-2.5 w-2.5" />
-@@ -76,7 +75,7 @@ export default function AboutTab() {
+@@ -76,7 +73,7 @@ export default function AboutTab() {
  
        {/* Star on GitHub button */}
        <a
@@ -171,7 +180,7 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730
          target="_blank"
          rel="noopener noreferrer"
          className="inline-flex items-center gap-2 rounded-lg border border-border/60 bg-background px-3.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-@@ -89,7 +88,7 @@ export default function AboutTab() {
+@@ -89,7 +86,7 @@ export default function AboutTab() {
        {/* Links */}
        <div className="flex flex-wrap gap-4 text-sm">
          <a
@@ -180,7 +189,7 @@ index cee02a0e54dcf7eba5e40403f62b4790de4ae265..7caec0b0205f07ff224edf638faf9730
            target="_blank"
            rel="noopener noreferrer"
            className="flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
-@@ -113,38 +112,10 @@ export default function AboutTab() {
+@@ -113,38 +110,10 @@ export default function AboutTab() {
            className="flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
          >
            <ExternalLink className="h-3.5 w-3.5" />

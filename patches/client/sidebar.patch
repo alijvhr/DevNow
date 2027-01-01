@@ -2122,10 +2122,10 @@ index 68357fcd2644c92e227825e989b77bd915957ddf..b00f5034e4183168ad0bad12e9123b29
    );
  }
 diff --git a/src/modules/sidebar/SidebarHeader.tsx b/src/modules/sidebar/SidebarHeader.tsx
-index c4a593daea771c20a673f56c61701abb9e3c2efc..54cdea749a5d7b19e95004a8af2208f30340b27b 100644
+index c4a593daea771c20a673f56c61701abb9e3c2efc..55ac9292bbd0ee8560321ccd0fc8d07dbcd4a773 100644
 --- a/src/modules/sidebar/SidebarHeader.tsx
 +++ b/src/modules/sidebar/SidebarHeader.tsx
-@@ -1,256 +1,57 @@
+@@ -1,256 +1,60 @@
 -import { FolderPlus, Plus, RefreshCw, Search, X, PanelLeftClose } from 'lucide-react';
 +import { PanelLeftClose, Plus, Search, X } from 'lucide-react';
  import type { TFunction } from 'i18next';
@@ -2315,7 +2315,10 @@ index c4a593daea771c20a673f56c61701abb9e3c2efc..54cdea749a5d7b19e95004a8af2208f3
 -        )}
 +    <div className="flex-shrink-0 px-2.5 pb-2 pt-2.5">
 +      <div className="flex items-center justify-between pb-1.5 pl-2.5">
-+        <h1 className="text-[22px] font-bold leading-7 md:text-[17px]">DevNow</h1>
++        <h1 className="flex items-center gap-2 text-[22px] font-bold leading-7 md:text-[17px]">
++          <img src="/logo.svg" alt="" className="h-5 w-5" />
++          DevNow
++        </h1>
 +        <button type="button" className={cn(SIDEBAR_ICON_BUTTON, 'md:h-9 md:w-9')} onClick={onCollapseSidebar} aria-label={t('tooltips.hideSidebar')} title={t('tooltips.hideSidebar')}>
 +          <PanelLeftClose className="h-5 w-5 max-md:hidden md:h-[18px] md:w-[18px]" aria-hidden="true" />
 +          <X className="h-5 w-5 md:hidden" aria-hidden="true" />

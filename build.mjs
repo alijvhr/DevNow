@@ -149,8 +149,10 @@ const patches = (await readdir(patchDir)).filter((name) => name.endsWith('.patch
 const sourceDir = await mkdtemp(path.join(os.tmpdir(), 'devnow-server-source-'));
 try {
   await cp(path.join(upstream, 'server'), path.join(sourceDir, 'server'), { recursive: true });
-  execFileSync('git', ['apply', ...patches], { cwd: sourceDir, stdio: 'inherit' });
-  const changed = execFileSync('git', ['apply', '--numstat', ...patches], { cwd: sourceDir, encoding: 'utf8' })
+  // A repository above the temp dir (the Codex sandbox leaves /tmp/.git) would make git apply skip every file.
+  const env = { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(sourceDir) };
+  execFileSync('git', ['apply', ...patches], { cwd: sourceDir, env, stdio: 'inherit' });
+  const changed = execFileSync('git', ['apply', '--numstat', ...patches], { cwd: sourceDir, env, encoding: 'utf8' })
     .trim().split('\n').map((line) => path.relative('server', line.split('\t')[2]));
   await Promise.all(changed.filter((source) => /\.(?:ts|js)$/.test(source)).map((source) => (
     existsSync(path.join(sourceDir, 'server', source))

@@ -11542,13 +11542,13 @@ index e8819f28b8434c10c1cd11ce5a72a08979b53c09..82c38a1b9cecd6d1d6142e2e7425ba3f
      createDiff: input.createDiff,
 diff --git a/src/modules/chat/utils/codexAsyncQuestions.ts b/src/modules/chat/utils/codexAsyncQuestions.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..344391243adc8489b44b2c63668dca5f26a0bd2b
+index 0000000000000000000000000000000000000000..e8f5e816f8d4259a1ef52c6179a00b5812c7a3c6
 --- /dev/null
 +++ b/src/modules/chat/utils/codexAsyncQuestions.ts
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,81 @@
 +import type { ChatMessage, NormalizedMessage, PendingPermissionRequest, Question } from '@/shared/types';
 +
-+type CodexQuestion = Question & { index: number };
++type CodexQuestion = Question & { index: number; itemId?: string };
 +type CodexQuestionInput = { itemId: string; questions: CodexQuestion[] };
 +type CodexReply = { questionItemId: string; question: string; answer: string };
 +
@@ -11579,9 +11579,9 @@ index 0000000000000000000000000000000000000000..344391243adc8489b44b2c63668dca5f
 +
 +export function buildCodexQuestionReply(input: CodexQuestionInput, updatedInput: unknown) {
 +  const answers = (updatedInput as { answers?: string[][] } | undefined)?.answers;
-+  const replies = input.questions.flatMap(({ index, question }, step) => {
++  const replies = input.questions.flatMap(({ index, question, itemId }, step) => {
 +    const answer = answers?.[step]?.join(', ');
-+    return answer ? [{ questionItemId: questionId(input.itemId, index), question: question.replace(/[\r\n]/g, ' ').slice(0, 512), answer }] : [];
++    return answer ? [{ questionItemId: questionId(itemId ?? input.itemId, index), question: question.replace(/[\r\n]/g, ' ').slice(0, 512), answer }] : [];
 +  });
 +  // Keep arbitrary answer text inside the JSON body of the Codex reply envelope.
 +  return replies.length ? `${OPEN}
@@ -11601,23 +11601,29 @@ index 0000000000000000000000000000000000000000..344391243adc8489b44b2c63668dca5f
 +    for (const reply of readCodexQuestionReplies(message.content)) answered.add(reply.questionItemId);
 +  }
 +
-+  const requests = new Map<string, PendingPermissionRequest & { input: CodexQuestionInput }>();
++  const items = new Map<string, CodexQuestionInput>();
 +  for (const message of [...saved, ...messages]) {
 +    if (message.toolName !== 'AskUserQuestion' || !message.toolInput) continue;
 +    try {
 +      const input = (typeof message.toolInput === 'string'
 +        ? JSON.parse(message.toolInput) : message.toolInput) as CodexQuestionInput;
 +      if (typeof input?.itemId !== 'string' || !Array.isArray(input.questions)) continue;
-+      const questions = input.questions.filter(({ index }) => !answered.has(questionId(input.itemId, index)));
-+      const requestId = `codex-async:${input.itemId}:${questions.map(({ index }) => index).join(',')}`;
-+      if (!questions.length) continue;
-+      requests.set(requestId, {
-+        requestId, sessionId, toolName: 'AskUserQuestion', input: { ...input, questions },
-+        context: { answerFormat: 'label-lists' },
-+      });
++      items.set(input.itemId, input);
 +    } catch {
 +      // Other providers' persisted tool inputs can use a different shape.
 +    }
++  }
++  const questions = Array.from(items.values()).flatMap((input) => input.questions
++    .filter(({ index }) => !answered.has(questionId(input.itemId, index)))
++    .map((question) => ({ ...question, itemId: input.itemId })));
++  const requests = new Map<string, PendingPermissionRequest & { input: CodexQuestionInput }>();
++  if (questions.length) {
++    const requestId = `codex-async:${JSON.stringify(questions.map(({ itemId, index }) => [itemId, index]))}`;
++    requests.set(requestId, {
++      requestId, sessionId, toolName: 'AskUserQuestion',
++      input: { itemId: questions[0].itemId, questions },
++      context: { answerFormat: 'label-lists' },
++    });
 +  }
 +  return requests;
 +}
