@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action https://connect.invalid">
+<title>Connect to DevNow</title>
+<style>
+    :root {
+        color-scheme: dark;
+        --background: #101318;
+        --surface: #1b2029;
+        --text: #f5f7fb;
+        --secondary: #abb6c8;
+        --border: #465166;
+        --accent: #99c5ff;
+        --error: #ffaba4;
+    }
+    #connect {
+        margin: 0;
+        display: grid;
+        place-items: center;
+        min-block-size: 100dvh;
+        background: var(--background);
+        color: var(--text);
+        font: 16px/1.5 system-ui, sans-serif;
+    }
+    #connect main { inline-size: min(390px, 88%); padding-block: 2rem; }
+    #connect header { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 650; }
+    #connect svg { color: var(--accent); }
+    #connect h1 { font-size: 1.65rem; letter-spacing: -.03em; margin-block: 2rem .5rem; }
+    #connect p { color: var(--secondary); margin-block: 0 1.5rem; }
+    #connect label { font-size: .9rem; font-weight: 550; }
+    #connect input, #connect button {
+        display: block;
+        box-sizing: border-box;
+        inline-size: 100%;
+        padding: .85rem;
+        border-radius: .65rem;
+        font: inherit;
+        margin-block: .4rem 1rem;
+    }
+    #connect input { border: 1px solid var(--border); background: var(--surface); color: inherit; }
+    #connect :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    #connect button { background: var(--accent); color: var(--background); border: none; font-weight: 650; cursor: pointer; }
+    #connect [role=alert] { color: var(--error); }
+</style>
+<body id="connect">
+<main>
+    <header>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 21V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7Z"/>
+        </svg>
+        DevNow
+    </header>
+    <h1>Connect to your server</h1>
+    <p>Enter your DevNow address. You’ll sign in on the server.</p>
+    <form action="https://connect.invalid/" method="get" autocomplete="off">
+        <label for="server">Server URL</label>
+        <input id="server" name="server" type="url" required pattern="https://[^\/@?#]+/?" placeholder="https://devnow.example.com" value="SERVER_VALUE" spellcheck="false" autocapitalize="off" title="Enter an HTTPS address without a path, username or password.">
+        <p role="alert" ERROR_STATE>Check the HTTPS address and port, then try again.</p>
+        <button>Connect</button>
+    </form>
+</main>
+</body>
+</html>

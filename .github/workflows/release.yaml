@@ -1,6 +1,7 @@
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -13,13 +14,15 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
-      - name: Tag and publish the source release
+      - name: Determine release version
+        id: version
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
@@ -49,6 +52,51 @@ jobs:
               git tag "$tag" "$GITHUB_SHA"
           fi
 
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "DEVNOW_VERSION=${tag#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Prepare client toolchains
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-mingw-w64-x86-64-posix nsis
+          rustup update stable --no-self-update
+          rustup target add x86_64-pc-windows-gnu aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Test and package clients
+        run: |
+          cargo test --locked --manifest-path clients/Cargo.toml
+          clients/build-windows.sh
+          clients/build-android.sh --unsigned
+          mkdir release
+          cp clients/target/x86_64-pc-windows-gnu/release/DevNow-Setup.exe release/
+      - name: Sign and verify Android, checksum both clients
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keys=$(mktemp)
+          trap 'rm -f "$keys"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$keys"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks "$keys" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out release/DevNow.apk clients/target/aarch64-linux-android/release/DevNow-unsigned.apk
+          "$tools/apksigner" verify release/DevNow.apk
+          cd release
+          sha256sum DevNow-Setup.exe DevNow.apk > SHA256SUMS
+      - name: Publish release and installers
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          tag: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
           major=${tag#v}
           branch=${major%%.*}.x
           remote_branch=$(git ls-remote origin "refs/heads/$branch")
@@ -59,7 +107,11 @@ jobs:
               git push origin "refs/tags/$tag"
           fi
 
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          assets=(release/DevNow-Setup.exe release/DevNow.apk release/SHA256SUMS)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$tag" "${assets[@]}" --clobber
+          else
+              last=$(git describe --first-parent --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)
               git log --no-merges --format='- %s' "${last:+$last..}$GITHUB_SHA" |
-                  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --notes-file -
+                  gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --notes-file -
           fi

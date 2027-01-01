@@ -4,6 +4,16 @@ DevNow is an independently released fork of CloudCLI UI. Its build baseline is p
 
 The source holds DevNow's changes as patches to the server and the frontend, the Ponytail controls plugin, the list of bundled plugins, and build and test scripts. See the [implementation notes](docs/implementation.md) and [upstream license and notices](LICENSE).
 
+## Windows and Android clients
+
+Install [DevNow-Setup.exe](https://github.com/alijvhr/DevNow/releases/latest/download/DevNow-Setup.exe) on x64 Windows with Microsoft Edge WebView2 Runtime, or open [DevNow.apk](https://github.com/alijvhr/DevNow/releases/latest/download/DevNow.apk) on an ARM64 Android 8 or newer device with an up-to-date Android System WebView. The Windows installer creates a Start menu shortcut for the current user. Android may ask you to allow installation from the app that opened the APK.
+
+Enter the HTTPS address of a trusted DevNow server, such as `https://devnow.example.com:8443`, select **Connect**, and sign in to DevNow. Use the root address without a path or credentials. The device must be able to reach it and trust its certificate. Projects and agents stay on the server.
+
+The app remembers the last address. Reopen the Windows app or press Back on Android to change it. Sign out before switching servers on a shared device. Each webview keeps its own site data. The clients need a network connection. External sign-in redirects and browser push notifications are unsupported in these builds.
+
+[SHA-256 checksums](https://github.com/alijvhr/DevNow/releases/latest/download/SHA256SUMS) · [Build and verify the installers](docs/clients.md)
+
 ## Use
 
 - **Add project** (the plus button above the project list): enter or browse to a directory and leave the clone URL blank to open it or create it if missing. An existing project keeps its name and chats.
