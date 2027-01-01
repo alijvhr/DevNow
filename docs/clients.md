@@ -6,7 +6,7 @@ The local form submits to the reserved address `https://connect.invalid/`. Each 
 
 Windows stores the address and browser profile under `%LOCALAPPDATA%\DevNow`. Uninstalling leaves that data in place. Android stores them in private app data. Switching addresses preserves sign-ins by origin.
 
-The connection screen embeds the transparent DevNow mark. Android uses the gradient tile as its launcher vector. For a multiple-file WebView request the activity sets `EXTRA_ALLOW_MULTIPLE` and returns the picker’s `ClipData` URIs in order. Single-file results and cancellation still use the platform parser. To check a device build, select two documents together, verify both chips, then cancel a second picker and confirm the original pair remains.
+The connection screen embeds the transparent DevNow mark. Android uses an adaptive launcher icon: the gradient fills the background layer and the dark mark sits in the foreground’s 66dp safe zone, so launchers draw a full-bleed tile instead of shrinking a legacy icon onto a white plate. For a multiple-file WebView request the activity sets `EXTRA_ALLOW_MULTIPLE` and returns the picker’s `ClipData` URIs in order. Single-file results and cancellation still use the platform parser. To check a device build, select two documents together, verify both chips, then cancel a second picker and confirm the original pair remains.
 
 ## Build on Linux
 
